@@ -475,6 +475,13 @@ function AgentUsage({
    屏幕顶部灵动岛（参考 agent-hud-open：原生鼠标自动收放 + 高度精准自适应）
    ========================================================================== */
 
+const islandAgentPriority: Partial<Record<AgentId, number>> = {
+  claude: 0,
+  codex: 1,
+  antigravity: 2,
+  workbuddy: 3,
+};
+
 function Island() {
   const { state } = useLocal();
   const [expanded, setExpanded] = useState(false);
@@ -565,8 +572,10 @@ function Island() {
       (card.info?.quota || card.info?.credits || card.info?.sessionCredits
         ? 2
         : 0);
+    const priority = (card: (typeof cards)[number]) =>
+      islandAgentPriority[card.agent.id] ?? 4;
     return [...(onlyEnabled ? enabledOnes : cards)].sort(
-      (a, b) => score(b) - score(a),
+      (a, b) => priority(a) - priority(b) || score(b) - score(a),
     );
   }, [cards, onlyEnabled, history]);
 
