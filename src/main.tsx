@@ -16,6 +16,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   agentOf,
+  antigravityVariant,
   agentsFor,
   preferredEffort,
   isCustomAgent,
@@ -44,7 +45,6 @@ import {
   useTokenHistory,
 } from "./token-activity";
 import {
-  HarnessSelect,
   ModelSelect,
   WorkspaceChip,
   resolveModelOption,
@@ -1139,7 +1139,13 @@ function WorkspaceApp() {
   const currentModelId = active ? active.model : resolvedDraftOption.id;
   const currentEffort: ReasoningEffort | undefined = active
     ? active.effort
-    : preferredEffort(resolvedDraftOption.efforts, draftMem?.effort);
+    : preferredEffort(
+        state.agents.find((info) => info.id === draftAgent)?.modelSource === "builtin"
+          ? [] : resolvedDraftOption.efforts,
+        draftMem?.effort ?? (draftAgent === "antigravity" && draftMem?.model && draftMem.model !== resolvedDraftOption.id
+          ? antigravityVariant(draftMem.model)?.effort : undefined),
+        resolvedDraftOption.defaultEffort,
+      );
 
   const requests = state.approvals.filter((a) =>
     activeGroup && streamScope === "room"
@@ -1509,76 +1515,27 @@ function WorkspaceApp() {
   }
 
   async function handleSelectModel(
-    model: string,
-    nextEffort?: ReasoningEffort,
+    next: { agent: AgentId; model: string; effort?: ReasoningEffort },
+    handoff?: boolean,
   ) {
-    rememberSelection(currentAgent, model, nextEffort);
-    if (!active) return;
-    await task(() =>
-      local({
-        method: "session.switchModel",
-        session: active.id,
-        agent: active.agent,
-        model,
-        effort: nextEffort,
-        handoff: prefs.autoHandoffContext,
-      }),
-    );
+    if (active) {
+      const changedModel = next.agent !== active.agent || next.model !== active.model;
+      const result = await task(() =>
+        local<{ accepted: boolean }>({
+          method: "session.switchModel",
+          session: active.id,
+          ...next,
+          handoff: handoff ?? (changedModel && prefs.autoHandoffContext),
+        }),
+      );
+      if (!result?.accepted) return false;
+    } else setDraftAgent(next.agent);
+    rememberSelection(next.agent, next.model, next.effort);
+    return true;
   }
 
-  async function handleSelectEffort(nextEffort: ReasoningEffort) {
-    const resolved = resolveModelOption(
-      state.agents,
-      currentAgent,
-      currentModelId,
-    );
-    rememberSelection(currentAgent, resolved.id, nextEffort);
-    if (!active) return;
-    await task(() =>
-      local({
-        method: "session.switchModel",
-        session: active.id,
-        agent: active.agent,
-        model: resolved.id,
-        effort: nextEffort,
-        handoff: false,
-      }),
-    );
-  }
-
-  async function handleHandoffAgent(
-    targetAgent: AgentId,
-    handoffContext: boolean,
-  ) {
-    const mem = remembered[targetAgent];
-    const opt = resolveModelOption(state.agents, targetAgent, mem?.model);
-    const effort = preferredEffort(opt.efforts, mem?.effort);
-    rememberSelection(targetAgent, opt.id, effort);
-    if (!active) {
-      setDraftAgent(targetAgent);
-      return;
-    }
-    await task(() =>
-      local({
-        method: "session.switchModel",
-        session: active.id,
-        agent: targetAgent,
-        model: opt.id,
-        effort,
-        handoff: handoffContext,
-      }),
-    );
-  }
-
-  async function handleToggleStar(model: string, starred: boolean) {
-    await task(() =>
-      local({
-        method: "models.star",
-        agent: currentAgent,
-        model,
-        starred,
-      }),
-    );
+  async function handleToggleStar(agent: AgentId, model: string, starred: boolean) {
+    await task(() => local({ method: "models.star", agent, model, starred }));
   }
 
   // 监听灵动岛或系统事件跳转到指定会话 / 设置子页
@@ -1875,36 +1832,23 @@ function WorkspaceApp() {
       />
       <div className="compose-actions">
         <div className="compose-meta">
-          <HarnessSelect
-            agentId={currentAgent}
-            infos={state.agents}
-            bound={!!active && messages.length > 0}
-            disabled={composerLocked || !!activeGroup}
-            defaultHandoffContext={prefs.autoHandoffContext}
-            renderMark={(id, info) => <Mark id={id} info={info} />}
-            onPickDraft={(id) => {
-              setDraftAgent(id);
-              if (active && messages.length === 0) {
-                void handleHandoffAgent(id, false);
-              }
-            }}
-            onHandoff={handleHandoffAgent}
-            onManageAgents={() => {
-              setSettingsTab("agents");
-              setView("settings");
-            }}
-          />
-
           <ModelSelect
+            key={selected ?? "draft"}
             agentId={currentAgent}
             infos={state.agents}
             modelId={currentModelId}
             effort={currentEffort}
             effortDisplay={prefs.effortDisplay}
             starredModels={state.starredModels ?? []}
-            disabled={composerLocked || !!activeGroup}
-            onSelectModel={handleSelectModel}
-            onSelectEffort={handleSelectEffort}
+            disabled={composerLocked || !!activeGroup || (!!selected && state.selected?.id !== selected)}
+            bound={!!active && messages.length > 0}
+            defaultHandoffContext={prefs.autoHandoffContext}
+            renderMark={(id, info) => <Mark id={id} info={info} />}
+            onApply={handleSelectModel}
+            onManageAgents={() => {
+              setSettingsTab("agents");
+              setView("settings");
+            }}
             onToggleStar={handleToggleStar}
           />
 
