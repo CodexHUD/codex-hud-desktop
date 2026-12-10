@@ -11,7 +11,18 @@
   },
   "app": {
     "macOSPrivateApi": true,
-    "windows": [{ "label": "main", "title": "CodexHUD", "width": 1160, "height": 760, "minWidth": 840, "minHeight": 570, "visible": false }],
+    "windows": [{
+      "label": "main",
+      "title": "CodexHUD",
+      "width": 1160,
+      "height": 760,
+      "minWidth": 840,
+      "minHeight": 570,
+      "visible": false,
+      "titleBarStyle": "Overlay",
+      "hiddenTitle": true,
+      "trafficLightPosition": { "x": 14, "y": 15 }
+    }],
     "security": {
       "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src ipc: http://ipc.localhost"
     }

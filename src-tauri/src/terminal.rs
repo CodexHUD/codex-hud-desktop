@@ -124,7 +124,7 @@ pub(crate) async fn terminal_open(
             return Err("项目目录不可用".into());
         }
         let mut active = terminals.0.lock().map_err(|e| e.to_string())?;
-        if active.len() >= 2 {
+        if active.len() >= 12 {
             return Err("已达到工作台终端数量上限".into());
         }
 
@@ -287,5 +287,60 @@ mod tests {
             output.lines().any(|line| line.trim() == "30 92"),
             "{output:?}"
         );
+    }
+
+    #[test]
+    fn split_shells_keep_independent_input_and_output() {
+        let cwd = std::env::current_dir().unwrap();
+        let shells = [dimensions(45, 20), dimensions(41, 18)].map(|size| {
+            let mut command = CommandBuilder::new("/bin/sh");
+            command.cwd(&cwd);
+            start_terminal(command, size).unwrap()
+        });
+
+        let running = shells
+            .into_iter()
+            .zip(["left-pane", "right-pane"])
+            .map(
+                |(
+                    StartedTerminal {
+                        session,
+                        process,
+                        mut reader,
+                    },
+                    marker,
+                )| {
+                    let (send, output) = mpsc::channel();
+                    std::thread::spawn(move || {
+                        let mut bytes = Vec::new();
+                        let _ = reader.read_to_end(&mut bytes);
+                        let _ = send.send(String::from_utf8_lossy(&bytes).into_owned());
+                    });
+                    let command = format!("printf '%s\\n' '{marker}'; exit\n");
+                    session
+                        .input
+                        .lock()
+                        .unwrap()
+                        .write_all(command.as_bytes())
+                        .unwrap();
+                    (session, process, output, marker)
+                },
+            )
+            .collect::<Vec<_>>();
+
+        for (session, mut process, output, marker) in running {
+            let text = output.recv_timeout(Duration::from_secs(8));
+            if text.is_err() {
+                session.stop();
+            }
+            assert!(process.wait().unwrap().success());
+            let text = text.unwrap();
+            let other = if marker == "left-pane" {
+                "right-pane"
+            } else {
+                "left-pane"
+            };
+            assert!(text.contains(marker) && !text.contains(other), "{text:?}");
+        }
     }
 }

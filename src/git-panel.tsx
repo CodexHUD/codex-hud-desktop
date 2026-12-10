@@ -123,6 +123,7 @@ function buildSplitRows(lines: string[]): SplitRow[] {
 
 export function GitPanel({
   workspace,
+  visible,
   workspaceName,
   load,
   close,
@@ -133,6 +134,7 @@ export function GitPanel({
   onCopied,
 }: {
   workspace: string;
+  visible: boolean;
   workspaceName: string;
   load: <T>(command: Command) => Promise<T>;
   close: () => void;
@@ -150,6 +152,7 @@ export function GitPanel({
   const [error, setError] = useState("");
 
   useEffect(() => {
+    if (!visible) return;
     let active = true;
     setPending(true);
     setError("");
@@ -169,7 +172,7 @@ export function GitPanel({
     return () => {
       active = false;
     };
-  }, [workspace, load, refresh]);
+  }, [workspace, visible, load, refresh]);
 
   const content = data?.[section].trimEnd() ?? "";
   const lines = useMemo(() => (content ? content.split("\n") : []), [content]);

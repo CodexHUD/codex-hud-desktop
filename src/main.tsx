@@ -7,6 +7,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type FormEvent,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
@@ -58,6 +59,7 @@ import {
 import { IslandAgentMetrics, IslandTokenOverview, islandStripQuota, shortTokens } from "./components/IslandUsage";
 import { AgentModels, AddAgent } from "./components/AgentCatalogSettings";
 import { ComposerUsageDock } from "./components/ComposerUsageDock";
+import { WorkbenchPanelHandle, useWorkbenchPanelWidth } from "./components/WorkbenchPanelHandle";
 import {
   SidebarContextMenu,
   SidebarRenameDialog,
@@ -87,6 +89,7 @@ import {
   estimateCostUsd,
   estimateTextTokens,
   formatShortcut,
+  isMac,
   loadPreferences,
   matchesShortcut,
   resolveTheme,
@@ -1127,6 +1130,8 @@ function WorkspaceApp() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(
     () => localStorage.getItem("sidebar") === "collapsed",
   );
+  const [sidebarWidth, setSidebarWidth] = useWorkbenchPanelWidth("codexhud.sidebarWidth", 254, 205, 420);
+  const [rightPanelWidth, setRightPanelWidth] = useWorkbenchPanelWidth("codexhud.rightPanelWidth", 328, 220, 640);
   const [view, setView] = useState<View>("chat");
   const [settingsTab, setSettingsTab] = useState<SettingsSectionId>("general");
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -2419,34 +2424,108 @@ function WorkspaceApp() {
   );
 
   return (
-    <div className={`frame ${sidebarCollapsed ? "sidebar-collapsed" : ""}`}>
-      {/* 侧边栏（融合 codex-host 工作目录树 + t3code Working Shelf） */}
-      <aside className={`sidebar ${sidebarCollapsed ? "is-collapsed" : ""}`}>
-        <div className="sidebar-top">
-          <div className="brand">
-            <BrandLogo
-              size={32}
-              className="brand-mark"
-              alt={sidebarCollapsed ? "CodexHUD" : ""}
-            />
-            {!sidebarCollapsed && (
-              <div className="brand-copy">
-                <b>CodexHUD</b>
-                <small>本机 Agent 工作台</small>
-              </div>
-            )}
-          </div>
-          <button
-            type="button"
-            className="icon-btn"
-            title={sidebarCollapsed ? "展开侧边栏" : "收起侧边栏"}
-            aria-label={sidebarCollapsed ? "展开侧边栏" : "收起侧边栏"}
-            onClick={() => setSidebarCollapsed((v) => !v)}
-          >
-            <SidebarToggleIcon size={15} />
-          </button>
-        </div>
+    <div
+      className={`frame ${sidebarCollapsed ? "sidebar-collapsed" : ""}${isMac ? " has-native-controls" : ""}`}
+      style={{
+        "--workbench-sidebar-width": `${sidebarWidth}px`,
+        "--workbench-right-width": `${rightPanelWidth}px`,
+      } as CSSProperties}
+    >
+    <header className="topbar" data-tauri-drag-region>
+      <div className="workbench-leading" data-tauri-drag-region>
+        <button
+          type="button"
+          className="icon-btn"
+          title={sidebarCollapsed ? "展开左侧栏" : "收起左侧栏"}
+          aria-label={sidebarCollapsed ? "展开左侧栏" : "收起左侧栏"}
+          aria-controls="project-sidebar"
+          aria-expanded={!sidebarCollapsed}
+          onClick={() => setSidebarCollapsed((value) => !value)}
+        >
+          <SidebarToggleIcon size={16} />
+        </button>
+        {!sidebarCollapsed && (
+          <span className="workbench-brand" data-tauri-drag-region="deep">
+            <BrandLogo size={24} className="workbench-brand-mark" /> CodexHUD
+          </span>
+        )}
+      </div>
+      <div className="topbar-title" data-tauri-drag-region="deep">
+        {view === "chat" && terminalWorkspace && (
+          <>
+            <span className="topbar-project" title={terminalWorkspace.path}>
+              <FolderIcon size={14} />
+              <span>{terminalWorkspace.name}</span>
+            </span>
+            <span className="topbar-divider" aria-hidden="true">
+              /
+            </span>
+          </>
+        )}
+        {view === "chat" &&
+          (activeGroup ? (
+            <UsersIcon size={14} />
+          ) : (
+            active && <Mark id={active.agent} />
+          ))}
+        <h1 title={activeGroup?.title ?? active?.title}>
+          {view === "settings"
+            ? "设置"
+            : (activeGroup?.title ??
+              (active && !isHero ? active.title : "新对话"))}
+        </h1>
+      </div>
 
+      <div className="topbar-tools" role="group" aria-label="工作台工具">
+        <button
+          type="button"
+          className="icon-btn"
+          aria-label="命令面板"
+          title={`打开命令面板 (${formatShortcut(prefs.keybindings.commandPalette)})`}
+          onClick={() => setPaletteOpen(true)}
+        >
+          <CommandIcon size={15} />
+        </button>
+        <button
+          type="button"
+          className="icon-btn"
+          title={terminalVisible ? "隐藏底部终端" : "打开底部终端"}
+          aria-label="项目终端"
+          aria-pressed={terminalVisible && view === "chat"}
+          aria-controls={terminalProject ? "project-terminal" : undefined}
+          disabled={!terminalProject && !terminalWorkspace}
+          onClick={() => {
+            setView("chat");
+            if (view === "settings" && terminalProject)
+              setTerminalVisible(true);
+            else toggleProjectTerminal();
+          }}
+        >
+          <TerminalIcon size={16} />
+        </button>
+        <button
+          type="button"
+          className="icon-btn"
+          title={
+            showChanges && view === "chat"
+              ? "收起右侧栏 · Git 变更"
+              : "展开右侧栏 · Git 变更"
+          }
+          aria-label="Git 变更"
+          disabled={!chosenWorkspace}
+          aria-expanded={showChanges && view === "chat" && !!chosenWorkspace}
+          aria-controls={view === "chat" ? "git-workbench-panel" : undefined}
+          onClick={() => {
+            setView("chat");
+            setShowChanges((value) => view === "settings" || !value);
+          }}
+        >
+          <SidebarToggleIcon size={16} className="right-panel-icon" />
+        </button>
+      </div>
+    </header>
+      <aside id="project-sidebar" className="sidebar" aria-label="项目与会话" hidden={sidebarCollapsed}>
+        <WorkbenchPanelHandle side="left" controls="project-sidebar" width={sidebarWidth} min={205} max={420} onWidth={setSidebarWidth} />
         {/* 顶部安静导航行 */}
         <div className="sidebar-quick">
           <button
@@ -2456,199 +2535,187 @@ function WorkspaceApp() {
             onClick={() => startFreshChat()}
           >
             <PlusIcon size={15} />
-            {!sidebarCollapsed && (
-              <>
-                <span className="nav-label">新建会话</span>
-                <kbd className="nav-kbd">
-                  {formatShortcut(prefs.keybindings.newChat)}
-                </kbd>
-              </>
-            )}
+            <span className="nav-label">新建会话</span>
+            <kbd className="nav-kbd">
+              {formatShortcut(prefs.keybindings.newChat)}
+            </kbd>
           </button>
 
-          {!sidebarCollapsed && (
-            <>
-              <button
-                type="button"
-                className="nav"
-                title={`命令面板 (${formatShortcut(prefs.keybindings.commandPalette)})`}
-                onClick={() => setPaletteOpen(true)}
-              >
-                <CommandIcon size={15} />
-                <span className="nav-label">命令面板</span>
-                <kbd className="nav-kbd">
-                  {formatShortcut(prefs.keybindings.commandPalette)}
-                </kbd>
-              </button>
-              <button
-                type="button"
-                className={`nav ${newGroup ? "active" : ""}`}
-                onClick={() => {
-                  setView("chat");
-                  setHistory(undefined);
-                  setNewGroup((v) => !v);
-                }}
-              >
-                <UsersIcon size={15} />
-                <span className="nav-label">新建群聊</span>
-              </button>
-              <button
-                type="button"
-                className={`nav ${history ? "active" : ""}`}
-                disabled={busy}
-                onClick={() =>
-                  void openHistory(
-                    currentAgent === "claude" ? "claude" : "codex",
-                  )
-                }
-              >
-                <HistoryIcon size={15} />
-                <span className="nav-label">导入本地历史</span>
-              </button>
-            </>
+          <button
+            type="button"
+            className="nav"
+            title={`命令面板 (${formatShortcut(prefs.keybindings.commandPalette)})`}
+            onClick={() => setPaletteOpen(true)}
+          >
+            <CommandIcon size={15} />
+            <span className="nav-label">命令面板</span>
+            <kbd className="nav-kbd">
+              {formatShortcut(prefs.keybindings.commandPalette)}
+            </kbd>
+          </button>
+          <button
+            type="button"
+            className={`nav ${newGroup ? "active" : ""}`}
+            onClick={() => {
+              setView("chat");
+              setHistory(undefined);
+              setNewGroup((v) => !v);
+            }}
+          >
+            <UsersIcon size={15} />
+            <span className="nav-label">新建群聊</span>
+          </button>
+          <button
+            type="button"
+            className={`nav ${history ? "active" : ""}`}
+            disabled={busy}
+            onClick={() =>
+              void openHistory(
+                currentAgent === "claude" ? "claude" : "codex",
+              )
+            }
+          >
+            <HistoryIcon size={15} />
+            <span className="nav-label">导入本地历史</span>
+          </button>
+        </div>
+
+        <div className="session-search-wrap">
+          <SearchIcon size={13} className="session-search-icon" />
+          <input
+            className="session-search"
+            ref={searchInput}
+            type="search"
+            aria-label="搜索会话"
+            placeholder="搜索全部会话…"
+            value={sessionSearch}
+            onChange={(event) => setSessionSearch(event.target.value)}
+          />
+          {!sessionSearch && (
+            <kbd className="session-search-kbd">
+              {formatShortcut(prefs.keybindings.searchSessions)}
+            </kbd>
           )}
         </div>
 
-        {!sidebarCollapsed && (
-          <>
-            <div className="session-search-wrap">
-              <SearchIcon size={13} className="session-search-icon" />
-              <input
-                className="session-search"
-                ref={searchInput}
-                type="search"
-                aria-label="搜索会话"
-                placeholder="搜索全部会话…"
-                value={sessionSearch}
-                onChange={(event) => setSessionSearch(event.target.value)}
-              />
-              {!sessionSearch && (
-                <kbd className="session-search-kbd">
-                  {formatShortcut(prefs.keybindings.searchSessions)}
-                </kbd>
-              )}
-            </div>
-
-            {!showArchived && prefs.sidebarWorkingShelf && workingSessions.length > 0 && (
-              <div className="working-shelf">
-                <div className="side-title">
-                  <span>进行中 · {workingSessions.length}</span>
-                </div>
-                <div className="working-shelf-list">
-                  {workingSessions.map((session) => renderSidebarRow(session, "working"))}
-                </div>
-              </div>
-            )}
-
+        {!showArchived && prefs.sidebarWorkingShelf && workingSessions.length > 0 && (
+          <div className="working-shelf">
             <div className="side-title">
-              <span>
-                {showArchived ? "归档会话" : prefs.sidebarGrouping === "flat" ? "全部会话" : "项目与会话"}
-              </span>
-              <div className="sidebar-list-actions">
-                <button
-                  type="button"
-                  className="icon-btn"
-                  title={showArchived ? "返回项目与会话" : `查看归档会话（${archivedCount}）`}
-                  aria-label={showArchived ? "返回项目与会话" : "查看归档会话"}
-                  aria-pressed={showArchived}
-                  onClick={() => setShowArchived((value) => !value)}
-                >
-                  <ArchiveIcon size={14} />
-                </button>
-                <button
-                  type="button"
-                  className="icon-btn"
-                  title="添加项目目录"
-                  aria-label="添加项目目录"
-                  onClick={() => {
-                    setShowArchived(false);
-                    void addDirectory();
-                  }}
-                >
-                  <PlusIcon size={14} />
-                </button>
-              </div>
+              <span>进行中 · {workingSessions.length}</span>
             </div>
-
-            <div className="workspace-tree">
-              {!showArchived && !state.workspaces.length && (
-                <button
-                  type="button"
-                  className="workspace-tree-empty"
-                  onClick={() => void addDirectory()}
-                >
-                  <PlusIcon size={14} />
-                  <span>添加第一个项目目录</span>
-                </button>
-              )}
-              {(showArchived || search) && listedEntries.length === 0 && (
-                <span className="ws-branch-none">{search ? "没有匹配的会话" : "暂无归档会话"}</span>
-              )}
-
-              {showArchived || prefs.sidebarGrouping === "flat"
-                ? flatEntries.map((entry) => renderSidebarRow(entry, "flat"))
-                : sortedWorkspaces.map((w) => {
-                    const rows = listedEntries.filter((entry) => entry.workspace === w.id);
-                    if (search && !rows.length) return null;
-                    const isCollapsed = Boolean(collapsedDirs[w.id]) && !search;
-                    const isSelectedWs = w.id === chosenWorkspace;
-                    const entry: SidebarEntry = {
-                      kind: "workspace",
-                      id: w.id,
-                      title: w.name,
-                      path: w.path,
-                      pinned: w.pinned,
-                    };
-                    return (
-                      <div className="ws-branch" key={w.id}>
-                        <div className={`ws-branch-head ${isSelectedWs ? "is-current" : ""}`}>
-                          <button
-                            type="button"
-                            className="ws-branch-toggle"
-                            title={w.path}
-                            {...sidebarEntryMenu(entry)}
-                            aria-expanded={!isCollapsed}
-                            onClick={() => {
-                              setWorkspace(w.id);
-                              setCollapsedDirs((prev) => ({
-                                ...prev,
-                                [w.id]: !prev[w.id],
-                              }));
-                            }}
-                          >
-                            <ChevronRightIcon
-                              size={12}
-                              className={`ws-chevron ${isCollapsed ? "" : "is-open"}`}
-                            />
-                            <FolderIcon size={13} className="ws-folder-icon" />
-                            <span className="ws-name">{w.name}</span>
-                            {w.pinned && <PinIcon className="sidebar-pin" size={12} />}
-                            {rows.length > 0 && <span className="ws-count">{rows.length}</span>}
-                          </button>
-                          <button
-                            type="button"
-                            className="ws-new-btn"
-                            title={`在 ${w.name} 新建会话`}
-                            aria-label={`在 ${w.name} 新建会话`}
-                            onClick={() => startFreshChat(w.id)}
-                          >
-                            <PlusIcon size={13} />
-                          </button>
-                          {sidebarMore(entry)}
-                        </div>
-
-                        {!isCollapsed && (
-                          <div className="ws-branch-children">
-                            {rows.map((item) => renderSidebarRow(item, "tree"))}
-                            {!rows.length && <span className="ws-branch-none">暂无会话</span>}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
+            <div className="working-shelf-list">
+              {workingSessions.map((session) => renderSidebarRow(session, "working"))}
             </div>
-          </>
+          </div>
         )}
+
+        <div className="side-title">
+          <span>
+            {showArchived ? "归档会话" : prefs.sidebarGrouping === "flat" ? "全部会话" : "项目与会话"}
+          </span>
+          <div className="sidebar-list-actions">
+            <button
+              type="button"
+              className="icon-btn"
+              title={showArchived ? "返回项目与会话" : `查看归档会话（${archivedCount}）`}
+              aria-label={showArchived ? "返回项目与会话" : "查看归档会话"}
+              aria-pressed={showArchived}
+              onClick={() => setShowArchived((value) => !value)}
+            >
+              <ArchiveIcon size={14} />
+            </button>
+            <button
+              type="button"
+              className="icon-btn"
+              title="添加项目目录"
+              aria-label="添加项目目录"
+              onClick={() => {
+                setShowArchived(false);
+                void addDirectory();
+              }}
+            >
+              <PlusIcon size={14} />
+            </button>
+          </div>
+        </div>
+
+        <div className="workspace-tree">
+          {!showArchived && !state.workspaces.length && (
+            <button
+              type="button"
+              className="workspace-tree-empty"
+              onClick={() => void addDirectory()}
+            >
+              <PlusIcon size={14} />
+              <span>添加第一个项目目录</span>
+            </button>
+          )}
+          {(showArchived || search) && listedEntries.length === 0 && (
+            <span className="ws-branch-none">{search ? "没有匹配的会话" : "暂无归档会话"}</span>
+          )}
+
+          {showArchived || prefs.sidebarGrouping === "flat"
+            ? flatEntries.map((entry) => renderSidebarRow(entry, "flat"))
+            : sortedWorkspaces.map((w) => {
+                const rows = listedEntries.filter((entry) => entry.workspace === w.id);
+                if (search && !rows.length) return null;
+                const isCollapsed = Boolean(collapsedDirs[w.id]) && !search;
+                const isSelectedWs = w.id === chosenWorkspace;
+                const entry: SidebarEntry = {
+                  kind: "workspace",
+                  id: w.id,
+                  title: w.name,
+                  path: w.path,
+                  pinned: w.pinned,
+                };
+                return (
+                  <div className="ws-branch" key={w.id}>
+                    <div className={`ws-branch-head ${isSelectedWs ? "is-current" : ""}`}>
+                      <button
+                        type="button"
+                        className="ws-branch-toggle"
+                        title={w.path}
+                        {...sidebarEntryMenu(entry)}
+                        aria-expanded={!isCollapsed}
+                        onClick={() => {
+                          setWorkspace(w.id);
+                          setCollapsedDirs((prev) => ({
+                            ...prev,
+                            [w.id]: !prev[w.id],
+                          }));
+                        }}
+                      >
+                        <ChevronRightIcon
+                          size={12}
+                          className={`ws-chevron ${isCollapsed ? "" : "is-open"}`}
+                        />
+                        <FolderIcon size={13} className="ws-folder-icon" />
+                        <span className="ws-name">{w.name}</span>
+                        {w.pinned && <PinIcon className="sidebar-pin" size={12} />}
+                        {rows.length > 0 && <span className="ws-count">{rows.length}</span>}
+                      </button>
+                      <button
+                        type="button"
+                        className="ws-new-btn"
+                        title={`在 ${w.name} 新建会话`}
+                        aria-label={`在 ${w.name} 新建会话`}
+                        onClick={() => startFreshChat(w.id)}
+                      >
+                        <PlusIcon size={13} />
+                      </button>
+                      {sidebarMore(entry)}
+                    </div>
+
+                    {!isCollapsed && (
+                      <div className="ws-branch-children">
+                        {rows.map((item) => renderSidebarRow(item, "tree"))}
+                        {!rows.length && <span className="ws-branch-none">暂无会话</span>}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+        </div>
 
         <div className="sidebar-foot">
           <div className="sidebar-foot-left">
@@ -2660,7 +2727,7 @@ function WorkspaceApp() {
               onClick={() => setView("settings")}
             >
               <SettingsIcon size={15} />
-              {!sidebarCollapsed && <span>设置</span>}
+              <span>设置</span>
             </button>
             <details
               className="sidebar-utilities"
@@ -2744,84 +2811,21 @@ function WorkspaceApp() {
               )}
             </button>
           </div>
-          {!sidebarCollapsed && (
-            <span
-              className="runtime-pill"
-              title={connectionError ? "本机运行时断开" : "本机运行时正常"}
-            >
-              <i
-                className={`status ${connectionError ? "failed" : "ok"}`}
-                aria-hidden="true"
-              />
-              运行时
-            </span>
-          )}
+          <span
+            className="runtime-pill"
+            title={connectionError ? "本机运行时断开" : "本机运行时正常"}
+          >
+            <i
+              className={`status ${connectionError ? "failed" : "ok"}`}
+              aria-hidden="true"
+            />
+            运行时
+          </span>
         </div>
       </aside>
 
       {/* 主工作区 */}
       <section className="main">
-        {view === "chat" && (
-          <header className="topbar">
-            <div className="topbar-title">
-              {terminalWorkspace && (
-                <>
-                  <span className="topbar-project" title={terminalWorkspace.path}>
-                    <FolderIcon size={14} />
-                    <span>{terminalWorkspace.name}</span>
-                  </span>
-                  <span className="topbar-divider" aria-hidden="true">
-                    /
-                  </span>
-                </>
-              )}
-              {activeGroup ? (
-                <UsersIcon size={14} />
-              ) : (
-                active && <Mark id={active.agent} />
-              )}
-              <h1 title={activeGroup?.title ?? active?.title}>
-                {activeGroup?.title ?? (active && !isHero ? active.title : "新对话")}
-              </h1>
-            </div>
-
-            <div className="topbar-tools" role="group" aria-label="工作台工具">
-              <button
-                type="button"
-                className="icon-btn"
-                aria-label="命令面板"
-                title={`打开命令面板 (${formatShortcut(prefs.keybindings.commandPalette)})`}
-                onClick={() => setPaletteOpen(true)}
-              >
-                <CommandIcon size={15} />
-              </button>
-              <button
-                type="button"
-                className="icon-btn"
-                title={terminalVisible ? "隐藏底部终端" : "打开底部终端"}
-                aria-label="项目终端"
-                aria-pressed={terminalVisible}
-                aria-controls={terminalProject ? "project-terminal" : undefined}
-                disabled={!terminalProject && !terminalWorkspace}
-                onClick={toggleProjectTerminal}
-              >
-                <TerminalIcon size={16} />
-              </button>
-              <button
-                type="button"
-                className="icon-btn"
-                title="Git 变更"
-                aria-label="Git 变更"
-                disabled={!chosenWorkspace}
-                aria-pressed={showChanges}
-                onClick={() => setShowChanges((value) => !value)}
-              >
-                <GitBranchIcon size={15} />
-              </button>
-            </div>
-          </header>
-        )}
-
         {(error || connectionError) && (
           <div className="error banner" role="alert">
             {error || connectionError}
@@ -3123,10 +3127,14 @@ function WorkspaceApp() {
               )}
             </div>
 
-            {showChanges && chosenWorkspace && (
+            <aside id="git-workbench-panel" className="workbench-right" aria-label="右侧栏" hidden={!showChanges || !chosenWorkspace}>
+              {!!chosenWorkspace && (
+                <>
+                  <WorkbenchPanelHandle side="right" controls="git-workbench-panel" width={rightPanelWidth} min={220} max={640} onWidth={setRightPanelWidth} />
               <GitPanel
                 key={chosenWorkspace}
                 workspace={chosenWorkspace}
+                visible={showChanges}
                 workspaceName={chosenWorkspaceObj?.name ?? ""}
                 load={local}
                 close={() => setShowChanges(false)}
@@ -3143,7 +3151,9 @@ function WorkspaceApp() {
                 }
                 onCopied={(msg) => notify(msg, "success")}
               />
-            )}
+                </>
+              )}
+            </aside>
           </div>
         )}
         {terminalProject && (
@@ -3151,6 +3161,7 @@ function WorkspaceApp() {
             <ProjectTerminal
               path={terminalProject.path}
               name={terminalProject.name}
+              currentProject={terminalWorkspace}
               visible={view === "chat" && terminalVisible}
               onHide={() => {
                 setTerminalVisible(false);
