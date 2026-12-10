@@ -1312,7 +1312,12 @@ function AgentPanel({ state, task }: { state: State; task: Task }) {
   );
 }
 function CloudPanel({ state, task }: { state: State; task: Task }) {
-  const [url, setURL] = useState(state.cloud?.url ?? "");
+  const [url, setURL] = useState(
+    state.cloud?.url ||
+      (import.meta as { env?: Record<string, string | undefined> }).env
+        ?.VITE_CODEXHUD_URL ||
+      "",
+  );
   const [channel, setChannel] = useState<OtpChannel>("email");
   const [target, setTarget] = useState("");
   const [code, setCode] = useState("");
