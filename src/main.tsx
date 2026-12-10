@@ -32,6 +32,7 @@ import {
 } from "@codexhud/contracts";
 import "./style.css";
 import { GitPanel } from "./git-panel";
+import { TokenActivityCard, useTokenHistory } from "./token-activity";
 import {
   HarnessSelect,
   ModelSelect,
@@ -428,6 +429,7 @@ function AgentUsage({
 function Island() {
   const { state } = useLocal();
   const [expanded, setExpanded] = useState(false);
+  const history = useTokenHistory(expanded);
   const [onlyEnabled, setOnlyEnabled] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [topInset, setTopInset] = useState(0);
@@ -736,9 +738,13 @@ function Island() {
                                 : "就绪");
 
                         return (
-                          <section
+                          <TokenActivityCard
                             key={agent.id}
-                            aria-label={agent.name}
+                            agent={agent.id}
+                            name={agent.name}
+                            color={agent.color}
+                            totals={tokens}
+                            history={history}
                             className="island-card"
                           >
                             <header className="island-card-head">
@@ -830,7 +836,7 @@ function Island() {
                                 )}
                               </div>
                             </div>
-                          </section>
+                          </TokenActivityCard>
                         );
                       },
                     )}
@@ -2211,6 +2217,7 @@ function MessageCard({
 type Task = <T>(run: () => Promise<T>) => Promise<T | undefined>;
 
 function UsagePanel({ infos }: { infos: AgentInfo[] }) {
+  const history = useTokenHistory();
   const recorded = infos.filter((info) => info.observedTokens);
   const totalInput = recorded.reduce(
     (sum, item) => sum + (item.observedTokens?.input ?? 0),
@@ -2273,6 +2280,7 @@ function UsagePanel({ infos }: { infos: AgentInfo[] }) {
           {infos
             .filter((info) => info.enabled || info.observedTokens)
             .map((info) => {
+              const agent = agentOf(info.id);
               const windows =
                 info.quotaWindows ?? (info.quota ? [info.quota] : []);
               const ringItems = windows.length
@@ -2280,11 +2288,19 @@ function UsagePanel({ infos }: { infos: AgentInfo[] }) {
                 : [{ percent: remainingQuota(info.quota) }];
               const primaryRemaining = remainingQuota(windows[0] ?? info.quota);
               return (
-                <section className="settings-card usage-card" key={info.id}>
+                <TokenActivityCard
+                  className="settings-card usage-card"
+                  key={info.id}
+                  agent={info.id}
+                  name={agent.name}
+                  color={agent.color}
+                  totals={info.observedTokens}
+                  history={history}
+                >
                   <header>
                     <Mark id={info.id} info={info} ring />
                     <div className="usage-card-title">
-                      <strong>{agentOf(info.id).name}</strong>
+                      <strong>{agent.name}</strong>
                       <small>
                         {info.installed
                           ? (info.version ?? "已安装")
@@ -2305,7 +2321,7 @@ function UsagePanel({ infos }: { infos: AgentInfo[] }) {
                     </UsageRing>
                   </header>
                   <AgentUsage info={info} />
-                </section>
+                </TokenActivityCard>
               );
             })}
         </div>

@@ -2410,6 +2410,97 @@ button.agent-switch[aria-checked="true"] > span {
   color: var(--text-tertiary);
 }
 
+.token-trend {
+  display: flex;
+  min-height: 25px;
+  align-items: center;
+  gap: 8px;
+  border-top: 1px solid var(--border-l1);
+  color: var(--text-secondary);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.island-card .token-trend {
+  border-color: rgba(255, 255, 255, 0.08);
+  color: var(--island-muted);
+}
+
+.token-wave {
+  display: block;
+  flex: 1;
+  width: 0;
+  height: 23px;
+  min-width: 0;
+  cursor: crosshair;
+}
+
+:root[data-theme="light"] .usage-card .token-wave {
+  filter: brightness(0.72) saturate(1.2);
+}
+
+.token-tooltip {
+  position: fixed;
+  z-index: 130;
+  width: min(286px, calc(100vw - 16px));
+  padding: 9px 11px;
+  border: 1px solid var(--border-l3);
+  border-radius: 10px;
+  background: var(--surface-elevated);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.34);
+  color: var(--text-primary);
+  pointer-events: none;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.island-token-tooltip {
+  --surface-elevated: #202124;
+  --text-primary: #f3f4f6;
+  --text-secondary: #a6aab3;
+  --border-l3: rgba(255, 255, 255, 0.17);
+}
+
+.token-tooltip > strong {
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.token-tooltip table {
+  width: 100%;
+  margin-top: 4px;
+  border-collapse: collapse;
+}
+
+.token-tooltip :is(td, th) {
+  padding: 2px 0 2px 7px;
+  text-align: right;
+  font-weight: 400;
+}
+
+.token-tooltip thead,
+.token-tooltip tbody th,
+.token-tooltip > small {
+  color: var(--text-secondary);
+}
+
+.token-tooltip :is(td, th):first-child {
+  padding-left: 0;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.token-tooltip tbody tr:first-child > * {
+  border-top: 1px solid var(--border-l3);
+  font-weight: 650;
+  color: var(--text-primary);
+}
+
+.token-tooltip > small {
+  display: block;
+  margin-top: 3px;
+}
+
 .agent-usage,
 .usage-quota {
   display: grid;

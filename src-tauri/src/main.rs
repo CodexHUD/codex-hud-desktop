@@ -142,7 +142,10 @@ async fn local(
     let method = command.get("method").and_then(Value::as_str);
     if window.label() != "main"
         && (window.label() != "island"
-            || !matches!(method, Some("state" | "decide" | "agent.refresh")))
+            || !matches!(
+                method,
+                Some("state" | "decide" | "agent.refresh" | "usage.history")
+            ))
     {
         return Err("This window cannot perform the action".into());
     }
