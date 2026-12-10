@@ -165,8 +165,8 @@ async fn local(
     }
 }
 
-const ISLAND_COMPACT_HEIGHT: f64 = 32.0;
-const ISLAND_INITIAL_WIDTH: f64 = 232.0;
+const ISLAND_COMPACT_HEIGHT: f64 = 34.0;
+const ISLAND_INITIAL_WIDTH: f64 = 264.0;
 
 fn position_island(window: &WebviewWindow, width: f64, height: f64) -> Result<(), tauri::Error> {
     let monitor = window.current_monitor()?.or(window.primary_monitor()?);
@@ -196,11 +196,11 @@ fn island_size(
         return Err("Island window required".into());
     }
     let compact_width =
-        16.0 + 24.0 * f64::from(agent_count.min(9)) + if has_approvals { 28.0 } else { 0.0 };
+        44.0 + 26.0 * f64::from(agent_count.min(9)) + if has_approvals { 32.0 } else { 0.0 };
     let (width, height) = if expanded {
-        (720.0, 448.0)
+        (744.0, 468.0)
     } else {
-        (compact_width.max(112.0), ISLAND_COMPACT_HEIGHT)
+        (compact_width.max(144.0), ISLAND_COMPACT_HEIGHT)
     };
     position_island(&window, width, height + inset.0).map_err(|e| e.to_string())?;
     Ok(inset.0)
