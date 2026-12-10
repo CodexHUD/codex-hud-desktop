@@ -1138,6 +1138,7 @@ function WorkspaceApp() {
   const [showArchived, setShowArchived] = useState(false);
   const deletingEntry = useRef(false);
   const composerInput = useRef<HTMLTextAreaElement>(null);
+  const composingMessage = useRef(false);
   const [collapsedDirs, setCollapsedDirs] = useState<Record<string, boolean>>(
     {},
   );
@@ -1690,7 +1691,13 @@ function WorkspaceApp() {
   // 绑定用户可自定义的全部全局快捷键
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
-      if (renameEntry) return;
+      if (
+        renameEntry ||
+        event.defaultPrevented ||
+        event.isComposing ||
+        event.keyCode === 229 ||
+        (event.target === composerInput.current && composingMessage.current)
+      ) return;
       const kb = prefs.keybindings;
       if (matchesShortcut(event, kb.commandPalette)) {
         event.preventDefault();
@@ -1840,8 +1847,8 @@ function WorkspaceApp() {
    */
   async function send(e: FormEvent) {
     e.preventDefault();
+    if (!canSend) return;
     const text = draft.trim();
-    if (!text || busy) return;
     if (prefs.slashCommands && text.startsWith("/") && !text.includes(" ")) {
       if (runSlashCommand(text.toLowerCase())) return;
     }
@@ -2187,7 +2194,8 @@ function WorkspaceApp() {
 
   const composerLocked =
     !!active && (active.status === "running" || active.status === "waiting");
-  const sendHint = prefs.sendShortcut === "enter" ? "↵ 发送" : "⌘↵ 发送";
+  const canSend = !!draft.trim() && !busy && (!!activeGroup || !composerLocked);
+  const sendHint = prefs.sendShortcut === "enter" ? "↵ 发送" : "⌘/Ctrl+↵ 发送";
 
   const composerNode = (
     <form className="compose" onSubmit={send}>
@@ -2230,8 +2238,21 @@ function WorkspaceApp() {
           updateDraft(e.target.value);
           setSlashIndex(0);
         }}
+        onCompositionStart={() => {
+          composingMessage.current = true;
+        }}
+        onCompositionEnd={() => {
+          composingMessage.current = false;
+        }}
+        onBlur={() => {
+          composingMessage.current = false;
+        }}
         onKeyDown={(e) => {
-          if (e.nativeEvent.isComposing) return;
+          if (
+            composingMessage.current ||
+            e.nativeEvent.isComposing ||
+            e.keyCode === 229
+          ) return;
           if (slashMatches.length > 0) {
             if (e.key === "ArrowDown") {
               e.preventDefault();
@@ -2247,6 +2268,7 @@ function WorkspaceApp() {
             }
             if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) {
               e.preventDefault();
+              if (e.repeat) return;
               const chosen = slashMatches[slashIndex] ?? slashMatches[0];
               if (chosen) runSlashCommand(chosen.cmd);
               return;
@@ -2257,14 +2279,14 @@ function WorkspaceApp() {
               return;
             }
           }
-          if (prefs.sendShortcut === "enter") {
-            if (e.key === "Enter" && !e.shiftKey && !e.metaKey && !e.ctrlKey) {
-              e.preventDefault();
-              e.currentTarget.form?.requestSubmit();
-            }
-          } else if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+          if (
+            e.key === "Enter" &&
+            !e.shiftKey &&
+            !e.altKey &&
+            (prefs.sendShortcut === "enter" || e.metaKey || e.ctrlKey)
+          ) {
             e.preventDefault();
-            e.currentTarget.form?.requestSubmit();
+            if (canSend && !e.repeat) e.currentTarget.form?.requestSubmit();
           }
         }}
       />
@@ -2343,12 +2365,11 @@ function WorkspaceApp() {
             </button>
           )}
           <button
+            type="submit"
             className="compose-send-btn"
             title={`发送消息 (${sendHint})`}
             aria-label="发送"
-            disabled={
-              !draft.trim() || busy || (!activeGroup && composerLocked)
-            }
+            disabled={!canSend}
           >
             <ArrowUpIcon size={15} />
           </button>

@@ -10,7 +10,7 @@ export type AccentPreset =
   | "mono";
 export type ChatWidthPreset = "comfortable" | "wide" | "full";
 export type TimeFormatPreset = "system" | "24h" | "12h";
-export type SendShortcutMode = "mod-enter" | "enter";
+export type SendShortcutMode = "mod-enter-only" | "enter";
 export type ToolCallVisibility = "expanded" | "collapsed" | "hidden";
 export type DiffLayoutMode = "unified" | "split";
 export type DiffColorScheme = "classic" | "colorblind";
@@ -139,7 +139,7 @@ export const DEFAULT_PREFERENCES: AppPreferences = {
   fontSizeCode: 12,
   reduceMotion: false,
 
-  sendShortcut: "mod-enter",
+  sendShortcut: "enter",
   toolCallVisibility: "collapsed",
   showUsageDock: true,
   effortDisplay: "label",
@@ -171,6 +171,9 @@ export function loadPreferences(): AppPreferences {
     return {
       ...DEFAULT_PREFERENCES,
       ...parsed,
+      // Older builds automatically saved "mod-enter" even when the user never chose it.
+      sendShortcut:
+        parsed.sendShortcut === "mod-enter-only" ? "mod-enter-only" : "enter",
       keybindings: {
         ...DEFAULT_KEYBINDINGS,
         ...(parsed.keybindings ?? {}),

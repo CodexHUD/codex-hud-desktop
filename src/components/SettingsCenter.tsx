@@ -764,13 +764,14 @@ export function SettingsCenter({
                     <div className="segmented-group">
                       {(
                         [
-                          { id: "mod-enter", label: "⌘↵ 发送" },
                           { id: "enter", label: "↵ 直接发送" },
+                          { id: "mod-enter-only", label: "⌘/Ctrl+↵ 发送" },
                         ] as { id: SendShortcutMode; label: string }[]
                       ).map((opt) => (
                         <button
                           type="button"
                           key={opt.id}
+                          aria-pressed={prefs.sendShortcut === opt.id}
                           className={`segmented-btn ${
                             prefs.sendShortcut === opt.id ? "chosen" : ""
                           }`}
