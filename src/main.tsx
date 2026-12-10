@@ -491,6 +491,88 @@ const islandAgentPriority: Partial<Record<AgentId, number>> = {
   workbuddy: 3,
 };
 
+function HandoffBadge({
+  preview,
+  disabled,
+  onClear,
+}: {
+  preview?: string;
+  disabled: boolean;
+  onClear: () => Promise<void>;
+}) {
+  const [open, setOpen] = useState(false);
+  const [clearing, setClearing] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    window.addEventListener("mousedown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("mousedown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
+
+  const charCount = preview?.length ?? 0;
+
+  return (
+    <div className="handoff-pill-wrap" ref={rootRef}>
+      <button
+        type="button"
+        className={`handoff-pill ${open ? "is-open" : ""}`}
+        onClick={() => setOpen((v) => !v)}
+        title="点击查看或取消即将发送的上下文交接检查点"
+      >
+        <SwapIcon size={11} />
+        已备上下文交接
+        {charCount > 0 && (
+          <span className="handoff-pill-size">
+            {charCount >= 1000
+              ? `${(charCount / 1000).toFixed(1)}k`
+              : `${charCount}`}
+          </span>
+        )}
+      </button>
+      {open && (
+        <div className="handoff-popover" role="dialog" aria-label="上下文交接预览">
+          <div className="handoff-popover-head">
+            <div>
+              <strong>上下文交接检查点</strong>
+              <small>发送下一条消息时自动附带，完成后自动清除</small>
+            </div>
+            <button
+              type="button"
+              className="ghost handoff-clear-btn"
+              disabled={disabled || clearing}
+              onClick={async () => {
+                setClearing(true);
+                try {
+                  await onClear();
+                  setOpen(false);
+                } finally {
+                  setClearing(false);
+                }
+              }}
+            >
+              清空交接
+            </button>
+          </div>
+          <pre className="handoff-popover-body">
+            {preview || "当前会话已准备结构化上下文检查点。"}
+          </pre>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Island() {
   const { state } = useLocal();
   const [expanded, setExpanded] = useState(false);
@@ -2488,10 +2570,20 @@ function WorkspaceApp() {
           />
 
           {active?.pendingHandoff && (
-            <span className="handoff-pill">
-              <SwapIcon size={11} />
-              已备上下文交接
-            </span>
+            <HandoffBadge
+              preview={
+                state.selected?.id === active.id
+                  ? state.selected.handoffPreview
+                  : undefined
+              }
+              disabled={composerLocked}
+              onClear={async () => {
+                const res = await task(() =>
+                  local({ method: "session.clearHandoff", session: active.id }),
+                );
+                if (res) notify("已取消本次上下文交接", "info");
+              }}
+            />
           )}
 
           {active && (

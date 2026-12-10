@@ -1796,15 +1796,105 @@ small,
   gap: 8px;
 }
 
+.handoff-pill-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
 .handoff-pill {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
+  height: 24px;
+  min-height: 24px;
   font-size: 11px;
-  padding: 2px 8px;
+  padding: 0 9px;
+  border: 0;
   border-radius: 999px;
   background: var(--accent-soft);
   color: var(--accent);
+}
+
+.handoff-pill:hover,
+.handoff-pill.is-open {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  color: var(--accent);
+}
+
+.handoff-pill-size {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  opacity: 0.78;
+}
+
+.handoff-popover {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 8px);
+  z-index: 95;
+  width: min(440px, 76vw);
+  max-height: 340px;
+  padding: 12px;
+  border-radius: var(--radius-lg);
+  background: var(--surface-menu);
+  backdrop-filter: blur(22px) saturate(150%);
+  -webkit-backdrop-filter: blur(22px) saturate(150%);
+  border: 1px solid var(--border-l1);
+  box-shadow: var(--shadow-menu);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  animation: pop-in 120ms var(--ease-standard);
+}
+
+.handoff-popover-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.handoff-popover-head strong {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.handoff-popover-head small {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--text-tertiary);
+}
+
+.handoff-clear-btn {
+  height: 26px;
+  min-height: 26px;
+  padding: 0 9px;
+  font-size: 11.5px;
+  color: var(--level-critical);
+  background: var(--level-critical-soft);
+}
+
+.handoff-clear-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--level-critical) 22%, transparent);
+  color: var(--level-critical);
+}
+
+.handoff-popover-body {
+  margin: 0;
+  padding: 9px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-recessed);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow-y: auto;
+  max-height: 245px;
 }
 
 .compose-status {
