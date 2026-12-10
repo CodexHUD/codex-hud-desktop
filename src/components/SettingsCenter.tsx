@@ -7,6 +7,7 @@ import {
   type ReactNode,
 } from "react";
 import type { State } from "@codexhud/contracts";
+import { invoke } from "@tauri-apps/api/core";
 import {
   BarChartIcon,
   CloseIcon,
@@ -75,7 +76,7 @@ export const SETTINGS_SECTIONS: SectionMeta[] = [
     description: "灵动岛行为、提醒通知、时间格式与侧边栏组织方式。",
     group: "偏好配置",
     icon: SlidersIcon,
-    keywords: "常规 灵动岛 通知 提醒 时间 侧边栏 分组 排序 working shelf",
+    keywords: "常规 灵动岛 开机 启动 自启 贴边 拖动 位置 通知 提醒 时间 侧边栏 分组 排序 working shelf",
   },
   {
     id: "appearance",
@@ -203,10 +204,56 @@ export function SettingsCenter({
 }: SettingsCenterProps) {
   const [navSearch, setNavSearch] = useState("");
   const [kbSearch, setKbSearch] = useState("");
+  const [islandAutostart, setIslandAutostart] = useState(false);
+  const [islandAutostartPending, setIslandAutostartPending] = useState(false);
   const [recordingKb, setRecordingKb] = useState<ShortcutCommandId | null>(
     null,
   );
   const searchRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    let active = true;
+    void invoke<boolean>("island_autostart_get")
+      .then((enabled) => {
+        if (active) setIslandAutostart(Boolean(enabled));
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  async function handleToggleIslandAutostart(enabled: boolean) {
+    if (islandAutostartPending) return;
+    setIslandAutostartPending(true);
+    try {
+      const next = await invoke<boolean>("island_autostart_set", { enabled });
+      setIslandAutostart(Boolean(next));
+      onNotify(
+        next ? "已开启灵动岛独立开机自动启动" : "已关闭灵动岛开机自动启动",
+        "success",
+      );
+    } catch (err) {
+      onNotify(
+        err instanceof Error ? err.message : "更新灵动岛开机启动失败",
+        "error",
+      );
+    } finally {
+      setIslandAutostartPending(false);
+    }
+  }
+
+  async function handleResetIslandPosition() {
+    try {
+      await invoke("island_reset_position");
+      onNotify("已重置灵动岛到屏幕顶部居中位置", "success");
+    } catch (err) {
+      onNotify(
+        err instanceof Error ? err.message : "重置灵动岛位置失败",
+        "error",
+      );
+    }
+  }
 
   const modifiedCount = useMemo(
     () => countModifiedPreferences(prefs),
@@ -411,15 +458,41 @@ export function SettingsCenter({
                 <div className="settings-list">
                   <div className="setting-row">
                     <div className="setting-name">
-                      <b>屏幕顶部灵动岛</b>
+                      <b>桌面灵动岛</b>
                       <small>
-                        常驻屏幕顶部显示 Agent 状态、剩余额度与快捷审批，鼠标经过自动展开、移走自动隐藏。
+                        常驻屏幕边缘显示 Agent 状态、剩余额度与快捷审批；鼠标长按可拖动并自动贴边记忆位置，关闭主窗口不影响灵动岛使用。
+                      </small>
+                    </div>
+                    <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                      <button
+                        type="button"
+                        className="btn-ghost"
+                        onClick={() => void handleResetIslandPosition()}
+                        title="恢复灵动岛到屏幕顶部居中"
+                      >
+                        <RotateCcwIcon size={13} />
+                        重置位置
+                      </button>
+                      {renderSwitch({
+                        name: "桌面灵动岛",
+                        enabled: island,
+                        change: onToggleIsland,
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="setting-row">
+                    <div className="setting-name">
+                      <b>灵动岛开机自动启动</b>
+                      <small>
+                        系统登录时独立在后台启动并显示灵动岛（不自动弹出主窗口），关闭主窗口后灵动岛仍继续独立工作。
                       </small>
                     </div>
                     {renderSwitch({
-                      name: "屏幕顶部灵动岛",
-                      enabled: island,
-                      change: onToggleIsland,
+                      name: "灵动岛开机自动启动",
+                      enabled: islandAutostart,
+                      pending: islandAutostartPending,
+                      change: (v) => void handleToggleIslandAutostart(v),
                     })}
                   </div>
 

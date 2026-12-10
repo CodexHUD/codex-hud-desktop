@@ -208,6 +208,17 @@ fn open_workspace_folder(window: WebviewWindow, path: PathBuf) -> Result<(), Str
 }
 
 #[tauri::command]
+fn reveal_workspace_file(window: WebviewWindow, path: PathBuf) -> Result<(), String> {
+    if window.label() != "main" || !path.is_absolute() || !path.is_file() {
+        return Err("项目文件不可用".into());
+    }
+    window
+        .opener()
+        .reveal_item_in_dir(path)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
 fn open_chat_link(window: WebviewWindow, url: tauri::Url) -> Result<(), String> {
     if window.label() != "main"
         || !matches!(url.scheme(), "http" | "https")
@@ -263,15 +274,107 @@ async fn local(
 const ISLAND_COMPACT_HEIGHT: f64 = 34.0;
 const ISLAND_INITIAL_WIDTH: f64 = 264.0;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum IslandEdge {
+    Top,
+    Bottom,
+    Left,
+    Right,
+}
+
+impl Default for IslandEdge {
+    fn default() -> Self {
+        Self::Top
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+struct IslandAnchor {
+    edge: IslandEdge,
+    offset_ratio: f64,
+    monitor_x: i32,
+    monitor_y: i32,
+}
+
+impl Default for IslandAnchor {
+    fn default() -> Self {
+        Self {
+            edge: IslandEdge::Top,
+            offset_ratio: 0.5,
+            monitor_x: 0,
+            monitor_y: 0,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Serialize)]
+struct IslandLayout {
+    top_inset: f64,
+    edge: IslandEdge,
+}
+
+struct IslandGeometry {
+    file: PathBuf,
+    anchor: Mutex<Option<IslandAnchor>>,
+}
+
+impl IslandGeometry {
+    fn load(file: PathBuf) -> Self {
+        let saved = fs::read(&file)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<IslandAnchor>(&bytes).ok())
+            .filter(|a| a.offset_ratio.is_finite())
+            .map(|mut a| {
+                a.offset_ratio = a.offset_ratio.clamp(0.0, 1.0);
+                a
+            });
+        Self {
+            file,
+            anchor: Mutex::new(saved),
+        }
+    }
+
+    fn get(&self) -> Option<IslandAnchor> {
+        self.anchor.lock().ok().and_then(|g| *g)
+    }
+
+    fn set_and_save(&self, anchor: Option<IslandAnchor>) -> std::io::Result<()> {
+        if let Ok(mut guard) = self.anchor.lock() {
+            *guard = anchor;
+        }
+        match anchor {
+            Some(a) => {
+                if let Some(parent) = self.file.parent() {
+                    fs::create_dir_all(parent)?;
+                }
+                let temporary = self.file.with_extension("tmp");
+                fs::write(&temporary, serde_json::to_vec(&a)?)?;
+                fs::rename(temporary, &self.file)?;
+            }
+            None => {
+                let _ = fs::remove_file(&self.file);
+            }
+        }
+        Ok(())
+    }
+}
+
 #[derive(Clone, Copy)]
 struct IslandBounds {
     left: f64,
     top: f64,
     width: f64,
     height: f64,
+    logical_width: f64,
+    logical_height: f64,
     scale: f64,
     expanded: bool,
     visible: bool,
+    dragging: bool,
+    drag_offset_x: f64,
+    drag_offset_y: f64,
+    edge: IslandEdge,
 }
 
 impl Default for IslandBounds {
@@ -281,9 +384,15 @@ impl Default for IslandBounds {
             top: 0.0,
             width: ISLAND_INITIAL_WIDTH,
             height: ISLAND_COMPACT_HEIGHT,
+            logical_width: ISLAND_INITIAL_WIDTH,
+            logical_height: ISLAND_COMPACT_HEIGHT,
             scale: 1.0,
             expanded: false,
             visible: true,
+            dragging: false,
+            drag_offset_x: 0.0,
+            drag_offset_y: 0.0,
+            edge: IslandEdge::Top,
         }
     }
 }
@@ -293,41 +402,211 @@ struct IslandTracker {
     stop: Arc<AtomicBool>,
 }
 
+fn find_monitor_for_anchor(
+    window: &WebviewWindow,
+    anchor: Option<IslandAnchor>,
+) -> Result<Option<tauri::Monitor>, tauri::Error> {
+    if let Some(a) = anchor {
+        if let Ok(monitors) = window.available_monitors() {
+            if let Some(found) = monitors
+                .into_iter()
+                .find(|m| m.position().x == a.monitor_x && m.position().y == a.monitor_y)
+            {
+                return Ok(Some(found));
+            }
+        }
+    }
+    window
+        .current_monitor()?
+        .map_or_else(|| window.primary_monitor(), |m| Ok(Some(m)))
+}
+
+fn find_monitor_for_point(
+    window: &WebviewWindow,
+    px: f64,
+    py: f64,
+) -> Result<Option<tauri::Monitor>, tauri::Error> {
+    if let Ok(monitors) = window.available_monitors() {
+        for m in monitors {
+            let pos = m.position();
+            let size = m.size();
+            let left = f64::from(pos.x);
+            let top = f64::from(pos.y);
+            let right = left + f64::from(size.width);
+            let bottom = top + f64::from(size.height);
+            if px >= left && px <= right && py >= top && py <= bottom {
+                return Ok(Some(m));
+            }
+        }
+    }
+    window
+        .current_monitor()?
+        .map_or_else(|| window.primary_monitor(), |m| Ok(Some(m)))
+}
+
+fn effective_top_inset(edge: IslandEdge, raw_inset: f64) -> f64 {
+    if edge == IslandEdge::Top {
+        raw_inset
+    } else {
+        0.0
+    }
+}
+
+fn snap_to_nearest_edge(
+    cx: f64,
+    cy: f64,
+    left: f64,
+    top: f64,
+    right: f64,
+    bottom: f64,
+    scale: f64,
+    monitor_x: i32,
+    monitor_y: i32,
+) -> IslandAnchor {
+    let w = (right - left).max(1.0);
+    let h = (bottom - top).max(1.0);
+    let dist_top = (cy - top).max(0.0);
+    let dist_bottom = (bottom - cy).max(0.0);
+    let dist_left = (cx - left).max(0.0);
+    let dist_right = (right - cx).max(0.0);
+
+    let mut edge = IslandEdge::Top;
+    let mut min_dist = dist_top;
+    if dist_bottom < min_dist {
+        min_dist = dist_bottom;
+        edge = IslandEdge::Bottom;
+    }
+    if dist_left < min_dist {
+        min_dist = dist_left;
+        edge = IslandEdge::Left;
+    }
+    if dist_right < min_dist {
+        edge = IslandEdge::Right;
+    }
+
+    let mut offset_ratio = match edge {
+        IslandEdge::Top | IslandEdge::Bottom => ((cx - left) / w).clamp(0.0, 1.0),
+        IslandEdge::Left | IslandEdge::Right => ((cy - top) / h).clamp(0.0, 1.0),
+    };
+
+    // 顶部拖动靠近屏幕正中时，自动吸附到居中位置（贴合刘海屏）
+    if edge == IslandEdge::Top && ((cx - (left + w * 0.5)).abs() <= 48.0 * scale) {
+        offset_ratio = 0.5;
+    }
+
+    IslandAnchor {
+        edge,
+        offset_ratio,
+        monitor_x,
+        monitor_y,
+    }
+}
+
 fn position_island(
     window: &WebviewWindow,
     bounds: &Mutex<IslandBounds>,
+    anchor: Option<IslandAnchor>,
+    raw_inset: f64,
     width: f64,
     height: f64,
     expanded: bool,
-) -> Result<(), tauri::Error> {
-    let monitor = window.current_monitor()?.or(window.primary_monitor()?);
+) -> Result<IslandLayout, tauri::Error> {
+    let resolved_anchor = anchor.unwrap_or_default();
+    let edge = resolved_anchor.edge;
+    let top_inset = effective_top_inset(edge, raw_inset);
+    let total_height = height + top_inset;
+
+    if let Ok(b) = bounds.lock() {
+        if b.dragging {
+            return Ok(IslandLayout {
+                top_inset: effective_top_inset(b.edge, raw_inset),
+                edge: b.edge,
+            });
+        }
+    }
+
+    let monitor = find_monitor_for_anchor(window, anchor)?;
     if let Some(monitor) = monitor {
         let scale = monitor.scale_factor();
         let size = monitor.size();
         let position = monitor.position();
+        let work = monitor.work_area();
         let max_w = (f64::from(size.width) / scale - 24.0).max(160.0);
         let max_h = (f64::from(size.height) / scale * 0.72).max(140.0);
         let width = width.min(max_w);
-        let height = height.min(max_h);
+        let total_height = total_height.min(max_h);
         let physical_width = (width * scale).round() as i32;
-        let physical_height = (height * scale).round();
-        let left = position.x + (size.width as i32 - physical_width) / 2;
-        window.set_size(tauri::LogicalSize::new(width, height))?;
-        window.set_position(PhysicalPosition::new(left, position.y))?;
+        let physical_height = (total_height * scale).round() as i32;
+
+        let screen_left = position.x;
+        let screen_right = position.x + size.width as i32;
+        let work_left = work.position.x;
+        let work_top = work.position.y;
+        let work_right = work.position.x + work.size.width as i32;
+        let work_bottom = work.position.y + work.size.height as i32;
+        let ratio = resolved_anchor.offset_ratio.clamp(0.0, 1.0);
+
+        let (left, top) = match edge {
+            IslandEdge::Top => {
+                let desired_x = screen_left as f64 + f64::from(size.width) * ratio
+                    - f64::from(physical_width) * 0.5;
+                let clamped_x = desired_x.round().clamp(
+                    f64::from(screen_left),
+                    f64::from((screen_right - physical_width).max(screen_left)),
+                ) as i32;
+                (clamped_x, position.y)
+            }
+            IslandEdge::Bottom => {
+                let desired_x = work_left as f64 + f64::from(work.size.width) * ratio
+                    - f64::from(physical_width) * 0.5;
+                let clamped_x = desired_x.round().clamp(
+                    f64::from(work_left),
+                    f64::from((work_right - physical_width).max(work_left)),
+                ) as i32;
+                let y = (work_bottom - physical_height).max(work_top);
+                (clamped_x, y)
+            }
+            IslandEdge::Left => {
+                let desired_y = work_top as f64 + f64::from(work.size.height) * ratio
+                    - f64::from(physical_height) * 0.5;
+                let clamped_y = desired_y.round().clamp(
+                    f64::from(work_top),
+                    f64::from((work_bottom - physical_height).max(work_top)),
+                ) as i32;
+                (work_left, clamped_y)
+            }
+            IslandEdge::Right => {
+                let desired_y = work_top as f64 + f64::from(work.size.height) * ratio
+                    - f64::from(physical_height) * 0.5;
+                let clamped_y = desired_y.round().clamp(
+                    f64::from(work_top),
+                    f64::from((work_bottom - physical_height).max(work_top)),
+                ) as i32;
+                let x = (work_right - physical_width).max(work_left);
+                (x, clamped_y)
+            }
+        };
+
+        window.set_size(tauri::LogicalSize::new(width, total_height))?;
+        window.set_position(PhysicalPosition::new(left, top))?;
         if let Ok(mut b) = bounds.lock() {
             b.left = f64::from(left);
-            b.top = f64::from(position.y);
+            b.top = f64::from(top);
             b.width = f64::from(physical_width);
-            b.height = physical_height;
+            b.height = f64::from(physical_height);
+            b.logical_width = width;
+            b.logical_height = height;
             b.scale = scale;
             b.expanded = expanded;
+            b.edge = edge;
         }
     }
-    Ok(())
+    Ok(IslandLayout { top_inset, edge })
 }
 
 /// 跨平台原生指针追踪线程（参考 agent-hud-open 原生 hover 架构）：
-/// 在非激活悬浮窗口下，DOM mouseleave 不可靠，由 Rust 端轮询真实全局指针坐标精确判定进出。
+/// 1) 常规态：在非激活悬浮窗口下轮询全局指针坐标精确判定进出；
+/// 2) 拖动中：每 16ms 跟随全局指针实时更新窗口位置，避免无焦点窗口丢 mousemove 帧。
 fn spawn_island_hover_tracker(
     app: AppHandle,
     bounds: Arc<Mutex<IslandBounds>>,
@@ -350,14 +629,43 @@ fn spawn_island_hover_tracker(
                 std::thread::sleep(Duration::from_millis(300));
                 continue;
             }
+            if snapshot.dragging {
+                if let Ok(cursor) = app.cursor_position() {
+                    let next_left = (cursor.x - snapshot.drag_offset_x).round();
+                    let next_top = (cursor.y - snapshot.drag_offset_y).round();
+                    if (next_left - snapshot.left).abs() >= 1.0
+                        || (next_top - snapshot.top).abs() >= 1.0
+                    {
+                        if let Some(island) = app.get_webview_window("island") {
+                            if island
+                                .set_position(PhysicalPosition::new(
+                                    next_left as i32,
+                                    next_top as i32,
+                                ))
+                                .is_ok()
+                            {
+                                if let Ok(mut b) = bounds.lock() {
+                                    if b.dragging {
+                                        b.left = next_left;
+                                        b.top = next_top;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                last_inside = Some(false);
+                std::thread::sleep(Duration::from_millis(16));
+                continue;
+            }
             if let Ok(cursor) = app.cursor_position() {
-                // 展开态四周留少量缓冲，避免鼠标贴近刘海圆角或边界微颤导致抖动闪烁
+                // 展开态四周留少量缓冲，避免鼠标贴近边缘或圆角微颤导致抖动闪烁
                 let pad_x = (if snapshot.expanded { 10.0 } else { 4.0 }) * snapshot.scale;
-                let pad_bottom = (if snapshot.expanded { 12.0 } else { 5.0 }) * snapshot.scale;
+                let pad_y = (if snapshot.expanded { 12.0 } else { 5.0 }) * snapshot.scale;
                 let inside = cursor.x >= snapshot.left - pad_x
                     && cursor.x <= snapshot.left + snapshot.width + pad_x
-                    && cursor.y >= snapshot.top - 4.0 * snapshot.scale
-                    && cursor.y <= snapshot.top + snapshot.height + pad_bottom;
+                    && cursor.y >= snapshot.top - pad_y
+                    && cursor.y <= snapshot.top + snapshot.height + pad_y;
                 if last_inside != Some(inside) {
                     if let Some(island) = app.get_webview_window("island") {
                         let _ = island.emit("island-hover", inside);
@@ -374,13 +682,14 @@ fn spawn_island_hover_tracker(
 fn island_size(
     window: WebviewWindow,
     inset: State<'_, IslandInset>,
+    geometry: State<'_, IslandGeometry>,
     tracker: State<'_, IslandTracker>,
     expanded: bool,
     agent_count: u32,
     has_approvals: bool,
     panel_width: Option<f64>,
     panel_height: Option<f64>,
-) -> Result<f64, String> {
+) -> Result<IslandLayout, String> {
     if window.label() != "island" {
         return Err("Island window required".into());
     }
@@ -399,9 +708,306 @@ fn island_size(
         };
         (width + approval_width, ISLAND_COMPACT_HEIGHT)
     };
-    position_island(&window, &tracker.bounds, width, height + inset.0, expanded)
+    position_island(
+        &window,
+        &tracker.bounds,
+        geometry.get(),
+        inset.0,
+        width,
+        height,
+        expanded,
+    )
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn island_drag_start(
+    app: AppHandle,
+    window: WebviewWindow,
+    tracker: State<'_, IslandTracker>,
+) -> Result<(), String> {
+    if window.label() != "island" {
+        return Err("Island window required".into());
+    }
+    let cursor = app.cursor_position().map_err(|e| e.to_string())?;
+    let pos = window.outer_position().map_err(|e| e.to_string())?;
+    if let Ok(mut b) = tracker.bounds.lock() {
+        b.left = f64::from(pos.x);
+        b.top = f64::from(pos.y);
+        b.drag_offset_x = (cursor.x - b.left).clamp(0.0, b.width.max(40.0));
+        b.drag_offset_y = (cursor.y - b.top).clamp(0.0, b.height.max(24.0));
+        b.dragging = true;
+        b.expanded = false;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn island_drag_end(
+    window: WebviewWindow,
+    inset: State<'_, IslandInset>,
+    geometry: State<'_, IslandGeometry>,
+    tracker: State<'_, IslandTracker>,
+) -> Result<IslandLayout, String> {
+    if window.label() != "island" {
+        return Err("Island window required".into());
+    }
+    let snapshot = {
+        let mut b = tracker
+            .bounds
+            .lock()
+            .map_err(|_| "Island tracker unavailable".to_string())?;
+        if let Ok(pos) = window.outer_position() {
+            b.left = f64::from(pos.x);
+            b.top = f64::from(pos.y);
+        }
+        b.dragging = false;
+        *b
+    };
+
+    let cx = snapshot.left + snapshot.width * 0.5;
+    let cy = snapshot.top + snapshot.height * 0.5;
+    let monitor = find_monitor_for_point(&window, cx, cy).map_err(|e| e.to_string())?;
+    let anchor = if let Some(m) = monitor {
+        let pos = m.position();
+        let size = m.size();
+        let scale = m.scale_factor();
+        snap_to_nearest_edge(
+            cx,
+            cy,
+            f64::from(pos.x),
+            f64::from(pos.y),
+            f64::from(pos.x) + f64::from(size.width),
+            f64::from(pos.y) + f64::from(size.height),
+            scale,
+            pos.x,
+            pos.y,
+        )
+    } else {
+        IslandAnchor::default()
+    };
+
+    geometry
+        .set_and_save(Some(anchor))
         .map_err(|e| e.to_string())?;
-    Ok(inset.0)
+
+    position_island(
+        &window,
+        &tracker.bounds,
+        Some(anchor),
+        inset.0,
+        snapshot.logical_width,
+        snapshot.logical_height,
+        false,
+    )
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn island_reset_position(
+    app: AppHandle,
+    window: WebviewWindow,
+    inset: State<'_, IslandInset>,
+    geometry: State<'_, IslandGeometry>,
+    tracker: State<'_, IslandTracker>,
+) -> Result<IslandLayout, String> {
+    if !matches!(window.label(), "main" | "island") {
+        return Err("Unauthorized window".into());
+    }
+    geometry.set_and_save(None).map_err(|e| e.to_string())?;
+    let island = app
+        .get_webview_window("island")
+        .ok_or("Island is unavailable")?;
+    let snapshot = tracker.bounds.lock().map(|b| *b).unwrap_or_default();
+    let layout = position_island(
+        &island,
+        &tracker.bounds,
+        None,
+        inset.0,
+        snapshot.logical_width,
+        snapshot.logical_height,
+        snapshot.expanded,
+    )
+    .map_err(|e| e.to_string())?;
+    let _ = island.emit("island-layout", layout);
+    Ok(layout)
+}
+
+#[cfg(target_os = "macos")]
+fn island_autostart_plist_path() -> Result<PathBuf, String> {
+    let home = std::env::var_os("HOME").ok_or("无法读取 HOME 目录")?;
+    Ok(PathBuf::from(home)
+        .join("Library")
+        .join("LaunchAgents")
+        .join("com.codexhud.desktop.island.plist"))
+}
+
+#[cfg(target_os = "macos")]
+fn xml_escape(input: &str) -> String {
+    input
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&apos;")
+}
+
+#[cfg(target_os = "macos")]
+fn read_island_autostart() -> Result<bool, String> {
+    Ok(island_autostart_plist_path()?.is_file())
+}
+
+#[cfg(target_os = "macos")]
+fn write_island_autostart(enabled: bool) -> Result<bool, String> {
+    let path = island_autostart_plist_path()?;
+    if !enabled {
+        if path.exists() {
+            fs::remove_file(&path).map_err(|e| format!("移除开机启动项失败: {e}"))?;
+        }
+        return Ok(false);
+    }
+    let exe = std::env::current_exe().map_err(|e| format!("无法获取程序路径: {e}"))?;
+    let exe_str = exe.to_string_lossy();
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("创建 LaunchAgents 目录失败: {e}"))?;
+    }
+    let plist = format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.codexhud.desktop.island</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>{}</string>
+    <string>--island-only</string>
+  </array>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <false/>
+  <key>ProcessType</key>
+  <string>Interactive</string>
+</dict>
+</plist>
+"#,
+        xml_escape(&exe_str)
+    );
+    fs::write(&path, plist).map_err(|e| format!("写入开机启动项失败: {e}"))?;
+    Ok(true)
+}
+
+#[cfg(target_os = "windows")]
+fn read_island_autostart() -> Result<bool, String> {
+    use std::os::windows::process::CommandExt;
+    let status = Command::new("reg")
+        .args([
+            "query",
+            r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
+            "/v",
+            "CodexHUDIsland",
+        ])
+        .creation_flags(0x08000000)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map_err(|e| format!("查询开机启动项失败: {e}"))?;
+    Ok(status.success())
+}
+
+#[cfg(target_os = "windows")]
+fn write_island_autostart(enabled: bool) -> Result<bool, String> {
+    use std::os::windows::process::CommandExt;
+    if !enabled {
+        let _ = Command::new("reg")
+            .args([
+                "delete",
+                r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
+                "/v",
+                "CodexHUDIsland",
+                "/f",
+            ])
+            .creation_flags(0x08000000)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+        return Ok(false);
+    }
+    let exe = std::env::current_exe().map_err(|e| format!("无法获取程序路径: {e}"))?;
+    let cmd = format!("\"{}\" --island-only", exe.to_string_lossy());
+    let status = Command::new("reg")
+        .args([
+            "add",
+            r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
+            "/v",
+            "CodexHUDIsland",
+            "/t",
+            "REG_SZ",
+            "/d",
+            &cmd,
+            "/f",
+        ])
+        .creation_flags(0x08000000)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map_err(|e| format!("写入开机启动项失败: {e}"))?;
+    if !status.success() {
+        return Err("写入 Windows 开机启动项失败".into());
+    }
+    Ok(true)
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+fn island_autostart_desktop_path() -> Result<PathBuf, String> {
+    let base = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
+        .ok_or("无法定位用户配置目录")?;
+    Ok(base.join("autostart").join("codexhud-island.desktop"))
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+fn read_island_autostart() -> Result<bool, String> {
+    Ok(island_autostart_desktop_path()?.is_file())
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+fn write_island_autostart(enabled: bool) -> Result<bool, String> {
+    let path = island_autostart_desktop_path()?;
+    if !enabled {
+        if path.exists() {
+            fs::remove_file(&path).map_err(|e| format!("移除开机启动项失败: {e}"))?;
+        }
+        return Ok(false);
+    }
+    let exe = std::env::current_exe().map_err(|e| format!("无法获取程序路径: {e}"))?;
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("创建 autostart 目录失败: {e}"))?;
+    }
+    let desktop = format!(
+        "[Desktop Entry]\nType=Application\nName=CodexHUD Island\nExec=\"{}\" --island-only\nX-GNOME-Autostart-enabled=true\n",
+        exe.to_string_lossy()
+    );
+    fs::write(&path, desktop).map_err(|e| format!("写入开机启动项失败: {e}"))?;
+    Ok(true)
+}
+
+#[tauri::command]
+fn island_autostart_get(window: WebviewWindow) -> Result<bool, String> {
+    if window.label() != "main" {
+        return Err("Workspace window required".into());
+    }
+    read_island_autostart()
+}
+
+#[tauri::command]
+fn island_autostart_set(window: WebviewWindow, enabled: bool) -> Result<bool, String> {
+    if window.label() != "main" {
+        return Err("Workspace window required".into());
+    }
+    write_island_autostart(enabled)
 }
 
 struct IslandInset(f64);
@@ -503,8 +1109,14 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             local,
             island_size,
+            island_drag_start,
+            island_drag_end,
+            island_reset_position,
+            island_autostart_get,
+            island_autostart_set,
             open_workbench,
             open_workspace_folder,
+            reveal_workspace_file,
             open_chat_link,
             terminal::terminal_open,
             terminal::terminal_write,
@@ -546,10 +1158,7 @@ fn main() {
                     if let Some(island) = window.app_handle().get_webview_window("island") {
                         if island.is_visible().unwrap_or(false) {
                             api.prevent_close();
-                            #[cfg(target_os = "macos")]
                             let _ = window.hide();
-                            #[cfg(not(target_os = "macos"))]
-                            let _ = window.minimize();
                         } else {
                             window.app_handle().exit(0);
                         }
@@ -559,13 +1168,17 @@ fn main() {
             }
         })
         .setup(|app| {
+            let island_only = std::env::args().any(|arg| arg == "--island-only");
+            let app_data_dir = data_dir(app.handle())?;
             app.manage(start_host(app.handle())?);
-            let geometry =
-                WorkbenchGeometry::load(data_dir(app.handle())?.join("window-size.json"));
+            let geometry = WorkbenchGeometry::load(app_data_dir.join("window-size.json"));
             if let Some(window) = app.get_webview_window("main") {
                 geometry.restore(&window);
             }
             app.manage(geometry);
+            let island_geometry = IslandGeometry::load(app_data_dir.join("island-position.json"));
+            let initial_anchor = island_geometry.get();
+            app.manage(island_geometry);
             let bounds = Arc::new(Mutex::new(IslandBounds::default()));
             let stop = Arc::new(AtomicBool::new(false));
             let island = WebviewWindowBuilder::new(
@@ -591,8 +1204,10 @@ fn main() {
             position_island(
                 &island,
                 &bounds,
+                initial_anchor,
+                inset,
                 ISLAND_INITIAL_WIDTH,
-                ISLAND_COMPACT_HEIGHT + inset,
+                ISLAND_COMPACT_HEIGHT,
                 false,
             )?;
             island.show()?;
@@ -602,8 +1217,10 @@ fn main() {
                 Arc::clone(&stop),
             );
             app.manage(IslandTracker { bounds, stop });
-            if let Some(window) = app.get_webview_window("main") {
-                window.show()?;
+            if !island_only {
+                if let Some(window) = app.get_webview_window("main") {
+                    window.show()?;
+                }
             }
             Ok(())
         })
@@ -658,6 +1275,37 @@ mod tests {
             let saved = restarted.size.lock().unwrap().unwrap();
             assert_eq!((saved.width, saved.height), (width, height));
         }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn island_anchor_persists_and_snaps_to_nearest_edge() {
+        let dir = std::env::temp_dir().join(format!("codexhud-island-{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&dir).unwrap();
+        let path = dir.join("island-position.json");
+        let geo = IslandGeometry::load(path.clone());
+        assert!(geo.get().is_none());
+
+        // 顶部靠近中心自动居中吸附
+        let top_center = snap_to_nearest_edge(950.0, 20.0, 0.0, 0.0, 1920.0, 1080.0, 1.0, 0, 0);
+        assert_eq!(top_center.edge, IslandEdge::Top);
+        assert!((top_center.offset_ratio - 0.5).abs() < 1e-6);
+
+        // 贴右侧边缘
+        let right_edge = snap_to_nearest_edge(1890.0, 540.0, 0.0, 0.0, 1920.0, 1080.0, 1.0, 0, 0);
+        assert_eq!(right_edge.edge, IslandEdge::Right);
+        assert!((right_edge.offset_ratio - 0.5).abs() < 1e-6);
+
+        // 持久化与重新加载
+        geo.set_and_save(Some(right_edge)).unwrap();
+        let reloaded = IslandGeometry::load(path.clone());
+        let saved = reloaded.get().unwrap();
+        assert_eq!(saved.edge, IslandEdge::Right);
+        assert!((saved.offset_ratio - 0.5).abs() < 1e-6);
+
+        // 重置位置
+        reloaded.set_and_save(None).unwrap();
+        assert!(IslandGeometry::load(path).get().is_none());
         fs::remove_dir_all(dir).unwrap();
     }
 }

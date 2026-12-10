@@ -398,6 +398,14 @@ export function KeyboardIcon(props: IconProps) {
   );
 }
 
+export function FileIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M6 3h8l5 5v13H6zM14 3v6h5M9 13h7M9 17h7" />
+    </Svg>
+  );
+}
+
 export function FileDiffIcon(props: IconProps) {
   return (
     <Svg {...props}>

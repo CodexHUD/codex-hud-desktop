@@ -21,7 +21,7 @@
       "visible": false,
       "titleBarStyle": "Overlay",
       "hiddenTitle": true,
-      "trafficLightPosition": { "x": 14, "y": 15 }
+      "trafficLightPosition": { "x": 14, "y": 24 }
     }],
     "security": {
       "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src ipc: http://ipc.localhost"

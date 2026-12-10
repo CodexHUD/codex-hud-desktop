@@ -44,6 +44,7 @@ import {
 } from "@codexhud/contracts";
 import "./style.css";
 import { GitPanel } from "./git-panel";
+import { ProjectFilesPanel } from "./components/ProjectFilesPanel";
 import {
   recentAgentTokens,
   sumTokens,
@@ -505,11 +506,15 @@ function Island() {
   const [agentPage, setAgentPage] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
   const [topInset, setTopInset] = useState(0);
+  const [edge, setEdge] = useState<"top" | "bottom" | "left" | "right">("top");
+  const [dragging, setDragging] = useState(false);
   const [selected, setSelected] = useState(0);
   const [panelHeight, setPanelHeight] = useState(210);
   const [boxSize, setBoxSize] = useState({ width: 264, height: 34 });
 
   const closeTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const dragHoldTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const draggingRef = useRef(false);
   const suppressUntil = useRef(0);
   const nativeHoverSeen = useRef(false);
   const approvalSection = useRef<HTMLDivElement>(null);
@@ -615,7 +620,7 @@ function Island() {
     (latestReset ? 44 : 0);
 
   const scheduleOpen = useCallback(() => {
-    if (Date.now() < suppressUntil.current) return;
+    if (draggingRef.current || Date.now() < suppressUntil.current) return;
     clearTimeout(closeTimer.current);
     setExpanded(true);
   }, []);
@@ -624,6 +629,55 @@ function Island() {
     clearTimeout(closeTimer.current);
     closeTimer.current = setTimeout(() => setExpanded(false), delay);
   }, []);
+
+  const finishDrag = useCallback(() => {
+    clearTimeout(dragHoldTimer.current);
+    if (!draggingRef.current) return;
+    draggingRef.current = false;
+    setDragging(false);
+    suppressUntil.current = Date.now() + 360;
+    void invoke<{ top_inset: number; edge: "top" | "bottom" | "left" | "right" }>(
+      "island_drag_end",
+    )
+      .then((layout) => {
+        setTopInset(layout.top_inset);
+        setEdge(layout.edge);
+      })
+      .catch(() => {});
+  }, []);
+
+  const handleIslandMouseDown = useCallback(
+    (event: React.MouseEvent<HTMLElement>) => {
+      if (event.button !== 0) return;
+      const target = event.target as HTMLElement | null;
+      if (target?.closest("button, a, input, select, textarea, [role='button']")) {
+        return;
+      }
+      clearTimeout(dragHoldTimer.current);
+      dragHoldTimer.current = setTimeout(() => {
+        clearTimeout(closeTimer.current);
+        draggingRef.current = true;
+        setDragging(true);
+        setExpanded(false);
+        void invoke("island_drag_start").catch(() => {
+          draggingRef.current = false;
+          setDragging(false);
+        });
+      }, 240);
+    },
+    [],
+  );
+
+  useEffect(() => {
+    const onRelease = () => finishDrag();
+    window.addEventListener("mouseup", onRelease, true);
+    window.addEventListener("blur", onRelease);
+    return () => {
+      window.removeEventListener("mouseup", onRelease, true);
+      window.removeEventListener("blur", onRelease);
+      clearTimeout(dragHoldTimer.current);
+    };
+  }, [finishDrag]);
 
   const handoffToWorkbench = useCallback(
     (session: string | null, tab: string) => {
@@ -639,16 +693,25 @@ function Island() {
 
   // 订阅 Rust 原生全局指针追踪事件，彻底解决非激活窗口 mouseleave 不触发导致面板无法关闭的问题
   useEffect(() => {
-    const unlisten = listen<boolean>("island-hover", (event) => {
+    const unlistenHover = listen<boolean>("island-hover", (event) => {
       nativeHoverSeen.current = true;
+      if (draggingRef.current) return;
       if (event.payload) {
         scheduleOpen();
       } else {
         scheduleClose(140);
       }
     });
+    const unlistenLayout = listen<{
+      top_inset: number;
+      edge: "top" | "bottom" | "left" | "right";
+    }>("island-layout", (event) => {
+      setTopInset(event.payload.top_inset);
+      setEdge(event.payload.edge);
+    });
     return () => {
-      void unlisten.then((off) => off());
+      void unlistenHover.then((off) => off());
+      void unlistenLayout.then((off) => off());
     };
   }, [scheduleOpen, scheduleClose]);
 
@@ -680,22 +743,37 @@ function Island() {
   }, [expanded]);
 
   useEffect(() => {
+    if (dragging) return;
     let active = true;
-    void invoke<number>("island_size", {
-      expanded,
-      agentCount,
-      hasApprovals,
-      panelWidth: expanded ? panelWidth : stripWidth,
-      panelHeight: expanded ? panelHeight : null,
-    })
-      .then((inset) => {
-        if (active) setTopInset(inset);
+    void invoke<{ top_inset: number; edge: "top" | "bottom" | "left" | "right" }>(
+      "island_size",
+      {
+        expanded,
+        agentCount,
+        hasApprovals,
+        panelWidth: expanded ? panelWidth : stripWidth,
+        panelHeight: expanded ? panelHeight : null,
+      },
+    )
+      .then((layout) => {
+        if (active) {
+          setTopInset(layout.top_inset);
+          setEdge(layout.edge);
+        }
       })
       .catch(() => {});
     return () => {
       active = false;
     };
-  }, [expanded, agentCount, hasApprovals, panelWidth, panelHeight, stripWidth]);
+  }, [
+    dragging,
+    expanded,
+    agentCount,
+    hasApprovals,
+    panelWidth,
+    panelHeight,
+    stripWidth,
+  ]);
 
   useEffect(() => {
     const el = wrapRef.current;
@@ -736,8 +814,9 @@ function Island() {
 
   return (
     <main
-      className="island-shell"
-      style={{ paddingTop: topInset }}
+      className={`island-shell is-edge-${edge} ${dragging ? "is-dragging" : ""}`}
+      style={{ paddingTop: edge === "top" ? topInset : 0 }}
+      onMouseDown={handleIslandMouseDown}
       onMouseEnter={() => {
         if (!nativeHoverSeen.current) scheduleOpen();
       }}
@@ -748,13 +827,15 @@ function Island() {
       <div
         ref={wrapRef}
         className={`island-notch-wrap ${
-          hasApprovals
-            ? "is-waiting"
-            : latestReset
-              ? "is-reset"
-              : totalRunning > 0
-                ? "is-running"
-                : ""
+          dragging
+            ? "is-dragging"
+            : hasApprovals
+              ? "is-waiting"
+              : latestReset
+                ? "is-reset"
+                : totalRunning > 0
+                  ? "is-running"
+                  : ""
         }`}
       >
         <svg
@@ -763,12 +844,30 @@ function Island() {
           preserveAspectRatio="none"
           aria-hidden="true"
         >
-          <path
-            d={notchPath}
-            fill="#000000"
-            stroke="rgba(255,255,255,0.14)"
-            strokeWidth={0.75}
-          />
+          {edge === "top" && !dragging ? (
+            <path
+              d={notchPath}
+              fill="#000000"
+              stroke="rgba(255,255,255,0.14)"
+              strokeWidth={0.75}
+            />
+          ) : (
+            <rect
+              x={0.5}
+              y={0.5}
+              width={Math.max(1, boxSize.width - 1)}
+              height={Math.max(1, boxSize.height - 1)}
+              rx={expanded ? 18 : Math.min(17, boxSize.height / 2)}
+              ry={expanded ? 18 : Math.min(17, boxSize.height / 2)}
+              fill="#000000"
+              stroke={
+                dragging
+                  ? "rgba(104, 164, 255, 0.72)"
+                  : "rgba(255,255,255,0.16)"
+              }
+              strokeWidth={dragging ? 1.25 : 0.75}
+            />
+          )}
         </svg>
 
         <div className="island-content">
@@ -1148,10 +1247,11 @@ function WorkspaceApp() {
   const [collapsedDirs, setCollapsedDirs] = useState<Record<string, boolean>>(
     {},
   );
-  const [showChanges, setShowChanges] = useState(false);
+  const [rightPanel, setRightPanel] = useState<"files" | "git">();
+  const showChanges = rightPanel === "git";
+  const showFiles = rightPanel === "files";
   const [terminalProject, setTerminalProject] = useState<Workspace>();
   const [terminalVisible, setTerminalVisible] = useState(false);
-  const utilitiesMenu = useRef<HTMLDetailsElement>(null);
   const [showScrollBottom, setShowScrollBottom] = useState(false);
   const [selected, setSelected] = useState<string>();
   const [group, setGroup] = useState<Group>();
@@ -1346,11 +1446,6 @@ function WorkspaceApp() {
       setTerminalProject(terminalWorkspace);
       setTerminalVisible(true);
     }
-  }
-
-  function runUtility(action: () => void) {
-    if (utilitiesMenu.current) utilitiesMenu.current.open = false;
-    action();
   }
 
   // 当前对话草稿 key，按会话自动保存与恢复
@@ -1745,7 +1840,7 @@ function WorkspaceApp() {
         event.preventDefault();
         if (chosenWorkspace) {
           setView("chat");
-          setShowChanges((v) => !v);
+          setRightPanel((panel) => panel === "git" ? undefined : "git");
         }
       } else if (matchesShortcut(event, kb.openSettings)) {
         event.preventDefault();
@@ -1832,7 +1927,7 @@ function WorkspaceApp() {
           return true;
         case "/git":
           updateDraft("");
-          if (chosenWorkspace) setShowChanges((v) => !v);
+          if (chosenWorkspace) setRightPanel((panel) => panel === "git" ? undefined : "git");
           else notify("请先选择一个项目目录", "info");
           return true;
         case "/group":
@@ -2147,7 +2242,7 @@ function WorkspaceApp() {
         run: () => {
           if (chosenWorkspace) {
             setView("chat");
-            setShowChanges((v) => !v);
+            setRightPanel((panel) => panel === "git" ? undefined : "git");
           } else {
             notify("请先添加并选择一个项目目录", "info");
           }
@@ -2506,18 +2601,16 @@ function WorkspaceApp() {
         <button
           type="button"
           className="icon-btn"
-          title={
-            showChanges && view === "chat"
-              ? "收起右侧栏 · Git 变更"
-              : "展开右侧栏 · Git 变更"
-          }
-          aria-label="Git 变更"
-          disabled={!chosenWorkspace}
-          aria-expanded={showChanges && view === "chat" && !!chosenWorkspace}
-          aria-controls={view === "chat" ? "git-workbench-panel" : undefined}
+          title={showFiles && view === "chat" ? "收起项目文件" : "展开项目文件"}
+          aria-label="项目文件"
+          disabled={!terminalWorkspace}
+          aria-expanded={showFiles && view === "chat" && !!terminalWorkspace}
+          aria-controls={view === "chat" ? "workbench-right-panel" : undefined}
           onClick={() => {
             setView("chat");
-            setShowChanges((value) => view === "settings" || !value);
+            setRightPanel((panel) =>
+              view === "chat" && panel === "files" ? undefined : "files",
+            );
           }}
         >
           <SidebarToggleIcon size={16} className="right-panel-icon" />
@@ -2729,68 +2822,23 @@ function WorkspaceApp() {
               <SettingsIcon size={15} />
               <span>设置</span>
             </button>
-            <details
-              className="sidebar-utilities"
-              ref={utilitiesMenu}
-              onBlur={(event) => {
-                if (!event.currentTarget.contains(event.relatedTarget))
-                  event.currentTarget.open = false;
-              }}
-              onKeyDown={(event) => {
-                if (event.key !== "Escape") return;
-                event.preventDefault();
-                event.currentTarget.querySelector("summary")?.focus();
-                event.currentTarget.open = false;
+            <button
+              type="button"
+              className={`icon-btn ${showChanges && view === "chat" ? "is-selected" : ""}`}
+              title={`Git 变更 (${formatShortcut(prefs.keybindings.toggleGitPanel)})`}
+              aria-label="Git 变更"
+              aria-expanded={showChanges && view === "chat" && !!chosenWorkspace}
+              aria-controls={view === "chat" ? "workbench-right-panel" : undefined}
+              disabled={!chosenWorkspace}
+              onClick={() => {
+                setView("chat");
+                setRightPanel((panel) =>
+                  view === "chat" && panel === "git" ? undefined : "git",
+                );
               }}
             >
-              <summary className="icon-btn" title="更多工具" aria-label="更多工具">
-                <MoreIcon size={16} />
-              </summary>
-              <div className="sidebar-utilities-menu">
-                <button
-                  type="button"
-                  onClick={() => runUtility(() => void addDirectory())}
-                >
-                  <FolderIcon size={14} /> 添加项目目录
-                </button>
-                <button
-                  type="button"
-                  disabled={!terminalProject && !terminalWorkspace}
-                  onClick={() =>
-                    runUtility(() => {
-                      setView("chat");
-                      if (terminalProject) setTerminalVisible(true);
-                      else toggleProjectTerminal();
-                    })
-                  }
-                >
-                  <TerminalIcon size={14} /> 项目终端
-                </button>
-                <button
-                  type="button"
-                  disabled={!chosenWorkspace}
-                  onClick={() =>
-                    runUtility(() => {
-                      setView("chat");
-                      setShowChanges(true);
-                    })
-                  }
-                >
-                  <GitBranchIcon size={14} /> Git 变更
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    runUtility(() => {
-                      setSettingsTab("usage");
-                      setView("settings");
-                    })
-                  }
-                >
-                  <BarChartIcon size={14} /> Token 用量
-                </button>
-              </div>
-            </details>
+              <GitBranchIcon size={15} />
+            </button>
             <button
               type="button"
               className="icon-btn"
@@ -2811,16 +2859,7 @@ function WorkspaceApp() {
               )}
             </button>
           </div>
-          <span
-            className="runtime-pill"
-            title={connectionError ? "本机运行时断开" : "本机运行时正常"}
-          >
-            <i
-              className={`status ${connectionError ? "failed" : "ok"}`}
-              aria-hidden="true"
-            />
-            运行时
-          </span>
+
         </div>
       </aside>
 
@@ -3127,31 +3166,50 @@ function WorkspaceApp() {
               )}
             </div>
 
-            <aside id="git-workbench-panel" className="workbench-right" aria-label="右侧栏" hidden={!showChanges || !chosenWorkspace}>
-              {!!chosenWorkspace && (
-                <>
-                  <WorkbenchPanelHandle side="right" controls="git-workbench-panel" width={rightPanelWidth} min={220} max={640} onWidth={setRightPanelWidth} />
-              <GitPanel
-                key={chosenWorkspace}
-                workspace={chosenWorkspace}
-                visible={showChanges}
-                workspaceName={chosenWorkspaceObj?.name ?? ""}
-                load={local}
-                close={() => setShowChanges(false)}
-                layout={prefs.diffLayout}
-                wordWrap={prefs.diffWordWrap}
-                onToggleLayout={() =>
-                  updatePrefs({
-                    diffLayout:
-                      prefs.diffLayout === "split" ? "unified" : "split",
-                  })
-                }
-                onToggleWrap={() =>
-                  updatePrefs({ diffWordWrap: !prefs.diffWordWrap })
-                }
-                onCopied={(msg) => notify(msg, "success")}
+            <aside
+              id="workbench-right-panel"
+              className="workbench-right"
+              aria-label="右侧栏"
+              hidden={showFiles ? !terminalWorkspace : !showChanges || !chosenWorkspace}
+            >
+              <WorkbenchPanelHandle
+                side="right"
+                controls="workbench-right-panel"
+                width={rightPanelWidth}
+                min={220}
+                max={640}
+                onWidth={setRightPanelWidth}
               />
-                </>
+              {terminalWorkspace && (
+                <ProjectFilesPanel
+                  key={terminalWorkspace.id}
+                  workspace={terminalWorkspace}
+                  visible={showFiles}
+                  load={local}
+                  onClose={() => setRightPanel(undefined)}
+                  notify={notify}
+                />
+              )}
+              {!!chosenWorkspace && (
+                <div className="git-panel-slot" hidden={!showChanges}>
+                  <GitPanel
+                    key={chosenWorkspace}
+                    workspace={chosenWorkspace}
+                    visible={showChanges}
+                    workspaceName={chosenWorkspaceObj?.name ?? ""}
+                    load={local}
+                    close={() => setRightPanel(undefined)}
+                    layout={prefs.diffLayout}
+                    wordWrap={prefs.diffWordWrap}
+                    onToggleLayout={() =>
+                      updatePrefs({
+                        diffLayout: prefs.diffLayout === "split" ? "unified" : "split",
+                      })
+                    }
+                    onToggleWrap={() => updatePrefs({ diffWordWrap: !prefs.diffWordWrap })}
+                    onCopied={(msg) => notify(msg, "success")}
+                  />
+                </div>
               )}
             </aside>
           </div>
