@@ -16,9 +16,9 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   agentOf,
-  antigravityVariant,
+  agentId as agentIdSchema,
+  reasoningEffort,
   agentsFor,
-  preferredEffort,
   isCustomAgent,
   type AgentId,
   type AgentInfo,
@@ -47,7 +47,8 @@ import {
 import {
   ModelSelect,
   WorkspaceChip,
-  resolveModelOption,
+  resolveModelSelection,
+  type RememberedModel,
 } from "./components/ComposerControls";
 import { IslandAgentMetrics, IslandTokenOverview, islandStripQuota, shortTokens } from "./components/IslandUsage";
 import { AgentModels, AddAgent } from "./components/AgentCatalogSettings";
@@ -1020,7 +1021,6 @@ function Island() {
    ========================================================================== */
 
 type View = "chat" | "settings";
-type RememberedModel = { model: string; effort?: ReasoningEffort };
 type ToastItem = {
   id: number;
   message: string;
@@ -1047,12 +1047,20 @@ function saveDraftMap(map: Record<string, string>) {
 }
 
 function loadRememberedModels(): Partial<Record<AgentId, RememberedModel>> {
+  const models: Partial<Record<AgentId, RememberedModel>> = {};
   try {
-    const raw = localStorage.getItem("codexhud.rememberedModels");
-    return raw ? JSON.parse(raw) : {};
+    const saved: unknown = JSON.parse(localStorage.getItem("codexhud.rememberedModels") ?? "{}");
+    if (!saved || typeof saved !== "object") return models;
+    for (const [id, selection] of Object.entries(saved)) {
+      const agent = agentIdSchema.safeParse(id);
+      if (!agent.success || !selection || typeof selection.model !== "string" || !selection.model.trim()) continue;
+      const effort = reasoningEffort.safeParse(selection.effort);
+      models[agent.data] = { model: selection.model, effort: effort.success ? effort.data : undefined };
+    }
   } catch {
-    return {};
+    // A missing or malformed preference leaves the default model selection in place.
   }
+  return models;
 }
 
 interface SlashCommandItem {
@@ -1309,22 +1317,9 @@ function WorkspaceApp() {
   // 当前对话有效的 Agent / Model / Effort（有活跃会话跟会话，Hero 态跟草稿）
   const currentAgent: AgentId = active ? active.agent : draftAgent;
   const currentAgentInfo = state.agents.find((a) => a.id === currentAgent);
-  const draftMem = remembered[draftAgent];
-  const resolvedDraftOption = resolveModelOption(
-    state.agents,
-    draftAgent,
-    draftMem?.model,
-  );
-  const currentModelId = active ? active.model : resolvedDraftOption.id;
-  const currentEffort: ReasoningEffort | undefined = active
-    ? active.effort
-    : preferredEffort(
-        state.agents.find((info) => info.id === draftAgent)?.modelSource === "builtin"
-          ? [] : resolvedDraftOption.efforts,
-        draftMem?.effort ?? (draftAgent === "antigravity" && draftMem?.model && draftMem.model !== resolvedDraftOption.id
-          ? antigravityVariant(draftMem.model)?.effort : undefined),
-        resolvedDraftOption.defaultEffort,
-      );
+  const draftSelection = resolveModelSelection(state.agents, draftAgent, remembered[draftAgent]).choice;
+  const currentModelId = active ? active.model : draftSelection.model;
+  const currentEffort = active ? active.effort : draftSelection.effort;
 
   const requests = state.approvals.filter((a) =>
     activeGroup && streamScope === "room"
@@ -1679,7 +1674,7 @@ function WorkspaceApp() {
           method: "session.create",
           workspace: ws,
           agent: draftAgent,
-          model: resolvedDraftOption.id,
+          model: draftSelection.model,
           effort: currentEffort,
         });
         sessionId = created.id;
@@ -2019,6 +2014,7 @@ function WorkspaceApp() {
             effort={currentEffort}
             effortDisplay={prefs.effortDisplay}
             starredModels={state.starredModels ?? []}
+            remembered={remembered}
             disabled={composerLocked || !!activeGroup || (!!selected && state.selected?.id !== selected)}
             bound={!!active && messages.length > 0}
             defaultHandoffContext={prefs.autoHandoffContext}

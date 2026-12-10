@@ -23,12 +23,15 @@ import {
 import {
   CheckIcon,
   ChevronDownIcon,
+  ChevronRightIcon,
   CloseIcon,
   FolderIcon,
   PlusIcon,
   SearchIcon,
   StarIcon,
 } from "../icons";
+
+import { ModelPickerAgentRail } from "./ModelPickerAgentRail";
 
 export function modelsForAgent(infos: AgentInfo[], id: AgentId): ModelOption[] {
   const found = infos.find((a) => a.id === id)?.models;
@@ -59,6 +62,45 @@ export function resolveModelOption(
       ? list.find((m) => m.isDefault)
       : undefined) ?? { id: "default", label: "Agent 默认模型" }
   );
+}
+
+export type RememberedModel = { model: string; effort?: ReasoningEffort };
+
+export function resolveModelSelection(
+  infos: AgentInfo[],
+  agent: AgentId,
+  remembered?: RememberedModel,
+  preserveUnknown = false,
+) {
+  const option = resolveModelOption(
+    infos,
+    agent,
+    remembered?.model,
+    preserveUnknown,
+  );
+  const legacy =
+    agent === "antigravity" && remembered && remembered.model !== option.id
+      ? antigravityVariant(remembered.model)
+      : undefined;
+  const previous =
+    remembered?.model === option.id
+      ? remembered.effort
+      : legacy?.base === option.id
+        ? (remembered?.effort ?? legacy.effort)
+        : undefined;
+  const levels =
+    infos.find((info) => info.id === agent)?.modelSource === "builtin"
+      ? []
+      : (option.efforts ?? []);
+  return {
+    option,
+    levels,
+    choice: {
+      agent,
+      model: option.id,
+      effort: preferredEffort(levels, previous, option.defaultEffort),
+    },
+  };
 }
 
 function useDismiss(
@@ -172,11 +214,7 @@ export function WorkspaceChip({
   );
 }
 
-type ModelSelection = {
-  agent: AgentId;
-  model: string;
-  effort?: ReasoningEffort;
-};
+type ModelSelection = RememberedModel & { agent: AgentId };
 
 function EffortSegments({
   levels,
@@ -301,6 +339,7 @@ export function ModelSelect({
   effort,
   effortDisplay = "label",
   starredModels,
+  remembered,
   bound,
   defaultHandoffContext,
   disabled,
@@ -315,6 +354,7 @@ export function ModelSelect({
   effort?: ReasoningEffort;
   effortDisplay?: "label" | "bars";
   starredModels: string[];
+  remembered: Partial<Record<AgentId, RememberedModel>>;
   bound: boolean;
   defaultHandoffContext: boolean;
   disabled: boolean;
@@ -330,46 +370,40 @@ export function ModelSelect({
   const [open, setOpen] = useState(false);
   const [scope, setScope] = useState<AgentId | "favorites">(agentId);
   const [query, setQuery] = useState("");
-  const [chosen, setChosen] = useState<ModelSelection>();
+  const [staged, setStaged] = useState<
+    Partial<Record<AgentId, RememberedModel>>
+  >({});
+  const [favoriteAgent, setFavoriteAgent] = useState<AgentId>();
   const [handoff, setHandoff] = useState(defaultHandoffContext);
   const [applying, setApplying] = useState(false);
   const [space, setSpace] = useState({ height: 400, offset: 0 });
   const root = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLDivElement>(null);
 
-  const committedOption = resolveModelOption(infos, agentId, modelId, true);
-  const legacyEffort =
-    agentId === "antigravity" && modelId && modelId !== committedOption.id
-      ? antigravityVariant(modelId)?.effort
-      : undefined;
-  const committed = {
-    agent: agentId,
-    model: committedOption.id,
-    effort: effort ?? legacyEffort,
-  };
-  const selection = chosen ?? committed;
-  const selected = resolveModelOption(
+  const activeInfo = infos.find((info) => info.id === agentId);
+  const committed = resolveModelSelection(
     infos,
-    selection.agent,
-    selection.model,
+    agentId,
+    modelId ? { model: modelId, effort } : undefined,
     true,
   );
-  const selectedInfo = infos.find((info) => info.id === selection.agent);
-  const activeInfo = infos.find((info) => info.id === agentId);
-  const levels =
-    selectedInfo?.modelSource === "builtin" ? [] : (selected.efforts ?? []);
-  const selectedEffort = preferredEffort(
+  const previewAgent =
+    scope === "favorites" ? (favoriteAgent ?? agentId) : scope;
+  const switchingAgent = previewAgent !== agentId;
+  const {
+    option: selected,
     levels,
-    selection.effort,
-    selected.defaultEffort,
+    choice: selection,
+  } = resolveModelSelection(
+    infos,
+    previewAgent,
+    staged[previewAgent] ??
+      (switchingAgent ? remembered[previewAgent] : committed.choice),
+    !switchingAgent,
   );
-  const activeEffort = preferredEffort(
-    activeInfo?.modelSource === "builtin" ? [] : committedOption.efforts,
-    committed.effort,
-    committedOption.defaultEffort,
-  );
-  const awaitingHandoff = !!chosen && bound && chosen.agent !== agentId;
-  const showEffort = scope === selection.agent || scope === "favorites";
+  const activeEffort = committed.choice.effort;
+  const committedOption = committed.option;
 
   const availableAgents = useMemo(
     () =>
@@ -431,7 +465,8 @@ export function ModelSelect({
 
   const close = () => {
     setOpen(false);
-    setChosen(undefined);
+    setStaged({});
+    setFavoriteAgent(undefined);
   };
   useDismiss(open, root, close);
 
@@ -452,47 +487,60 @@ export function ModelSelect({
     return () => window.removeEventListener("resize", place);
   }, [open]);
 
+  useLayoutEffect(() => {
+    if (!open || query) return;
+    const scroll = list.current;
+    const current = scroll?.querySelector(".is-selected");
+    if (!scroll || !current) return;
+    const rect = current.getBoundingClientRect();
+    const viewport = scroll.getBoundingClientRect();
+    if (rect.top < viewport.top) scroll.scrollTop -= viewport.top - rect.top;
+    else if (rect.bottom > viewport.bottom)
+      scroll.scrollTop += rect.bottom - viewport.bottom;
+  }, [open, query, scope, selection.model]);
+
+  function browse(next: AgentId | "favorites") {
+    if (scope === next) return;
+    setQuery("");
+    setScope(next);
+    setFavoriteAgent(undefined);
+    if (list.current) list.current.scrollTop = 0;
+  }
+
+  function stage(next: ModelSelection) {
+    setStaged((values) => ({
+      ...values,
+      [next.agent]: { model: next.model, effort: next.effort },
+    }));
+  }
+
   async function apply(next: ModelSelection, handoffContext?: boolean) {
     setApplying(true);
     try {
-      if (await onApply(next, handoffContext)) {
-        if (bound && next.agent !== agentId) close();
-        else setChosen(next);
-      } else setChosen(undefined);
+      if (!(await onApply(next, handoffContext))) return;
+      if (next.agent !== agentId) close();
+      else stage(next);
     } finally {
       setApplying(false);
     }
   }
 
   function pick(agent: AgentId, model: ModelOption) {
-    const same = agent === selection.agent && model.id === selection.model;
-    if (same) return;
-    if (
-      awaitingHandoff &&
-      agent === committed.agent &&
-      model.id === committed.model
-    ) {
-      setChosen(undefined);
-      return;
-    }
-    const info = infos.find((item) => item.id === agent);
-    const next = {
-      agent,
+    if (scope === "favorites") setFavoriteAgent(agent);
+    if (agent === selection.agent && model.id === selection.model) return;
+    const last = staged[agent] ?? remembered[agent];
+    const next = resolveModelSelection(infos, agent, {
       model: model.id,
-      effort: preferredEffort(
-        info?.modelSource === "builtin" ? [] : model.efforts,
-        undefined,
-        model.defaultEffort,
-      ),
-    };
-    if (bound && agent !== agentId) setChosen(next);
+      effort: last?.model === model.id ? last.effort : undefined,
+    }).choice;
+    if (agent !== agentId) stage(next);
     else void apply(next);
   }
 
   function pickEffort(next: ReasoningEffort) {
-    if (next === selectedEffort && next === selection.effort) return;
+    if (next === selection.effort) return;
     const updated = { ...selection, effort: next };
-    if (awaitingHandoff) setChosen(updated);
+    if (switchingAgent) stage(updated);
     else void apply(updated, false);
   }
 
@@ -508,7 +556,8 @@ export function ModelSelect({
         onClick={() => {
           if (open) close();
           else {
-            setChosen(undefined);
+            setStaged({});
+            setFavoriteAgent(undefined);
             setScope(agentId);
             setQuery("");
             setHandoff(defaultHandoffContext);
@@ -549,6 +598,12 @@ export function ModelSelect({
         >
           <div className="model-picker-body">
             <div className="model-picker-content">
+              <div className="model-picker-heading">
+                <strong>
+                  {scope === "favorites" ? "收藏模型" : agentOf(scope).name}
+                </strong>
+                {scope === agentId && <small>当前 Agent</small>}
+              </div>
               <div className="composer-search-box">
                 <SearchIcon size={14} />
                 <input
@@ -571,6 +626,7 @@ export function ModelSelect({
               </div>
               <div
                 className="model-picker-list"
+                ref={list}
                 aria-label={
                   scope === "favorites"
                     ? "收藏模型"
@@ -636,68 +692,42 @@ export function ModelSelect({
                   ) && (
                     <button
                       type="button"
-                      className="composer-menu-link"
+                      className={`composer-menu-link model-default-option ${selection.model === "default" ? "is-selected" : ""}`}
+                      aria-pressed={selection.model === "default"}
                       disabled={disabled || applying}
                       onClick={() =>
                         pick(scope, { id: "default", label: "Agent 默认模型" })
                       }
                     >
-                      使用 Agent 默认模型
+                      <span>Agent 默认模型</span>
+                      {selection.model === "default" && <CheckIcon size={13} />}
                     </button>
                   )}
               </div>
             </div>
-            <div
-              className="model-picker-rail"
-              role="group"
-              aria-label="按 Agent 浏览"
-            >
-              <button
-                type="button"
-                title="收藏模型"
-                aria-label="收藏模型"
-                aria-pressed={scope === "favorites"}
-                onClick={() => setScope("favorites")}
-              >
-                <StarIcon size={17} />
-              </button>
-              <div className="model-picker-agents">
-                {availableAgents.map((a) => (
-                  <button
-                    type="button"
-                    key={a.id}
-                    title={a.name}
-                    aria-label={a.name}
-                    aria-pressed={scope === a.id}
-                    onClick={() => setScope(a.id)}
-                  >
-                    {renderMark(
-                      a.id,
-                      infos.find((info) => info.id === a.id),
-                    )}
-                  </button>
-                ))}
-              </div>
-              <button
-                type="button"
-                title="管理 Agent"
-                aria-label="管理 Agent"
-                onClick={() => {
-                  close();
-                  onManageAgents();
-                }}
-              >
-                <PlusIcon size={16} />
-              </button>
-            </div>
+            <ModelPickerAgentRail
+              agents={availableAgents}
+              scope={scope}
+              onBrowse={browse}
+              mark={(id) =>
+                renderMark(
+                  id,
+                  infos.find((info) => info.id === id),
+                )
+              }
+              onManage={() => {
+                close();
+                onManageAgents();
+              }}
+            />
           </div>
-          {showEffort && levels.length > 0 && (
+          {levels.length > 0 && (
             <div className="model-picker-footer">
               <span className="model-effort-label">推理强度</span>
               <EffortSegments
                 key={JSON.stringify([selection.agent, selection.model])}
                 levels={levels}
-                value={selectedEffort}
+                value={selection.effort}
                 defaultValue={selected.defaultEffort}
                 label={selected.label}
                 disabled={disabled || applying}
@@ -705,23 +735,38 @@ export function ModelSelect({
               />
             </div>
           )}
-          {awaitingHandoff && (
+          {switchingAgent && (
             <div className="model-handoff">
-              <label>
-                <input
-                  type="checkbox"
-                  checked={handoff}
-                  onChange={(event) => setHandoff(event.target.checked)}
-                />
-                交接当前对话上下文
-              </label>
+              <div className="model-handoff-target">
+                <strong title={selected.label}>{selected.label}</strong>
+                {bound && (
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={handoff}
+                      onChange={(event) => setHandoff(event.target.checked)}
+                    />
+                    交接对话上下文
+                  </label>
+                )}
+              </div>
               <button
                 type="button"
-                className="primary"
-                disabled={applying || disabled}
-                onClick={() => void apply(selection, handoff)}
+                className="model-switch-button"
+                title={`切换到 ${agentOf(selection.agent).name}`}
+                disabled={
+                  applying ||
+                  disabled ||
+                  !availableAgents.some((agent) => agent.id === selection.agent)
+                }
+                onClick={() => void apply(selection, bound && handoff)}
               >
-                切换到 {agentOf(selection.agent).name}
+                {renderMark(
+                  selection.agent,
+                  infos.find((info) => info.id === selection.agent),
+                )}
+                <span>切换到 {agentOf(selection.agent).name}</span>
+                <ChevronRightIcon size={13} />
               </button>
             </div>
           )}
