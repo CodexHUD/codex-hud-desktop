@@ -564,22 +564,33 @@ export function IslandTokenOverview({
                       strokeLinejoin="round"
                       vectorEffect="non-scaling-stroke"
                     />
-                    {selected !== undefined && item.pts[selected] && (
-                      <circle
-                        cx={item.pts[selected].x}
-                        cy={item.pts[selected].y}
-                        r={isFocused ? 3.8 : 3.1}
-                        fill={item.color}
-                        stroke={
-                          variant === "island" ? "#000000" : "var(--surface-panel)"
-                        }
-                        strokeWidth={1.5}
-                      />
-                    )}
                   </g>
                 );
               })}
             </svg>
+
+            {/* 使用 HTML 绝对定位渲染正圆高亮节点，避免 SVG 宽屏铺满时圆点被拉扁 */}
+            {selected !== undefined &&
+              orderedLines.map((item) => {
+                const pt = item.pts[selected];
+                if (!pt) return null;
+                const isFocused = focusedAgent === item.id;
+                const isDimmed = Boolean(focusedAgent && !isFocused);
+                return (
+                  <span
+                    key={`dot-${item.id}`}
+                    aria-hidden="true"
+                    className={`token-curve-dot ${
+                      isFocused ? "is-focused" : ""
+                    } ${isDimmed ? "is-dimmed" : ""}`}
+                    style={{
+                      left: `${(pt.x / vbWidth) * 100}%`,
+                      top: `${(pt.y / vbHeight) * 100}%`,
+                      background: item.color,
+                    }}
+                  />
+                );
+              })}
           </div>
 
           <div

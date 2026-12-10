@@ -5035,6 +5035,29 @@ button.agent-switch[aria-checked="true"] > span {
   opacity: 0.2;
 }
 
+.token-curve-dot {
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  box-shadow: 0 0 0 1.5px #000000;
+  pointer-events: none;
+  transition: transform 120ms ease, opacity 120ms ease;
+}
+
+.token-curve-wrap.is-panel .token-curve-dot {
+  box-shadow: 0 0 0 1.5px var(--surface-panel);
+}
+
+.token-curve-dot.is-focused {
+  transform: translate(-50%, -50%) scale(1.25);
+}
+
+.token-curve-dot.is-dimmed {
+  opacity: 0.22;
+}
+
 .token-curve-scale {
   position: absolute;
   left: 4px;
