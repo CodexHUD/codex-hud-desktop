@@ -24,11 +24,13 @@ import {
   type ModelOption,
   type NativeSession,
   type OtpChannel,
+  type QuotaWindow,
   type ReasoningEffort,
   type Session,
   type State,
 } from "@codexhud/contracts";
 import "./style.css";
+import { GitPanel } from "./git-panel";
 
 const zero: State = {
   workspaces: [],
@@ -38,6 +40,22 @@ const zero: State = {
   approvals: [],
 };
 const agentOf = (id: AgentId) => agents.find((a) => a.id === id)!;
+const agentLogos: Record<AgentId, string> = {
+  codex: "chatgpt.png",
+  claude: "claude.png",
+  opencode: "opencode-dark.png",
+  dsh: "deepseek.png",
+  workbuddy: "workbuddy.png",
+  devin: "devin.png",
+  pi: "pi.png",
+  omp: "omp.svg",
+  hermes: "hermes.png",
+};
+const count = new Intl.NumberFormat();
+const remainingQuota = (quota?: QuotaWindow) =>
+  quota && Number.isFinite(quota.usedPercent)
+    ? Math.round(Math.max(0, Math.min(100, 100 - quota.usedPercent)))
+    : undefined;
 const errorText = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
 function local<T>(command: Command) {
@@ -79,13 +97,19 @@ function Mark({
   ring?: boolean;
 }) {
   const agent = agentOf(id);
-  const percent = info?.quota ? 100 - info.quota.usedPercent : undefined;
+  const percent = remainingQuota(info?.quota);
+  const meterColor =
+    percent === undefined || percent > 30
+      ? "#79dfba"
+      : percent > 10
+        ? "#f0bd73"
+        : "#ff858b";
   const title =
     agent.name +
     (ring
       ? percent === undefined
         ? " · 额度未知"
-        : ` · 剩余 ${Math.round(percent)}%`
+        : ` · 剩余 ${percent}%`
       : "");
   return (
     <span
@@ -94,12 +118,22 @@ function Mark({
       className={`mark ${ring ? "ring" : ""}`}
       style={{
         background: ring
-          ? `conic-gradient(${agent.color} ${percent ?? 0}%, #37414f 0)`
+          ? `conic-gradient(${meterColor} ${percent ?? 0}%, #353d46 0)`
           : "#28313c",
         color: agent.color,
       }}
     >
-      <span>{agent.badge}</span>
+      <span>
+        <img
+          src={`/agent-logos/${agentLogos[id]}`}
+          alt=""
+          className={
+            id === "codex" || id === "pi" || id === "hermes"
+              ? "mark-template"
+              : undefined
+          }
+        />
+      </span>
     </span>
   );
 }
@@ -212,45 +246,135 @@ function ApprovalCard({
     </div>
   );
 }
+function AgentUsage({ info }: { info: AgentInfo }) {
+  const tokens = info.observedTokens;
+  const windows = info.quotaWindows ?? (info.quota ? [info.quota] : []);
+  return (
+    <div className="agent-usage">
+      {tokens ? (
+        <dl className="usage-metrics">
+          <div>
+            <dt>输入 Token</dt>
+            <dd>{count.format(tokens.input)}</dd>
+          </div>
+          <div>
+            <dt>输出 Token</dt>
+            <dd>{count.format(tokens.output)}</dd>
+          </div>
+          <div>
+            <dt>缓存读取</dt>
+            <dd>{count.format(tokens.cached)}</dd>
+          </div>
+        </dl>
+      ) : (
+        <p className="muted">暂无本机工作台 Token 记录。</p>
+      )}
+      {windows.length ? (
+        windows.map((quota, index) => {
+          const remaining = remainingQuota(quota);
+          return (
+            <div className="usage-quota" key={`${quota.label}-${index}`}>
+              <div>
+                <span>{quota.label} 额度</span>
+                <strong>
+                  {remaining === undefined ? "暂无数据" : `剩余 ${remaining}%`}
+                </strong>
+              </div>
+              {remaining !== undefined && (
+                <progress
+                  max={100}
+                  value={remaining}
+                  aria-label={`${quota.label} 额度剩余`}
+                />
+              )}
+              {quota.resetAt && (
+                <small>
+                  重置时间 {new Date(quota.resetAt).toLocaleString()}
+                </small>
+              )}
+            </div>
+          );
+        })
+      ) : (
+        <small>暂无订阅额度数据</small>
+      )}
+    </div>
+  );
+}
+
 function Island() {
   const { state } = useLocal();
   const [hover, setHover] = useState(false);
+  const [topInset, setTopInset] = useState(0);
   const [selected, setSelected] = useState(0);
+  const [usageAgent, setUsageAgent] = useState<AgentId>();
+  const visibleAgents = state.agents.filter((a) => a.enabled);
+  const detail =
+    visibleAgents.find((a) => a.id === usageAgent) ?? visibleAgents[0];
   const pending = state.approvals[selected] ?? state.approvals[0];
   const expanded = !!pending || hover;
   useEffect(() => {
-    void invoke("island_size", { expanded }).catch(() => {});
+    let active = true;
+    void invoke<number>("island_size", { expanded })
+      .then((inset) => {
+        if (active) setTopInset(inset);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
   }, [expanded]);
   return (
     <main
       className="island-shell"
+      style={{ paddingTop: topInset }}
       onMouseEnter={() => setHover(true)}
-      onMouseLeave={() => setHover(false)}
+      onMouseLeave={() => {
+        setHover(false);
+        setUsageAgent(undefined);
+      }}
     >
       <div className="island-row">
-        <button
-          className="island-home"
-          title="打开工作台"
-          onClick={() => void invoke("open_workbench")}
-        >
-          ◈
-        </button>
-        {(state.agents.length
-          ? state.agents.filter((a) => a.enabled)
-          : agents.map((a) => ({ id: a.id }))
-        ).map((a) => (
-          <Mark
-            key={a.id}
-            id={a.id}
-            info={state.agents.find((x) => x.id === a.id)}
-            ring
-          />
-        ))}
-        {!!state.approvals.length && (
-          <span className="pill amber">{state.approvals.length}</span>
+        {visibleAgents.map((a) => {
+          const sessions = state.sessions.filter((s) => s.agent === a.id);
+          const activity = sessions.some((s) => s.status === "waiting")
+            ? "waiting"
+            : sessions.some((s) => s.status === "running")
+              ? "running"
+              : undefined;
+          return (
+            <button
+              key={a.id}
+              type="button"
+              className="island-agent"
+              aria-label={`查看 ${agentOf(a.id).name} 用量`}
+              aria-pressed={
+                expanded &&
+                (usageAgent === a.id || (!pending && detail?.id === a.id))
+              }
+              onClick={() => setUsageAgent(a.id)}
+            >
+              <Mark id={a.id} info={a} ring />
+              {activity && (
+                <i className={`status ${activity}`} aria-hidden="true" />
+              )}
+            </button>
+          );
+        })}
+        {pending && (
+          <button
+            className="pill amber"
+            aria-label={`查看 ${state.approvals.length} 项待审批`}
+            onClick={() => setUsageAgent(undefined)}
+          >
+            {state.approvals.length}
+          </button>
+        )}
+        {!visibleAgents.length && !pending && (
+          <span className="muted">没有启用的 Agent</span>
         )}
       </div>
-      {pending ? (
+      {pending && !usageAgent ? (
         <div className="island-body">
           <ApprovalCard
             compact
@@ -272,24 +396,43 @@ function Island() {
           )}
         </div>
       ) : (
-        hover && (
-          <div className="island-idle">
-            <p>
-              {state.sessions.filter((s) => s.status === "running").length}{" "}
-              个会话正在运行
-            </p>
-            <button onClick={() => void invoke("open_workbench")}>
-              打开工作台
-            </button>
+        expanded &&
+        detail && (
+          <div className="island-body island-details">
+            <header>
+              <strong>{agentOf(detail.id).name}</strong>
+              <small>
+                {
+                  state.sessions.filter(
+                    (s) =>
+                      s.agent === detail.id &&
+                      (s.status === "running" || s.status === "waiting"),
+                  ).length
+                }{" "}
+                个活动会话
+              </small>
+            </header>
+            <AgentUsage info={detail} />
           </div>
         )
       )}
     </main>
   );
 }
-type View = "chat" | "agents" | "cloud";
+type View = "chat" | "settings";
+const settingsTabs = [
+  { id: "general", title: "通用" },
+  { id: "agents", title: "Agent 管理" },
+  { id: "devices", title: "设备连接" },
+  { id: "usage", title: "Token 用量" },
+] as const;
 function WorkspaceApp() {
   const [view, setView] = useState<View>("chat");
+  const [settingsTab, setSettingsTab] =
+    useState<(typeof settingsTabs)[number]["id"]>("general");
+  const [sessionSearch, setSessionSearch] = useState("");
+  const searchInput = useRef<HTMLInputElement>(null);
+  const [showChanges, setShowChanges] = useState(false);
   const [selected, setSelected] = useState<string>();
   const [group, setGroup] = useState<Group>();
   const [streamScope, setStreamScope] = useState<"room" | "member">("room");
@@ -323,6 +466,30 @@ function WorkspaceApp() {
       ? activeGroup.members.includes(a.session)
       : a.session === selected,
   );
+  const search = sessionSearch.trim().toLocaleLowerCase();
+  const visibleGroups = state.groups.filter(
+    (g) =>
+      (!chosenWorkspace || g.workspace === chosenWorkspace) &&
+      g.title.toLocaleLowerCase().includes(search),
+  );
+  const visibleSessions = state.sessions.filter(
+    (s) =>
+      !s.group &&
+      (!chosenWorkspace || s.workspace === chosenWorkspace) &&
+      `${s.title} ${agentOf(s.agent).name}`
+        .toLocaleLowerCase()
+        .includes(search),
+  );
+  useEffect(() => {
+    function focusSearch(event: KeyboardEvent) {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        searchInput.current?.focus();
+      }
+    }
+    window.addEventListener("keydown", focusSearch);
+    return () => window.removeEventListener("keydown", focusSearch);
+  }, []);
   useEffect(() => {
     void invoke("island_visibility", { visible: island }).catch(() => {});
   }, [island]);
@@ -344,7 +511,7 @@ function WorkspaceApp() {
     )
       end.current?.scrollIntoView({ block: "end" });
     lastSelected.current = selected;
-  }, [selected, messages.length, messages.at(-1)?.text]);
+  }, [view, selected, messages.length, messages.at(-1)?.text]);
   const display = (id: string, g?: Group) => {
     setSelected(id);
     setGroup(g);
@@ -479,11 +646,6 @@ function WorkspaceApp() {
       void unlisten.then((off) => off());
     };
   }, []);
-  const tabs: { id: View; title: string }[] = [
-    { id: "chat", title: "工作台" },
-    { id: "agents", title: "Agent 管理" },
-    { id: "cloud", title: "设备连接" },
-  ];
   return (
     <div className="frame">
       <aside className="sidebar">
@@ -494,17 +656,12 @@ function WorkspaceApp() {
             <small>本机 Agent 工作台</small>
           </div>
         </header>
-        <nav>
-          {tabs.map((tab) => (
-            <button
-              key={tab.id}
-              className={view === tab.id ? "nav active" : "nav"}
-              onClick={() => setView(tab.id)}
-            >
-              {tab.title}
-            </button>
-          ))}
-        </nav>
+        <button
+          className={`nav ${view === "chat" ? "active" : ""}`}
+          onClick={() => setView("chat")}
+        >
+          工作台
+        </button>
         <div className="side-title">
           <span>工作目录</span>
           <button title="添加工作目录" onClick={() => void addDirectory()}>
@@ -531,55 +688,55 @@ function WorkspaceApp() {
             ＋
           </button>
         </div>
+        <input
+          className="session-search"
+          ref={searchInput}
+          type="search"
+          aria-label="搜索会话"
+          placeholder="搜索当前目录的会话"
+          value={sessionSearch}
+          onChange={(event) => setSessionSearch(event.target.value)}
+        />
         <div className="session-list">
-          {state.groups
-            .filter((g) => !chosenWorkspace || g.workspace === chosenWorkspace)
-            .map((g) => (
-              <button
-                className={
-                  activeGroup?.id === g.id ? "side-item selected" : "side-item"
-                }
-                key={g.id}
-                onClick={() => display(g.members[0], g)}
-              >
-                ◉ <span>{g.title}</span>
-              </button>
-            ))}
-          {state.sessions
-            .filter(
-              (s) =>
-                !s.group &&
-                (!chosenWorkspace || s.workspace === chosenWorkspace),
-            )
-            .map((s) => (
-              <button
-                key={s.id}
-                title={s.title}
-                className={
-                  s.id === selected ? "side-item selected" : "side-item"
-                }
-                onClick={() => display(s.id)}
-              >
-                <Mark id={s.agent} />
-                <span>{s.title}</span>
-                <i className={`status ${s.status}`} />
-              </button>
-            ))}
+          {search && !visibleGroups.length && !visibleSessions.length && (
+            <p className="side-empty">没有匹配的会话</p>
+          )}
+          {visibleGroups.map((g) => (
+            <button
+              className={
+                activeGroup?.id === g.id ? "side-item selected" : "side-item"
+              }
+              key={g.id}
+              onClick={() => display(g.members[0], g)}
+            >
+              ◉ <span>{g.title}</span>
+            </button>
+          ))}
+          {visibleSessions.map((s) => (
+            <button
+              key={s.id}
+              title={s.title}
+              className={s.id === selected ? "side-item selected" : "side-item"}
+              onClick={() => display(s.id)}
+            >
+              <Mark id={s.agent} />
+              <span>{s.title}</span>
+              <i className={`status ${s.status}`} />
+            </button>
+          ))}
         </div>
         <div className="sidebar-foot">
+          <button
+            className={`nav ${view === "settings" ? "active" : ""}`}
+            aria-pressed={view === "settings"}
+            onClick={() => setView("settings")}
+          >
+            <span aria-hidden="true">⚙</span> 设置
+          </button>
           <span>
             <i className={`status ${connectionError ? "failed" : "idle"}`} />{" "}
             本机运行时
           </span>
-          <button
-            aria-pressed={island}
-            onClick={() => {
-              localStorage.setItem("island", island ? "hidden" : "on");
-              setIsland(!island);
-            }}
-          >
-            灵动岛 {island ? "开" : "关"}
-          </button>
         </div>
       </aside>
       <section className="main">
@@ -591,11 +748,19 @@ function WorkspaceApp() {
             <h1>
               {view === "chat"
                 ? (activeGroup?.title ?? active?.title ?? "工作台")
-                : tabs.find((t) => t.id === view)?.title}
+                : settingsTabs.find((t) => t.id === settingsTab)?.title}
             </h1>
           </div>
           {view === "chat" && (
             <div className="actions">
+              <button
+                type="button"
+                disabled={!chosenWorkspace}
+                aria-pressed={showChanges}
+                onClick={() => setShowChanges(!showChanges)}
+              >
+                Git 变更
+              </button>
               <select
                 aria-label="新会话 Agent"
                 value={agent}
@@ -640,262 +805,329 @@ function WorkspaceApp() {
             {error || connectionError}
           </div>
         )}
-        {view === "agents" && <AgentPanel state={state} task={task} />}
-        {view === "cloud" && <CloudPanel state={state} task={task} />}
-        {view === "chat" && (
+        {view === "settings" && (
           <>
-            {history && (
-              <div className="room-form native-history">
-                <div className="actions">
-                  <strong>{agentOf(history.agent).name} 本地会话</strong>
-                  <button onClick={() => setHistory(undefined)}>关闭</button>
+            <nav className="settings-tabs" aria-label="设置分类">
+              {settingsTabs.map((tab) => (
+                <button
+                  key={tab.id}
+                  aria-pressed={settingsTab === tab.id}
+                  className={settingsTab === tab.id ? "chosen" : ""}
+                  onClick={() => setSettingsTab(tab.id)}
+                >
+                  {tab.title}
+                </button>
+              ))}
+            </nav>
+            {settingsTab === "general" && (
+              <div className="settings-scroll">
+                <div className="settings-list setting-row">
+                  <div className="setting-name">
+                    <b>灵动岛</b>
+                    <small>在屏幕顶部显示 Agent 状态、用量和审批。</small>
+                  </div>
+                  <label className="checkbox">
+                    <input
+                      type="checkbox"
+                      checked={island}
+                      onChange={(event) => {
+                        const visible = event.target.checked;
+                        localStorage.setItem(
+                          "island",
+                          visible ? "on" : "hidden",
+                        );
+                        setIsland(visible);
+                      }}
+                    />
+                    显示
+                  </label>
                 </div>
-                {!history.sessions.length && (
-                  <p className="muted">此目录下没有可导入的会话。</p>
-                )}
-                {history.sessions.map((record) => (
-                  <button
-                    className="side-item"
-                    disabled={busy}
-                    key={record.id}
-                    onClick={() => void importSession(record)}
-                  >
-                    <span>{record.title}</span>
-                    <small>
-                      {new Date(record.updatedAt).toLocaleDateString()}
-                    </small>
-                  </button>
-                ))}
               </div>
             )}
-            {newGroup && (
-              <form className="room-form" onSubmit={createRoom}>
-                <label>
-                  群聊名称
-                  <input
-                    value={roomTitle}
-                    onChange={(e) => setRoomTitle(e.target.value)}
-                    required
-                    maxLength={100}
-                  />
-                </label>
-                <div className="choices">
-                  {agents.map((a) => (
-                    <label className="checkbox" key={a.id}>
-                      <input
-                        type="checkbox"
-                        checked={members.includes(a.id)}
-                        onChange={(e) =>
-                          setMembers(
-                            e.target.checked
-                              ? [...members, a.id]
-                              : members.filter((x) => x !== a.id),
-                          )
-                        }
-                      />
-                      {a.name}
-                    </label>
+            {settingsTab === "agents" && (
+              <AgentPanel state={state} task={task} />
+            )}
+            {settingsTab === "devices" && (
+              <CloudPanel state={state} task={task} />
+            )}
+            {settingsTab === "usage" && <UsagePanel infos={state.agents} />}
+          </>
+        )}
+        {view === "chat" && (
+          <div className="workbench-body">
+            <div className="chat-column">
+              {history && (
+                <div className="room-form native-history">
+                  <div className="actions">
+                    <strong>{agentOf(history.agent).name} 本地会话</strong>
+                    <button onClick={() => setHistory(undefined)}>关闭</button>
+                  </div>
+                  {!history.sessions.length && (
+                    <p className="muted">此目录下没有可导入的会话。</p>
+                  )}
+                  {history.sessions.map((record) => (
+                    <button
+                      className="side-item"
+                      disabled={busy}
+                      key={record.id}
+                      onClick={() => void importSession(record)}
+                    >
+                      <span>{record.title}</span>
+                      <small>
+                        {new Date(record.updatedAt).toLocaleDateString()}
+                      </small>
+                    </button>
                   ))}
                 </div>
-                <button className="primary" disabled={members.length < 2}>
-                  创建
-                </button>
-              </form>
-            )}
-            {activeGroup && (
-              <div className="room-tabs">
-                <button
-                  className={streamScope === "room" ? "chosen" : ""}
-                  onClick={() => setStreamScope("room")}
-                >
-                  群聊记录
-                </button>
-                {activeGroup.members.map((id) => {
-                  const s = state.sessions.find((s) => s.id === id);
-                  return s ? (
-                    <button
-                      key={id}
-                      className={
-                        id === selected && streamScope === "member"
-                          ? "chosen"
-                          : ""
-                      }
-                      onClick={() => {
-                        display(id, activeGroup);
-                        setStreamScope("member");
-                      }}
-                    >
-                      <Mark id={s.agent} />
-                      {agentOf(s.agent).name}
-                      <i className={`status ${s.status}`} />
-                    </button>
-                  ) : null;
-                })}
-              </div>
-            )}
-            <div ref={scroll} className="timeline">
-              {!active && (
-                <div className="empty">
-                  <div className="empty-mark">◈</div>
-                  <h2>
-                    {chosenWorkspace
-                      ? "选择 Agent，开始工作"
-                      : "先添加一个工作目录"}
-                  </h2>
-                  <p>
-                    {chosenWorkspace
-                      ? "选择左侧会话继续，或新建一个会话。"
-                      : "Agent 会在你选定的目录中运行。"}
-                  </p>
-                  <button
-                    className="primary"
-                    onClick={() =>
-                      void (chosenWorkspace ? createSession() : addDirectory())
-                    }
-                  >
-                    {chosenWorkspace ? "新建会话" : "添加目录"}
-                  </button>
-                </div>
               )}
-              {active && !messages.length && (
-                <div className="empty">
-                  <Mark id={active.agent} />
-                  <h2>{agentOf(active.agent).name}</h2>
-                  <p>发送第一条消息开始会话。</p>
-                </div>
-              )}
-              {messages.map((m) => (
-                <MessageCard
-                  key={m.id}
-                  message={m}
-                  agent={m.agent ?? active?.agent}
-                />
-              ))}
-              {requests.map((request) => (
-                <ApprovalCard
-                  key={request.id}
-                  request={request}
-                  decide={async (decision) => {
-                    await local({
-                      method: "decide",
-                      approval: request.id,
-                      decision,
-                    });
-                  }}
-                />
-              ))}
-              <div ref={end} />
-            </div>
-            {active && (
-              <form className="compose" onSubmit={send}>
-                <textarea
-                  rows={2}
-                  aria-label="消息"
-                  placeholder={
-                    activeGroup
-                      ? "发给所有成员，或用 @codex、@claude 指定成员"
-                      : "输入消息…"
-                  }
-                  value={draft}
-                  onChange={(e) => setDraft(e.target.value)}
-                  onKeyDown={(e) => {
-                    if ((e.metaKey || e.ctrlKey) && e.key === "Enter")
-                      e.currentTarget.form?.requestSubmit();
-                  }}
-                />
-                <div className="compose-actions">
-                  <div className="compose-meta">
-                    <button
-                      type="button"
-                      className="model-trigger"
-                      disabled={
-                        active.status === "running" ||
-                        active.status === "waiting"
-                      }
-                      title="切换大语言模型与上下文交接"
-                      onClick={() => setModelSheet(true)}
-                    >
-                      <Mark id={active.agent} />
-                      <span>
-                        {modelLabel(state, active.agent, active.model)}
-                      </span>
-                      {active.effort && (
-                        <em className="effort-tag">
-                          {effortLabel(active.effort)}
-                        </em>
-                      )}
-                      <span className="caret">▾</span>
-                    </button>
-                    {active.pendingHandoff && (
-                      <span className="handoff-pill">已备上下文交接</span>
-                    )}
-                    <small>
-                      {activeGroup
-                        ? "群聊成员各自运行"
-                        : statusLabel(active.status)}
-                    </small>
+              {newGroup && (
+                <form className="room-form" onSubmit={createRoom}>
+                  <label>
+                    群聊名称
+                    <input
+                      value={roomTitle}
+                      onChange={(e) => setRoomTitle(e.target.value)}
+                      required
+                      maxLength={100}
+                    />
+                  </label>
+                  <div className="choices">
+                    {agents.map((a) => (
+                      <label className="checkbox" key={a.id}>
+                        <input
+                          type="checkbox"
+                          checked={members.includes(a.id)}
+                          onChange={(e) =>
+                            setMembers(
+                              e.target.checked
+                                ? [...members, a.id]
+                                : members.filter((x) => x !== a.id),
+                            )
+                          }
+                        />
+                        {a.name}
+                      </label>
+                    ))}
                   </div>
-                  <div className="actions">
-                    {(active.status === "running" ||
-                      active.status === "waiting") && (
+                  <button className="primary" disabled={members.length < 2}>
+                    创建
+                  </button>
+                </form>
+              )}
+              {activeGroup && (
+                <div className="room-tabs">
+                  <button
+                    className={streamScope === "room" ? "chosen" : ""}
+                    onClick={() => setStreamScope("room")}
+                  >
+                    群聊记录
+                  </button>
+                  {activeGroup.members.map((id) => {
+                    const s = state.sessions.find((s) => s.id === id);
+                    return s ? (
                       <button
-                        type="button"
-                        onClick={() =>
-                          void task(() =>
-                            local({ method: "stop", session: active.id }),
-                          )
+                        key={id}
+                        className={
+                          id === selected && streamScope === "member"
+                            ? "chosen"
+                            : ""
                         }
+                        onClick={() => {
+                          display(id, activeGroup);
+                          setStreamScope("member");
+                        }}
                       >
-                        停止
+                        <Mark id={s.agent} />
+                        {agentOf(s.agent).name}
+                        <i className={`status ${s.status}`} />
                       </button>
-                    )}
+                    ) : null;
+                  })}
+                </div>
+              )}
+              <div ref={scroll} className="timeline">
+                {!active && (
+                  <div className="empty">
+                    <div className="empty-mark">◈</div>
+                    <h2>
+                      {chosenWorkspace
+                        ? "选择 Agent，开始工作"
+                        : "先添加一个工作目录"}
+                    </h2>
+                    <p>
+                      {chosenWorkspace
+                        ? "选择左侧会话继续，或新建一个会话。"
+                        : "Agent 会在你选定的目录中运行。"}
+                    </p>
                     <button
                       className="primary"
-                      disabled={
-                        !draft.trim() ||
-                        busy ||
-                        (!activeGroup &&
-                          (active.status === "running" ||
-                            active.status === "waiting"))
+                      onClick={() =>
+                        void (chosenWorkspace
+                          ? createSession()
+                          : addDirectory())
                       }
                     >
-                      发送
+                      {chosenWorkspace ? "新建会话" : "添加目录"}
                     </button>
                   </div>
-                </div>
-              </form>
-            )}
-            {active && modelSheet && (
-              <ModelSheet
-                state={state}
-                session={active}
-                onClose={() => setModelSheet(false)}
-                onApply={async (targetAgent, targetModel, effort, handoff) => {
-                  await task(() =>
-                    local({
-                      method: "session.switchModel",
-                      session: active.id,
-                      agent: targetAgent,
-                      model: targetModel,
-                      effort,
-                      handoff,
-                    }),
-                  );
-                  setModelSheet(false);
-                }}
-                onToggleStar={async (targetAgent, targetModel, starred) => {
-                  await task(() =>
-                    local({
-                      method: "models.star",
-                      agent: targetAgent,
-                      model: targetModel,
-                      starred,
-                    }),
-                  );
-                }}
+                )}
+                {active && !messages.length && (
+                  <div className="empty">
+                    <Mark id={active.agent} />
+                    <h2>{agentOf(active.agent).name}</h2>
+                    <p>发送第一条消息开始会话。</p>
+                  </div>
+                )}
+                {messages.map((m) => (
+                  <MessageCard
+                    key={m.id}
+                    message={m}
+                    agent={m.agent ?? active?.agent}
+                  />
+                ))}
+                {requests.map((request) => (
+                  <ApprovalCard
+                    key={request.id}
+                    request={request}
+                    decide={async (decision) => {
+                      await local({
+                        method: "decide",
+                        approval: request.id,
+                        decision,
+                      });
+                    }}
+                  />
+                ))}
+                <div ref={end} />
+              </div>
+              {active && (
+                <form className="compose" onSubmit={send}>
+                  <textarea
+                    rows={2}
+                    aria-label="消息"
+                    placeholder={
+                      activeGroup
+                        ? "发给所有成员，或用 @codex、@claude 指定成员"
+                        : "输入消息…"
+                    }
+                    value={draft}
+                    onChange={(e) => setDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if ((e.metaKey || e.ctrlKey) && e.key === "Enter")
+                        e.currentTarget.form?.requestSubmit();
+                    }}
+                  />
+                  <div className="compose-actions">
+                    <div className="compose-meta">
+                      <button
+                        type="button"
+                        className="model-trigger"
+                        disabled={
+                          active.status === "running" ||
+                          active.status === "waiting"
+                        }
+                        title="切换大语言模型与上下文交接"
+                        onClick={() => setModelSheet(true)}
+                      >
+                        <Mark id={active.agent} />
+                        <span>
+                          {modelLabel(state, active.agent, active.model)}
+                        </span>
+                        {active.effort && (
+                          <em className="effort-tag">
+                            {effortLabel(active.effort)}
+                          </em>
+                        )}
+                        <span className="caret">▾</span>
+                      </button>
+                      {active.pendingHandoff && (
+                        <span className="handoff-pill">已备上下文交接</span>
+                      )}
+                      <small>
+                        {activeGroup
+                          ? "群聊成员各自运行"
+                          : statusLabel(active.status)}
+                      </small>
+                    </div>
+                    <div className="actions">
+                      {(active.status === "running" ||
+                        active.status === "waiting") && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void task(() =>
+                              local({ method: "stop", session: active.id }),
+                            )
+                          }
+                        >
+                          停止
+                        </button>
+                      )}
+                      <button
+                        className="primary"
+                        disabled={
+                          !draft.trim() ||
+                          busy ||
+                          (!activeGroup &&
+                            (active.status === "running" ||
+                              active.status === "waiting"))
+                        }
+                      >
+                        发送
+                      </button>
+                    </div>
+                  </div>
+                </form>
+              )}
+              {active && modelSheet && (
+                <ModelSheet
+                  state={state}
+                  session={active}
+                  onClose={() => setModelSheet(false)}
+                  onApply={async (
+                    targetAgent,
+                    targetModel,
+                    effort,
+                    handoff,
+                  ) => {
+                    await task(() =>
+                      local({
+                        method: "session.switchModel",
+                        session: active.id,
+                        agent: targetAgent,
+                        model: targetModel,
+                        effort,
+                        handoff,
+                      }),
+                    );
+                    setModelSheet(false);
+                  }}
+                  onToggleStar={async (targetAgent, targetModel, starred) => {
+                    await task(() =>
+                      local({
+                        method: "models.star",
+                        agent: targetAgent,
+                        model: targetModel,
+                        starred,
+                      }),
+                    );
+                  }}
+                />
+              )}
+            </div>
+            {showChanges && chosenWorkspace && (
+              <GitPanel
+                key={chosenWorkspace}
+                workspace={chosenWorkspace}
+                workspaceName={
+                  state.workspaces.find((item) => item.id === chosenWorkspace)
+                    ?.name ?? ""
+                }
+                load={local}
+                close={() => setShowChanges(false)}
               />
             )}
-          </>
+          </div>
         )}
       </section>
     </div>
@@ -912,7 +1144,7 @@ function modelLabel(state: State, id: AgentId, modelId?: string) {
   const list = modelsFor(state, id);
   const picked = modelId
     ? list.find((m) => m.id === modelId)
-    : list.find((m) => m.isDefault) ?? list[0];
+    : (list.find((m) => m.isDefault) ?? list[0]);
   return picked?.label ?? modelId ?? agentOf(id).name;
 }
 function ModelSheet({
@@ -1077,7 +1309,8 @@ function ModelSheet({
                             onClick={() => {
                               setPickedAgent(a.id);
                               setPickedModel(m.id);
-                              if (!m.efforts?.length) setPickedEffort(undefined);
+                              if (!m.efforts?.length)
+                                setPickedEffort(undefined);
                               else if (
                                 !pickedEffort ||
                                 !m.efforts.includes(pickedEffort)
@@ -1210,6 +1443,33 @@ function MessageCard({
 }
 
 type Task = <T>(run: () => Promise<T>) => Promise<T | undefined>;
+function UsagePanel({ infos }: { infos: AgentInfo[] }) {
+  const recorded = infos.filter((info) => info.observedTokens);
+  return (
+    <div className="settings-scroll">
+      <div className="settings-head">
+        <div>
+          <h2>本机 Token 用量</h2>
+          <p>按 Agent 查看本机工作台记录的累计用量和最近一次额度查询结果。</p>
+        </div>
+      </div>
+      {!recorded.length && <p className="usage-empty">尚未记录 Token 用量。</p>}
+      <div className="usage-grid">
+        {infos
+          .filter((info) => info.enabled || info.observedTokens)
+          .map((info) => (
+            <section className="settings-card usage-card" key={info.id}>
+              <header>
+                <Mark id={info.id} info={info} ring />
+                <strong>{agentOf(info.id).name}</strong>
+              </header>
+              <AgentUsage info={info} />
+            </section>
+          ))}
+      </div>
+    </div>
+  );
+}
 function AgentPanel({ state, task }: { state: State; task: Task }) {
   const [pending, setPending] = useState<string>();
   async function run(label: string, command: Command) {
@@ -1234,6 +1494,7 @@ function AgentPanel({ state, task }: { state: State; task: Task }) {
       <div className="settings-list">
         {state.agents.map((info) => {
           const a = agentOf(info.id);
+          const remaining = remainingQuota(info.quota);
           return (
             <div className="setting-row" key={info.id}>
               <Mark id={info.id} info={info} ring />
@@ -1247,8 +1508,7 @@ function AgentPanel({ state, task }: { state: State; task: Task }) {
                     : info.auth === "sign-in-required"
                       ? "需登录"
                       : "认证状态未知"}
-                  {info.quota &&
-                    ` · 剩余 ${Math.round(100 - info.quota.usedPercent)}%`}
+                  {remaining !== undefined && ` · 剩余 ${remaining}%`}
                 </small>
                 {info.observedTokens && (
                   <small>

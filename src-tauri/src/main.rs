@@ -174,23 +174,26 @@ fn position_island(window: &WebviewWindow, height: f64) -> Result<(), tauri::Err
         let width = (440.0 * scale).round() as i32;
         let left = position.x + ((size.width as i32 - width) / 2).max(0);
         window.set_size(tauri::LogicalSize::new(440.0, height))?;
-        let offset = if cfg!(target_os = "macos") {
-            (30.0 * scale).round() as i32
-        } else {
-            0
-        };
-        window.set_position(PhysicalPosition::new(left, position.y + offset))?;
+        window.set_position(PhysicalPosition::new(left, position.y))?;
     }
     Ok(())
 }
 
 #[tauri::command]
-fn island_size(window: WebviewWindow, expanded: bool) -> Result<(), String> {
+fn island_size(
+    window: WebviewWindow,
+    inset: State<'_, IslandInset>,
+    expanded: bool,
+) -> Result<f64, String> {
     if window.label() != "island" {
         return Err("Island window required".into());
     }
-    position_island(&window, if expanded { 290.0 } else { 56.0 }).map_err(|e| e.to_string())
+    let height = if expanded { 290.0 } else { 56.0 };
+    position_island(&window, height + inset.0).map_err(|e| e.to_string())?;
+    Ok(inset.0)
 }
+
+struct IslandInset(f64);
 
 #[tauri::command]
 fn open_workbench(app: AppHandle, session: Option<String>) -> Result<(), String> {
@@ -199,6 +202,7 @@ fn open_workbench(app: AppHandle, session: Option<String>) -> Result<(), String>
         .ok_or("Workspace window is closed")?;
     window
         .show()
+        .and_then(|_| window.unminimize())
         .and_then(|_| window.set_focus())
         .map_err(|e| e.to_string())?;
     if let Some(session) = session {
@@ -228,7 +232,7 @@ fn island_visibility(app: AppHandle, window: WebviewWindow, visible: bool) -> Re
 }
 
 #[cfg(target_os = "windows")]
-fn native_island(window: &WebviewWindow) -> Result<(), tauri::Error> {
+fn native_island(window: &WebviewWindow) -> Result<f64, tauri::Error> {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         GetWindowLongPtrW, SetWindowLongPtrW, GWL_EXSTYLE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
     };
@@ -241,11 +245,23 @@ fn native_island(window: &WebviewWindow) -> Result<(), tauri::Error> {
             style | WS_EX_NOACTIVATE as isize | WS_EX_TOOLWINDOW as isize,
         );
     }
-    Ok(())
+    Ok(0.0)
 }
-#[cfg(not(target_os = "windows"))]
-fn native_island(_: &WebviewWindow) -> Result<(), tauri::Error> {
-    Ok(())
+#[cfg(target_os = "macos")]
+fn native_island(window: &WebviewWindow) -> Result<f64, tauri::Error> {
+    use objc2_app_kit::{NSStatusWindowLevel, NSWindow};
+
+    // Setup runs on the main thread and the Tauri window owns the NSWindow.
+    let native = unsafe { &*window.ns_window()?.cast::<NSWindow>() };
+    native.setLevel(NSStatusWindowLevel);
+    Ok(native
+        .screen()
+        .map_or(0.0, |screen| screen.safeAreaInsets().top))
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+fn native_island(_: &WebviewWindow) -> Result<f64, tauri::Error> {
+    Ok(0.0)
 }
 
 fn main() {
@@ -264,7 +280,10 @@ fn main() {
                     if let Some(island) = window.app_handle().get_webview_window("island") {
                         if island.is_visible().unwrap_or(false) {
                             api.prevent_close();
+                            #[cfg(target_os = "macos")]
                             let _ = window.hide();
+                            #[cfg(not(target_os = "macos"))]
+                            let _ = window.minimize();
                         } else {
                             window.app_handle().exit(0);
                         }
@@ -292,14 +311,19 @@ fn main() {
             .visible_on_all_workspaces(true)
             .visible(false)
             .build()?;
-            native_island(&island)?;
-            position_island(&island, 56.0)?;
+            let inset = native_island(&island)?;
+            app.manage(IslandInset(inset));
+            position_island(&island, 56.0 + inset)?;
             island.show()?;
             Ok(())
         })
         .build(tauri::generate_context!())
         .expect("could not launch CodexHUD");
     app.run(|handle, event| {
+        #[cfg(target_os = "macos")]
+        if let RunEvent::Reopen { .. } = event {
+            let _ = open_workbench(handle.clone(), None);
+        }
         if let RunEvent::Exit = event {
             if let Some(host) = handle.try_state::<Host>() {
                 if let Ok(mut child) = host.child.lock() {

@@ -1,0 +1,8 @@
+Provider logos identify their respective products.
+
+chatgpt.png, claude.png, opencode-dark.png, deepseek.png, workbuddy.png,
+devin.png, pi.png and hermes.png are unchanged provider marks from
+agent-hud-open (src/packages/hud/src/assets, Apache-2.0).
+
+omp.svg is the unchanged Oh My Pi provider mark from codex-host
+(packages/adapters/omp/assets/icon.svg, LGPL-3.0).
