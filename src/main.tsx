@@ -1,5 +1,8 @@
 import {
+  useCallback,
   useEffect,
+  useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type FormEvent,
@@ -13,7 +16,6 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   agents,
-  defaultAgentModels,
   type AgentId,
   type AgentInfo,
   type Approval,
@@ -21,7 +23,6 @@ import {
   type Group,
   type GroupMessage,
   type Message,
-  type ModelOption,
   type NativeSession,
   type OtpChannel,
   type QuotaWindow,
@@ -31,7 +32,12 @@ import {
 } from "@codexhud/contracts";
 import "./style.css";
 import { GitPanel } from "./git-panel";
-import { AgentPicker } from "./components/AgentPicker";
+import {
+  HarnessSelect,
+  ModelSelect,
+  WorkspaceChip,
+  resolveModelOption,
+} from "./components/ComposerControls";
 import {
   QuotaBar,
   UsageRing,
@@ -44,15 +50,13 @@ import {
   BarChartIcon,
   BrandGlyph,
   CheckIcon,
-  ChevronDownIcon,
+  ChevronRightIcon,
   CloseIcon,
   CpuIcon,
   ExternalWindowIcon,
-  FilterIcon,
   FolderIcon,
   GitBranchIcon,
   HistoryIcon,
-  MessageSquareIcon,
   MoonIcon,
   PlusIcon,
   RefreshIcon,
@@ -62,7 +66,6 @@ import {
   SidebarToggleIcon,
   SlidersIcon,
   SmartphoneIcon,
-  StarIcon,
   StopIcon,
   SunIcon,
   SwapIcon,
@@ -105,6 +108,19 @@ const remainingQuota = (quota?: QuotaWindow) =>
   quota && Number.isFinite(quota.usedPercent)
     ? Math.round(Math.max(0, Math.min(100, 100 - quota.usedPercent)))
     : undefined;
+
+const formatResetShort = (resetAt?: number) => {
+  if (!resetAt) return "";
+  const diffMs = resetAt - Date.now();
+  if (diffMs <= 0) return "即将重置";
+  const mins = Math.ceil(diffMs / 60_000);
+  if (mins < 60) return `${mins}m 后重置`;
+  const hours = Math.floor(mins / 60);
+  const remMins = mins % 60;
+  if (hours < 24) return remMins ? `${hours}h${remMins}m` : `${hours}h`;
+  const days = Math.floor(hours / 24);
+  return `${days}d${hours % 24}h`;
+};
 
 const errorText = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
@@ -198,12 +214,14 @@ function ApprovalCard({
   request,
   decide,
   compact = false,
+  onOpenWorkbench,
 }: {
   request: Approval;
   decide: (
     decision: Extract<Command, { method: "decide" }>["decision"],
   ) => Promise<void>;
   compact?: boolean;
+  onOpenWorkbench?: (session: string) => void;
 }) {
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
@@ -281,9 +299,16 @@ function ApprovalCard({
             <button
               type="button"
               className="btn-allow"
-              onClick={() =>
-                void invoke("open_workbench", { session: request.session })
-              }
+              onClick={() => {
+                if (onOpenWorkbench) {
+                  onOpenWorkbench(request.session);
+                } else {
+                  void invoke("open_workbench", {
+                    session: request.session,
+                    tab: "chat",
+                  });
+                }
+              }}
             >
               <ExternalWindowIcon size={13} />
               在工作台回答
@@ -397,51 +422,137 @@ function AgentUsage({
 }
 
 /* ==========================================================================
-   屏幕顶部灵动岛（参考 agent-hud-open NotchSurface + Bento 仪表）
+   屏幕顶部灵动岛（参考 agent-hud-open：原生鼠标自动收放 + 高度精准自适应）
    ========================================================================== */
 
 function Island() {
   const { state } = useLocal();
   const [expanded, setExpanded] = useState(false);
   const [onlyEnabled, setOnlyEnabled] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [topInset, setTopInset] = useState(0);
   const [selected, setSelected] = useState(0);
-  const [boxSize, setBoxSize] = useState({ width: 256, height: 34 });
+  const [panelHeight, setPanelHeight] = useState(210);
+  const [boxSize, setBoxSize] = useState({ width: 264, height: 34 });
+
   const closeTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const suppressUntil = useRef(0);
+  const nativeHoverSeen = useRef(false);
   const approvalSection = useRef<HTMLDivElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
+  const scrollInnerRef = useRef<HTMLDivElement>(null);
+  const footerRef = useRef<HTMLElement>(null);
 
-  const cards = agents.map((agent) => {
-    const info = state.agents.find((item) => item.id === agent.id);
-    const sessions = state.sessions.filter(
-      (session) => session.agent === agent.id,
-    );
-    const waiting = sessions.filter(
-      (session) => session.status === "waiting",
-    ).length;
-    const running = sessions.filter(
-      (session) => session.status === "running",
-    ).length;
-    return { agent, info, running, waiting };
-  });
-
-  const compactCards = cards.filter(
-    ({ info }) => info?.enabled ?? !state.agents.length,
+  const cards = useMemo(
+    () =>
+      agents.map((agent) => {
+        const info = state.agents.find((item) => item.id === agent.id);
+        const sessions = state.sessions.filter(
+          (session) => session.agent === agent.id,
+        );
+        const waiting = sessions.filter(
+          (session) => session.status === "waiting",
+        ).length;
+        const running = sessions.filter(
+          (session) => session.status === "running",
+        ).length;
+        return { agent, info, running, waiting };
+      }),
+    [state.agents, state.sessions],
   );
-  const visibleDashboardCards = onlyEnabled
-    ? cards.filter(({ info }) => info?.enabled || info?.observedTokens)
-    : cards;
+
+  const compactCards = useMemo(
+    () => cards.filter(({ info }) => info?.enabled ?? !state.agents.length),
+    [cards, state.agents.length],
+  );
+
+  const visibleDashboardCards = useMemo(() => {
+    const enabledOnes = cards.filter(
+      ({ info }) => info?.enabled || info?.observedTokens,
+    );
+    if (!onlyEnabled) return cards;
+    return enabledOnes.length ? enabledOnes : cards.slice(0, 2);
+  }, [cards, onlyEnabled]);
 
   const pending = state.approvals[selected] ?? state.approvals[0];
   const hasApprovals = !!pending;
   const agentCount = compactCards.length;
   const totalRunning = cards.reduce((sum, c) => sum + c.running, 0);
 
+  // 根据卡片数量自动确定最紧凑美观的面板宽度
+  const panelWidth =
+    visibleDashboardCards.length <= 1
+      ? 400
+      : visibleDashboardCards.length === 2
+        ? 520
+        : 600;
+
+  const scheduleOpen = useCallback(() => {
+    if (Date.now() < suppressUntil.current) return;
+    clearTimeout(closeTimer.current);
+    setExpanded(true);
+  }, []);
+
+  const scheduleClose = useCallback((delay = 140) => {
+    clearTimeout(closeTimer.current);
+    closeTimer.current = setTimeout(() => setExpanded(false), delay);
+  }, []);
+
+  const handoffToWorkbench = useCallback(
+    (session: string | null, tab: string) => {
+      suppressUntil.current = Date.now() + 480;
+      clearTimeout(closeTimer.current);
+      setExpanded(false);
+      void invoke("open_workbench", { session, tab }).catch(() => {});
+    },
+    [],
+  );
+
   useEffect(() => () => clearTimeout(closeTimer.current), []);
+
+  // 订阅 Rust 原生全局指针追踪事件，彻底解决非激活窗口 mouseleave 不触发导致面板无法关闭的问题
+  useEffect(() => {
+    const unlisten = listen<boolean>("island-hover", (event) => {
+      nativeHoverSeen.current = true;
+      if (event.payload) {
+        scheduleOpen();
+      } else {
+        scheduleClose(140);
+      }
+    });
+    return () => {
+      void unlisten.then((off) => off());
+    };
+  }, [scheduleOpen, scheduleClose]);
+
+  // 实时测量展开态卡片列表 + 审批卡 + 底栏的真实自然高度，通知 Rust 调整窗口大小贴合内容
+  useLayoutEffect(() => {
+    if (!expanded) return;
+    const inner = scrollInnerRef.current;
+    if (!inner) return;
+    const updateHeight = () => {
+      const footerH = footerRef.current?.offsetHeight ?? 32;
+      // 34(刘海顶栏) + inner自然高度 + 8(gap) + footerH + 12(上下内边距)
+      const measured = Math.ceil(34 + inner.offsetHeight + 8 + footerH + 12);
+      setPanelHeight((prev) =>
+        Math.abs(prev - measured) >= 2 ? measured : prev,
+      );
+    };
+    updateHeight();
+    const ro = new ResizeObserver(updateHeight);
+    ro.observe(inner);
+    return () => ro.disconnect();
+  }, [expanded, visibleDashboardCards.length, hasApprovals, panelWidth, onlyEnabled]);
 
   useEffect(() => {
     let active = true;
-    void invoke<number>("island_size", { expanded, agentCount, hasApprovals })
+    void invoke<number>("island_size", {
+      expanded,
+      agentCount,
+      hasApprovals,
+      panelWidth: expanded ? panelWidth : null,
+      panelHeight: expanded ? panelHeight : null,
+    })
       .then((inset) => {
         if (active) setTopInset(inset);
       })
@@ -449,7 +560,7 @@ function Island() {
     return () => {
       active = false;
     };
-  }, [expanded, agentCount, hasApprovals]);
+  }, [expanded, agentCount, hasApprovals, panelWidth, panelHeight]);
 
   useEffect(() => {
     const el = wrapRef.current;
@@ -467,26 +578,36 @@ function Island() {
     const ro = new ResizeObserver(sync);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [expanded]);
+  }, [expanded, panelHeight, panelWidth]);
 
   const notchPath = islandPath(
     boxSize.width,
     boxSize.height,
     12,
-    expanded ? 18 : 12,
+    expanded ? 20 : 12,
   );
+
+  async function refreshAgents() {
+    if (refreshing) return;
+    setRefreshing(true);
+    try {
+      await local({ method: "agent.refresh" });
+    } catch {
+      // 忽略单次刷新异常
+    } finally {
+      setTimeout(() => setRefreshing(false), 500);
+    }
+  }
 
   return (
     <main
       className="island-shell"
       style={{ paddingTop: topInset }}
       onMouseEnter={() => {
-        clearTimeout(closeTimer.current);
-        setExpanded(true);
+        if (!nativeHoverSeen.current) scheduleOpen();
       }}
       onMouseLeave={() => {
-        clearTimeout(closeTimer.current);
-        closeTimer.current = setTimeout(() => setExpanded(false), 180);
+        if (!nativeHoverSeen.current) scheduleClose(140);
       }}
     >
       <div
@@ -503,9 +624,9 @@ function Island() {
         >
           <path
             d={notchPath}
-            fill="#050507"
-            stroke="rgba(255,255,255,0.16)"
-            strokeWidth={0.8}
+            fill="#000000"
+            stroke="rgba(255,255,255,0.14)"
+            strokeWidth={0.75}
           />
         </svg>
 
@@ -542,129 +663,241 @@ function Island() {
 
           {expanded && (
             <section className="island-dashboard" aria-label="Agent 用量概览">
-              <div className="island-bar">
-                <div className="island-bar-title">
-                  <BrandGlyph size={14} />
-                  <span>CodexHUD</span>
-                  <span className="island-bar-sub">
-                    {totalRunning > 0 ? `${totalRunning} 运行中` : "空闲"}
-                    {state.approvals.length > 0
-                      ? ` · ${state.approvals.length} 待审批`
-                      : ""}
-                  </span>
-                </div>
-                <div className="actions">
-                  <button
-                    type="button"
-                    className="island-open-btn"
-                    onClick={() => setOnlyEnabled((v) => !v)}
-                  >
-                    {onlyEnabled ? "显示全部" : "仅已启用"}
-                  </button>
-                  <button
-                    type="button"
-                    className="island-open-btn"
-                    onClick={() =>
-                      void invoke("open_workbench", {
-                        session: pending?.session ?? null,
-                      })
-                    }
-                  >
-                    <ExternalWindowIcon size={11} />
-                    工作台
-                  </button>
-                </div>
-              </div>
+              <div className="island-measure">
+                <div className="island-scroll hud-bare-scroll">
+                  <div ref={scrollInnerRef} className="island-scroll-inner">
+                    {pending && (
+                    <div ref={approvalSection} className="island-approval">
+                      <ApprovalCard
+                        compact
+                        key={pending.id}
+                        request={pending}
+                        onOpenWorkbench={(sid) =>
+                          handoffToWorkbench(sid, "chat")
+                        }
+                        decide={async (decision) => {
+                          await local({
+                            method: "decide",
+                            approval: pending.id,
+                            decision,
+                          });
+                        }}
+                      />
+                      {state.approvals.length > 1 && (
+                        <div className="island-approval-nav">
+                          <button
+                            type="button"
+                            className="subtle"
+                            onClick={() =>
+                              setSelected(
+                                (selected + 1) % state.approvals.length,
+                              )
+                            }
+                          >
+                            下一条授权 ({selected + 1}/{state.approvals.length})
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
 
-              <div className="island-scroll">
-                {pending && (
-                  <div ref={approvalSection} className="island-approval">
-                    <ApprovalCard
-                      compact
-                      key={pending.id}
-                      request={pending}
-                      decide={async (decision) => {
-                        await local({
-                          method: "decide",
-                          approval: pending.id,
-                          decision,
-                        });
-                      }}
-                    />
-                    {state.approvals.length > 1 && (
-                      <div className="island-approval-nav">
-                        <button
-                          type="button"
-                          className="subtle"
-                          onClick={() =>
-                            setSelected((selected + 1) % state.approvals.length)
-                          }
-                        >
-                          下一条授权 ({selected + 1}/{state.approvals.length})
-                        </button>
-                      </div>
+                  <div
+                    className={`island-grid ${
+                      visibleDashboardCards.length <= 1 ? "is-single" : ""
+                    }`}
+                  >
+                    {visibleDashboardCards.map(
+                      ({ agent, info, running, waiting }) => {
+                        const windows =
+                          info?.quotaWindows ??
+                          (info?.quota ? [info.quota] : []);
+                        const ringItems = windows.length
+                          ? windows.map((w) => ({
+                              percent: remainingQuota(w),
+                            }))
+                          : [{ percent: remainingQuota(info?.quota) }];
+                        const mainRemaining = remainingQuota(
+                          windows[0] ?? info?.quota,
+                        );
+                        const tokens = info?.observedTokens;
+                        const statusText =
+                          [
+                            running ? `${running} 运行中` : "",
+                            waiting ? `${waiting} 待审批` : "",
+                          ]
+                            .filter(Boolean)
+                            .join(" · ") ||
+                          (info?.detecting || !info
+                            ? "读取中"
+                            : !info.enabled
+                              ? "已停用"
+                              : !info.installed
+                                ? "未安装 CLI"
+                                : "就绪");
+
+                        return (
+                          <section
+                            key={agent.id}
+                            aria-label={agent.name}
+                            className="island-card"
+                          >
+                            <header className="island-card-head">
+                              <Mark id={agent.id} info={info} />
+                              <strong className="island-card-name">
+                                {agent.name}
+                              </strong>
+                              <span
+                                className={`island-status-tag ${
+                                  waiting
+                                    ? "is-warn"
+                                    : running
+                                      ? "is-run"
+                                      : ""
+                                }`}
+                              >
+                                {statusText}
+                              </span>
+                            </header>
+
+                            <div className="island-card-body">
+                              <UsageRing
+                                items={ringItems}
+                                size={44}
+                                strokeWidth={4}
+                                label={`${agent.name} 剩余额度`}
+                              >
+                                <span
+                                  className={`island-ring-val level-${quotaLevel(mainRemaining)}`}
+                                >
+                                  {mainRemaining === undefined
+                                    ? "--"
+                                    : `${mainRemaining}%`}
+                                </span>
+                              </UsageRing>
+
+                              <div className="island-card-details">
+                                {windows.length > 0 ? (
+                                  windows.slice(0, 2).map((q, idx) => {
+                                    const rem = remainingQuota(q);
+                                    const lvl = quotaLevel(rem);
+                                    const reset = formatResetShort(q.resetAt);
+                                    return (
+                                      <div
+                                        className="island-quota-line"
+                                        key={`${q.label}-${idx}`}
+                                      >
+                                        <div className="island-quota-meta">
+                                          <span className="island-quota-label">
+                                            {q.label}
+                                          </span>
+                                          <strong className={`level-${lvl}`}>
+                                            {rem === undefined
+                                              ? "--"
+                                              : `${rem}%`}
+                                          </strong>
+                                          {reset && (
+                                            <span className="island-quota-reset">
+                                              {reset}
+                                            </span>
+                                          )}
+                                        </div>
+                                        {rem !== undefined && (
+                                          <QuotaBar
+                                            remaining={rem}
+                                            ariaLabel={`${q.label} 额度`}
+                                          />
+                                        )}
+                                      </div>
+                                    );
+                                  })
+                                ) : (
+                                  <span className="island-empty-note">
+                                    暂无订阅额度数据
+                                  </span>
+                                )}
+                                {tokens && (
+                                  <div className="island-token-strip">
+                                    <span>
+                                      入 {formatCompact(tokens.input)}
+                                    </span>
+                                    <span>
+                                      出 {formatCompact(tokens.output)}
+                                    </span>
+                                    <span>
+                                      缓 {formatCompact(tokens.cached)}
+                                    </span>
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          </section>
+                        );
+                      },
                     )}
                   </div>
-                )}
-
-                <div className="island-grid">
-                  {visibleDashboardCards.map(
-                    ({ agent, info, running, waiting }) => {
-                      const windows =
-                        info?.quotaWindows ?? (info?.quota ? [info.quota] : []);
-                      const ringItems = windows.length
-                        ? windows.map((w) => ({
-                            percent: remainingQuota(w),
-                          }))
-                        : [{ percent: remainingQuota(info?.quota) }];
-                      const mainRemaining = remainingQuota(
-                        windows[0] ?? info?.quota,
-                      );
-                      return (
-                        <section
-                          key={agent.id}
-                          aria-label={agent.name}
-                          className="island-card"
-                        >
-                          <header>
-                            <Mark id={agent.id} info={info} ring />
-                            <div className="island-card-meta">
-                              <strong>{agent.name}</strong>
-                              <small>
-                                {[
-                                  running ? `${running} 个运行中` : "",
-                                  waiting ? `${waiting} 个待审批` : "",
-                                ]
-                                  .filter(Boolean)
-                                  .join(" · ") ||
-                                  (info?.detecting || !info
-                                    ? "正在读取"
-                                    : !info.enabled
-                                      ? "已停用"
-                                      : !info.installed
-                                        ? "未检测到 CLI"
-                                        : "无活动会话")}
-                              </small>
-                            </div>
-                            <UsageRing
-                              items={ringItems}
-                              size={34}
-                              strokeWidth={3.2}
-                              label={`${agent.name} 剩余额度`}
-                            >
-                              <span style={{ fontSize: 9.5 }}>
-                                {mainRemaining === undefined
-                                  ? "--"
-                                  : `${mainRemaining}%`}
-                              </span>
-                            </UsageRing>
-                          </header>
-                          {info && <AgentUsage info={info} compact />}
-                        </section>
-                      );
-                    },
-                  )}
+                  </div>
                 </div>
+
+                {/* 参考 agent-hud-open PanelFooter 的极简底部工具栏 */}
+                <footer ref={footerRef} className="island-footer">
+                  <div className="island-footer-group">
+                    <button
+                      type="button"
+                      className="island-foot-icon"
+                      title="打开设置"
+                      aria-label="打开设置"
+                      onClick={() => handoffToWorkbench(null, "general")}
+                    >
+                      <SettingsIcon size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      className="island-foot-icon"
+                      title="打开主工作台"
+                      aria-label="打开主工作台"
+                      onClick={() =>
+                        handoffToWorkbench(pending?.session ?? null, "chat")
+                      }
+                    >
+                      <ExternalWindowIcon size={13} />
+                    </button>
+                  </div>
+
+                  <div className="island-footer-center">
+                    <button
+                      type="button"
+                      className="island-foot-pill"
+                      onClick={() => setOnlyEnabled((v) => !v)}
+                    >
+                      {onlyEnabled
+                        ? `已启用 (${visibleDashboardCards.length})`
+                        : `全部 (${cards.length})`}
+                    </button>
+                    <button
+                      type="button"
+                      className={`island-foot-icon ${
+                        refreshing ? "is-spinning" : ""
+                      }`}
+                      title="刷新 Agent 状态"
+                      aria-label="刷新 Agent 状态"
+                      onClick={() => void refreshAgents()}
+                    >
+                      <RefreshIcon size={12} />
+                    </button>
+                  </div>
+
+                  <div className="island-footer-group">
+                    <button
+                      type="button"
+                      className="island-foot-icon"
+                      title="查看 Token 用量统计"
+                      aria-label="查看 Token 用量统计"
+                      onClick={() => handoffToWorkbench(null, "usage")}
+                    >
+                      <BarChartIcon size={13} />
+                    </button>
+                  </div>
+                </footer>
               </div>
             </section>
           )}
@@ -675,11 +908,12 @@ function Island() {
 }
 
 /* ==========================================================================
-   桌面主工作台
+   桌面主工作台（参考 codex-host：Hero 直接聊天 + 树形工作目录 + Harness/Model 二级切换）
    ========================================================================== */
 
 type View = "chat" | "settings";
 type ThemeMode = "dark" | "light";
+type RememberedModel = { model: string; effort?: ReasoningEffort };
 
 const settingsTabs = [
   { id: "general", title: "通用", icon: SlidersIcon },
@@ -687,6 +921,15 @@ const settingsTabs = [
   { id: "devices", title: "设备连接", icon: SmartphoneIcon },
   { id: "usage", title: "Token 用量", icon: BarChartIcon },
 ] as const;
+
+function loadRememberedModels(): Partial<Record<AgentId, RememberedModel>> {
+  try {
+    const raw = localStorage.getItem("codexhud.rememberedModels");
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
 
 function WorkspaceApp() {
   const [theme, setTheme] = useState<ThemeMode>(() =>
@@ -700,13 +943,22 @@ function WorkspaceApp() {
     useState<(typeof settingsTabs)[number]["id"]>("general");
   const [sessionSearch, setSessionSearch] = useState("");
   const searchInput = useRef<HTMLInputElement>(null);
+  const composerInput = useRef<HTMLTextAreaElement>(null);
+  const [collapsedDirs, setCollapsedDirs] = useState<Record<string, boolean>>(
+    {},
+  );
   const [showChanges, setShowChanges] = useState(false);
   const [showScrollBottom, setShowScrollBottom] = useState(false);
   const [selected, setSelected] = useState<string>();
   const [group, setGroup] = useState<Group>();
   const [streamScope, setStreamScope] = useState<"room" | "member">("room");
   const [workspace, setWorkspace] = useState("");
-  const [agent, setAgent] = useState<AgentId>("codex");
+
+  // Hero / 草稿态的 Agent、模型与推理强度选择（记忆每个 Agent 上次使用的配置）
+  const [draftAgent, setDraftAgent] = useState<AgentId>("codex");
+  const [remembered, setRemembered] = useState<
+    Partial<Record<AgentId, RememberedModel>>
+  >(loadRememberedModels);
   const [draft, setDraft] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -718,7 +970,6 @@ function WorkspaceApp() {
   }>();
   const [roomTitle, setRoomTitle] = useState("");
   const [members, setMembers] = useState<AgentId[]>(["codex", "claude"]);
-  const [modelSheet, setModelSheet] = useState(false);
   const [island, setIsland] = useState(
     () => localStorage.getItem("island") !== "hidden",
   );
@@ -736,44 +987,76 @@ function WorkspaceApp() {
     localStorage.setItem("sidebar", sidebarCollapsed ? "collapsed" : "expanded");
   }, [sidebarCollapsed]);
 
+  const rememberSelection = useCallback(
+    (id: AgentId, model: string, effort?: ReasoningEffort) => {
+      setRemembered((prev) => {
+        const next = { ...prev, [id]: { model, effort } };
+        try {
+          localStorage.setItem(
+            "codexhud.rememberedModels",
+            JSON.stringify(next),
+          );
+        } catch {
+          // 忽略存储配额错误
+        }
+        return next;
+      });
+    },
+    [],
+  );
+
   const active = state.sessions.find((s) => s.id === selected);
   const activeGroup = state.groups.find((g) => g.id === group?.id);
   const chosenWorkspace = state.workspaces.some((w) => w.id === workspace)
     ? workspace
-    : (state.workspaces[0]?.id ?? "");
+    : (active?.workspace ?? state.workspaces[0]?.id ?? "");
   const chosenWorkspaceObj = state.workspaces.find(
     (w) => w.id === chosenWorkspace,
   );
+
+  // 当前对话有效的 Agent / Model / Effort（有活跃会话跟会话，Hero 态跟草稿）
+  const currentAgent: AgentId = active ? active.agent : draftAgent;
+  const draftMem = remembered[draftAgent];
+  const resolvedDraftOption = resolveModelOption(
+    state.agents,
+    draftAgent,
+    draftMem?.model,
+  );
+  const currentModelId = active ? active.model : resolvedDraftOption.id;
+  const currentEffort: ReasoningEffort | undefined = active
+    ? active.effort
+    : resolvedDraftOption.efforts?.length
+      ? draftMem?.effort &&
+        resolvedDraftOption.efforts.includes(draftMem.effort)
+        ? draftMem.effort
+        : "medium"
+      : undefined;
+
   const requests = state.approvals.filter((a) =>
     activeGroup && streamScope === "room"
       ? activeGroup.members.includes(a.session)
       : a.session === selected,
   );
-  const search = sessionSearch.trim().toLocaleLowerCase();
-  const visibleGroups = state.groups.filter(
-    (g) =>
-      (!chosenWorkspace || g.workspace === chosenWorkspace) &&
-      g.title.toLocaleLowerCase().includes(search),
-  );
-  const visibleSessions = state.sessions.filter(
-    (s) =>
-      !s.group &&
-      (!chosenWorkspace || s.workspace === chosenWorkspace) &&
-      `${s.title} ${agentOf(s.agent).name}`
-        .toLocaleLowerCase()
-        .includes(search),
-  );
 
+  const search = sessionSearch.trim().toLocaleLowerCase();
+
+  // 快捷键：⌘K 搜索会话，⌘N 直接回到 Hero 新开聊天
   useEffect(() => {
-    function focusSearch(event: KeyboardEvent) {
+    function onKeyDown(event: KeyboardEvent) {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
         if (sidebarCollapsed) setSidebarCollapsed(false);
         requestAnimationFrame(() => searchInput.current?.focus());
+      } else if (
+        (event.metaKey || event.ctrlKey) &&
+        event.key.toLowerCase() === "n"
+      ) {
+        event.preventDefault();
+        startFreshChat();
       }
     }
-    window.addEventListener("keydown", focusSearch);
-    return () => window.removeEventListener("keydown", focusSearch);
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
   }, [sidebarCollapsed]);
 
   useEffect(() => {
@@ -786,6 +1069,8 @@ function WorkspaceApp() {
           ? state.selected?.groupMessages
           : state.selected?.messages) ?? [])
       : [];
+
+  const isHero = !active || (!activeGroup && messages.length === 0 && !requests.length);
 
   const end = useRef<HTMLDivElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
@@ -809,8 +1094,23 @@ function WorkspaceApp() {
     setGroup(g);
     setStreamScope("room");
     setView("chat");
+    setNewGroup(false);
+    setHistory(undefined);
     setDraft("");
     setError("");
+  };
+
+  /** 进入全新聊天窗口（Hero 态），无需先落盘空会话即可直接开聊 */
+  const startFreshChat = (targetWorkspace?: string) => {
+    if (targetWorkspace) setWorkspace(targetWorkspace);
+    setSelected(undefined);
+    setGroup(undefined);
+    setStreamScope("room");
+    setView("chat");
+    setNewGroup(false);
+    setHistory(undefined);
+    setError("");
+    requestAnimationFrame(() => composerInput.current?.focus());
   };
 
   async function task<T>(run: () => Promise<T>) {
@@ -823,46 +1123,48 @@ function WorkspaceApp() {
     }
   }
 
-  async function addDirectory() {
-    await task(async () => {
+  async function addDirectory(): Promise<string | undefined> {
+    return task(async () => {
       const path = await open({
         directory: true,
         multiple: false,
-        title: "添加工作目录",
+        title: "添加项目工作目录",
       });
       if (typeof path === "string") {
         const result = await local<{ id: string }>({
           method: "workspace.add",
           path,
         });
+        // 添加项目目录后，自动选中该目录并直接留在聊天窗口，随时开聊
         setWorkspace(result.id);
+        setCollapsedDirs((prev) => ({ ...prev, [result.id]: false }));
+        setSelected(undefined);
+        setGroup(undefined);
+        setView("chat");
+        requestAnimationFrame(() => composerInput.current?.focus());
+        return result.id;
       }
+      return undefined;
     });
   }
 
-  async function createSession() {
-    if (!chosenWorkspace) return addDirectory();
-    await task(async () => {
-      const { id } = await local<{ id: string }>({
-        method: "session.create",
-        workspace: chosenWorkspace,
-        agent,
-      });
-      display(id);
-    });
-  }
-
-  async function openHistory() {
-    if (!chosenWorkspace || (agent !== "codex" && agent !== "claude")) return;
-    const historyAgent = agent;
+  async function openHistory(targetAgent: "codex" | "claude" = "codex") {
+    if (!chosenWorkspace) {
+      const added = await addDirectory();
+      if (!added) return;
+    }
+    const ws = chosenWorkspace || stateRef.current.workspaces[0]?.id;
+    if (!ws) return;
     setBusy(true);
     await task(async () => {
       const sessions = await local<NativeSession[]>({
         method: "history.list",
-        workspace: chosenWorkspace,
-        agent: historyAgent,
+        workspace: ws,
+        agent: targetAgent,
       });
-      setHistory({ agent: historyAgent, workspace: chosenWorkspace, sessions });
+      setHistory({ agent: targetAgent, workspace: ws, sessions });
+      setView("chat");
+      setNewGroup(false);
     });
     setBusy(false);
   }
@@ -885,27 +1187,37 @@ function WorkspaceApp() {
 
   async function createRoom(e: FormEvent) {
     e.preventDefault();
+    let ws = chosenWorkspace;
+    if (!ws) {
+      ws = (await addDirectory()) ?? "";
+      if (!ws) return;
+    }
     await task(async () => {
       const result = await local<{ id: string; members: string[] }>({
         method: "group.create",
-        workspace: chosenWorkspace,
+        workspace: ws,
         title: roomTitle,
         members,
       });
       display(result.members[0], {
         ...result,
         title: roomTitle,
-        workspace: chosenWorkspace,
+        workspace: ws,
       });
       setNewGroup(false);
       setRoomTitle("");
     });
   }
 
+  /**
+   * 统一发送逻辑（参考 codex-host）：
+   * - 如果尚未创建会话（Hero 态），自动确保有工作目录 -> 按当前所选 Agent/Model/Effort 创建会话 -> 立即发送；
+   * - 如果已有群聊或单聊，直接向当前会话发送。
+   */
   async function send(e: FormEvent) {
     e.preventDefault();
     const text = draft.trim();
-    if (!text || !selected || busy) return;
+    if (!text || busy) return;
     setBusy(true);
     await task(async () => {
       if (activeGroup) {
@@ -920,16 +1232,114 @@ function WorkspaceApp() {
               .map((x) => `${agentOf(x.agent).name}: ${x.error}`)
               .join("\n"),
           );
-      } else {
-        await local({ method: "send", session: selected, text });
-        setDraft("");
+        return;
       }
+
+      let sessionId = selected;
+      if (!sessionId) {
+        let ws = chosenWorkspace;
+        if (!ws) {
+          ws = (await addDirectory()) ?? "";
+          if (!ws) return;
+        }
+        const created = await local<{ id: string }>({
+          method: "session.create",
+          workspace: ws,
+          agent: draftAgent,
+          model: resolvedDraftOption.id,
+          effort: currentEffort,
+        });
+        sessionId = created.id;
+        setSelected(sessionId);
+        setGroup(undefined);
+      }
+
+      await local({ method: "send", session: sessionId, text });
+      setDraft("");
     });
     setBusy(false);
   }
 
+  async function handleSelectModel(
+    model: string,
+    nextEffort?: ReasoningEffort,
+  ) {
+    rememberSelection(currentAgent, model, nextEffort);
+    if (!active) return;
+    await task(() =>
+      local({
+        method: "session.switchModel",
+        session: active.id,
+        agent: active.agent,
+        model,
+        effort: nextEffort,
+        handoff: true,
+      }),
+    );
+  }
+
+  async function handleSelectEffort(nextEffort: ReasoningEffort) {
+    const resolved = resolveModelOption(
+      state.agents,
+      currentAgent,
+      currentModelId,
+    );
+    rememberSelection(currentAgent, resolved.id, nextEffort);
+    if (!active) return;
+    await task(() =>
+      local({
+        method: "session.switchModel",
+        session: active.id,
+        agent: active.agent,
+        model: resolved.id,
+        effort: nextEffort,
+        handoff: false,
+      }),
+    );
+  }
+
+  async function handleHandoffAgent(
+    targetAgent: AgentId,
+    handoffContext: boolean,
+  ) {
+    const mem = remembered[targetAgent];
+    const opt = resolveModelOption(state.agents, targetAgent, mem?.model);
+    const effort = opt.efforts?.length
+      ? mem?.effort && opt.efforts.includes(mem.effort)
+        ? mem.effort
+        : "medium"
+      : undefined;
+    rememberSelection(targetAgent, opt.id, effort);
+    if (!active) {
+      setDraftAgent(targetAgent);
+      return;
+    }
+    await task(() =>
+      local({
+        method: "session.switchModel",
+        session: active.id,
+        agent: targetAgent,
+        model: opt.id,
+        effort,
+        handoff: handoffContext,
+      }),
+    );
+  }
+
+  async function handleToggleStar(model: string, starred: boolean) {
+    await task(() =>
+      local({
+        method: "models.star",
+        agent: currentAgent,
+        model,
+        starred,
+      }),
+    );
+  }
+
+  // 监听灵动岛或系统事件跳转到指定会话 / 设置子页
   useEffect(() => {
-    const unlisten = listen<string>("open-session", (event) => {
+    const unlistenSession = listen<string>("open-session", (event) => {
       if (event.payload) {
         const snapshot = stateRef.current;
         const target = snapshot.sessions.find((s) => s.id === event.payload);
@@ -942,13 +1352,132 @@ function WorkspaceApp() {
         setView("chat");
       }
     });
+    const unlistenView = listen<string>("open-view", (event) => {
+      const tab = event.payload;
+      if (tab === "chat") {
+        setView("chat");
+      } else if (
+        tab === "general" ||
+        tab === "agents" ||
+        tab === "devices" ||
+        tab === "usage"
+      ) {
+        setSettingsTab(tab);
+        setView("settings");
+      }
+    });
     return () => {
-      void unlisten.then((off) => off());
+      void unlistenSession.then((off) => off());
+      void unlistenView.then((off) => off());
     };
   }, []);
 
+  const composerLocked =
+    !!active && (active.status === "running" || active.status === "waiting");
+
+  const composerNode = (
+    <form className="compose" onSubmit={send}>
+      <textarea
+        ref={composerInput}
+        rows={isHero ? 3 : 2}
+        aria-label="消息"
+        placeholder={
+          activeGroup
+            ? "发给所有成员，或用 @codex、@claude 指定成员（⌘↵ 发送）"
+            : chosenWorkspaceObj
+              ? `在 ${chosenWorkspaceObj.name} 中向 ${agentOf(currentAgent).name} 提问或布置任务…（⌘↵ 发送）`
+              : `输入任务内容，发送时将提示选择项目目录…（⌘↵ 发送）`
+        }
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing) return;
+          if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+            e.preventDefault();
+            e.currentTarget.form?.requestSubmit();
+          }
+        }}
+      />
+      <div className="compose-actions">
+        <div className="compose-meta">
+          <HarnessSelect
+            agentId={currentAgent}
+            infos={state.agents}
+            bound={!!active && messages.length > 0}
+            disabled={composerLocked || !!activeGroup}
+            renderMark={(id, info) => <Mark id={id} info={info} />}
+            onPickDraft={(id) => {
+              setDraftAgent(id);
+              if (active && messages.length === 0) {
+                void handleHandoffAgent(id, false);
+              }
+            }}
+            onHandoff={handleHandoffAgent}
+            onManageAgents={() => {
+              setSettingsTab("agents");
+              setView("settings");
+            }}
+          />
+
+          <ModelSelect
+            agentId={currentAgent}
+            infos={state.agents}
+            modelId={currentModelId}
+            effort={currentEffort}
+            starredModels={state.starredModels ?? []}
+            disabled={composerLocked || !!activeGroup}
+            onSelectModel={handleSelectModel}
+            onSelectEffort={handleSelectEffort}
+            onToggleStar={handleToggleStar}
+          />
+
+          {active?.pendingHandoff && (
+            <span className="handoff-pill">
+              <SwapIcon size={11} />
+              已备上下文交接
+            </span>
+          )}
+
+          {active && (
+            <span className="compose-status">
+              <i className={`status ${active.status}`} aria-hidden="true" />
+              {activeGroup ? "群聊成员各自运行" : statusLabel(active.status)}
+            </span>
+          )}
+        </div>
+
+        <div className="actions">
+          {composerLocked && active && (
+            <button
+              type="button"
+              className="compose-stop-btn"
+              title="停止当前运行"
+              aria-label="停止"
+              onClick={() =>
+                void task(() => local({ method: "stop", session: active.id }))
+              }
+            >
+              <StopIcon size={13} />
+            </button>
+          )}
+          <button
+            className="compose-send-btn"
+            title="发送消息 (⌘↵)"
+            aria-label="发送"
+            disabled={
+              !draft.trim() || busy || (!activeGroup && composerLocked)
+            }
+          >
+            <ArrowUpIcon size={15} />
+          </button>
+        </div>
+      </div>
+    </form>
+  );
+
   return (
     <div className={`frame ${sidebarCollapsed ? "sidebar-collapsed" : ""}`}>
+      {/* 侧边栏（参考 codex-host SidebarRoot + WorkspaceBrowser 树形结构） */}
       <aside className={`sidebar ${sidebarCollapsed ? "is-collapsed" : ""}`}>
         <div className="sidebar-top">
           <div className="brand">
@@ -973,76 +1502,56 @@ function WorkspaceApp() {
           </button>
         </div>
 
+        {/* 顶部安静导航行 */}
         <div className="sidebar-quick">
           <button
             type="button"
-            className={`nav ${view === "chat" ? "active" : ""}`}
-            title="工作台"
-            onClick={() => setView("chat")}
+            className={`nav ${view === "chat" && !active ? "active" : ""}`}
+            title="新建会话 (⌘N)"
+            onClick={() => startFreshChat()}
           >
-            <MessageSquareIcon size={15} />
-            {!sidebarCollapsed && <span>工作台</span>}
+            <PlusIcon size={15} />
+            {!sidebarCollapsed && (
+              <>
+                <span className="nav-label">新建会话</span>
+                <kbd className="nav-kbd">⌘N</kbd>
+              </>
+            )}
           </button>
-          {sidebarCollapsed && (
-            <button
-              type="button"
-              className="nav"
-              title="新建会话"
-              aria-label="新建会话"
-              onClick={() => void createSession()}
-            >
-              <PlusIcon size={15} />
-            </button>
+
+          {!sidebarCollapsed && (
+            <>
+              <button
+                type="button"
+                className={`nav ${newGroup ? "active" : ""}`}
+                onClick={() => {
+                  setView("chat");
+                  setHistory(undefined);
+                  setNewGroup((v) => !v);
+                }}
+              >
+                <UsersIcon size={15} />
+                <span className="nav-label">新建群聊</span>
+              </button>
+              <button
+                type="button"
+                className={`nav ${history ? "active" : ""}`}
+                disabled={busy}
+                onClick={() =>
+                  void openHistory(
+                    currentAgent === "claude" ? "claude" : "codex",
+                  )
+                }
+              >
+                <HistoryIcon size={15} />
+                <span className="nav-label">导入本地历史</span>
+              </button>
+            </>
           )}
         </div>
 
         {!sidebarCollapsed && (
           <>
-            <div className="side-title">
-              <span>工作目录</span>
-              <button
-                type="button"
-                className="icon-btn"
-                title="添加工作目录"
-                aria-label="添加工作目录"
-                onClick={() => void addDirectory()}
-              >
-                <PlusIcon size={14} />
-              </button>
-            </div>
-            <div className="directory-list">
-              {state.workspaces.map((w) => (
-                <button
-                  type="button"
-                  className={
-                    w.id === chosenWorkspace ? "side-item selected" : "side-item"
-                  }
-                  title={w.path}
-                  key={w.id}
-                  onClick={() => setWorkspace(w.id)}
-                >
-                  <FolderIcon size={14} className="side-item-icon" />
-                  <span className="side-item-label">{w.name}</span>
-                </button>
-              ))}
-              {!state.workspaces.length && (
-                <p className="side-empty">尚未添加工作目录</p>
-              )}
-            </div>
-
-            <div className="side-title">
-              <span>会话</span>
-              <button
-                type="button"
-                className="icon-btn"
-                title="新建会话"
-                aria-label="新建会话"
-                onClick={() => void createSession()}
-              >
-                <PlusIcon size={14} />
-              </button>
-            </div>
-
             <div className="session-search-wrap">
               <SearchIcon size={13} className="session-search-icon" />
               <input
@@ -1050,47 +1559,152 @@ function WorkspaceApp() {
                 ref={searchInput}
                 type="search"
                 aria-label="搜索会话"
-                placeholder="搜索会话…"
+                placeholder="搜索全部会话…"
                 value={sessionSearch}
                 onChange={(event) => setSessionSearch(event.target.value)}
               />
               {!sessionSearch && <kbd className="session-search-kbd">⌘K</kbd>}
             </div>
 
-            <div className="session-list">
-              {search && !visibleGroups.length && !visibleSessions.length && (
-                <p className="side-empty">没有匹配的会话</p>
+            <div className="side-title">
+              <span>项目与会话</span>
+              <button
+                type="button"
+                className="icon-btn"
+                title="添加项目目录"
+                aria-label="添加项目目录"
+                onClick={() => void addDirectory()}
+              >
+                <PlusIcon size={14} />
+              </button>
+            </div>
+
+            {/* 工作目录嵌套会话树 */}
+            <div className="workspace-tree">
+              {!state.workspaces.length && (
+                <button
+                  type="button"
+                  className="workspace-tree-empty"
+                  onClick={() => void addDirectory()}
+                >
+                  <PlusIcon size={14} />
+                  <span>添加第一个项目目录</span>
+                </button>
               )}
-              {visibleGroups.map((g) => (
-                <button
-                  type="button"
-                  className={
-                    activeGroup?.id === g.id ? "side-item selected" : "side-item"
-                  }
-                  key={g.id}
-                  onClick={() => display(g.members[0], g)}
-                >
-                  <UsersIcon size={14} className="side-item-icon" />
-                  <span className="side-item-label">{g.title}</span>
-                </button>
-              ))}
-              {visibleSessions.map((s) => (
-                <button
-                  type="button"
-                  key={s.id}
-                  title={s.title}
-                  className={
-                    s.id === selected ? "side-item selected" : "side-item"
-                  }
-                  onClick={() => display(s.id)}
-                >
-                  <Mark id={s.agent} />
-                  <span className="side-item-label">{s.title}</span>
-                  {s.status !== "idle" && (
-                    <i className={`status ${s.status}`} aria-hidden="true" />
-                  )}
-                </button>
-              ))}
+
+              {state.workspaces.map((w) => {
+                const wsGroups = state.groups.filter(
+                  (g) =>
+                    g.workspace === w.id &&
+                    (!search || g.title.toLocaleLowerCase().includes(search)),
+                );
+                const wsSessions = state.sessions.filter(
+                  (s) =>
+                    !s.group &&
+                    s.workspace === w.id &&
+                    (!search ||
+                      `${s.title} ${agentOf(s.agent).name}`
+                        .toLocaleLowerCase()
+                        .includes(search)),
+                );
+                if (search && !wsGroups.length && !wsSessions.length) {
+                  return null;
+                }
+                const isCollapsed = Boolean(collapsedDirs[w.id]) && !search;
+                const isSelectedWs = w.id === chosenWorkspace;
+                const totalCount = wsGroups.length + wsSessions.length;
+
+                return (
+                  <div className="ws-branch" key={w.id}>
+                    <div
+                      className={`ws-branch-head ${
+                        isSelectedWs ? "is-current" : ""
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        className="ws-branch-toggle"
+                        title={w.path}
+                        onClick={() => {
+                          setWorkspace(w.id);
+                          setCollapsedDirs((prev) => ({
+                            ...prev,
+                            [w.id]: !prev[w.id],
+                          }));
+                        }}
+                      >
+                        <ChevronRightIcon
+                          size={12}
+                          className={`ws-chevron ${
+                            isCollapsed ? "" : "is-open"
+                          }`}
+                        />
+                        <FolderIcon size={13} className="ws-folder-icon" />
+                        <span className="ws-name">{w.name}</span>
+                        {totalCount > 0 && (
+                          <span className="ws-count">{totalCount}</span>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        className="ws-new-btn"
+                        title={`在 ${w.name} 新建会话`}
+                        aria-label={`在 ${w.name} 新建会话`}
+                        onClick={() => startFreshChat(w.id)}
+                      >
+                        <PlusIcon size={13} />
+                      </button>
+                    </div>
+
+                    {!isCollapsed && (
+                      <div className="ws-branch-children">
+                        {wsGroups.map((g) => (
+                          <button
+                            type="button"
+                            className={`side-item tree-item ${
+                              activeGroup?.id === g.id ? "selected" : ""
+                            }`}
+                            key={g.id}
+                            onClick={() => {
+                              setWorkspace(w.id);
+                              display(g.members[0], g);
+                            }}
+                          >
+                            <UsersIcon size={13} className="side-item-icon" />
+                            <span className="side-item-label">{g.title}</span>
+                          </button>
+                        ))}
+                        {wsSessions.map((s) => (
+                          <button
+                            type="button"
+                            key={s.id}
+                            title={s.title}
+                            className={`side-item tree-item ${
+                              s.id === selected ? "selected" : ""
+                            }`}
+                            onClick={() => {
+                              setWorkspace(w.id);
+                              display(s.id);
+                            }}
+                          >
+                            <Mark id={s.agent} />
+                            <span className="side-item-label">{s.title}</span>
+                            {s.status !== "idle" && (
+                              <i
+                                className={`status ${s.status}`}
+                                aria-hidden="true"
+                              />
+                            )}
+                          </button>
+                        ))}
+                        {!totalCount && (
+                          <span className="ws-branch-none">暂无会话</span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           </>
         )}
@@ -1134,6 +1748,7 @@ function WorkspaceApp() {
         </div>
       </aside>
 
+      {/* 主工作区 */}
       <section className="main">
         <header className="topbar">
           <div className="topbar-title">
@@ -1142,10 +1757,11 @@ function WorkspaceApp() {
             )}
             <h1>
               {view === "chat"
-                ? (activeGroup?.title ?? active?.title ?? "工作台")
+                ? activeGroup?.title ??
+                  (active && !isHero ? active.title : "新对话")
                 : settingsTabs.find((t) => t.id === settingsTab)?.title}
             </h1>
-            {view === "chat" && chosenWorkspaceObj && (
+            {view === "chat" && chosenWorkspaceObj && !isHero && (
               <span className="topbar-pill" title={chosenWorkspaceObj.path}>
                 <FolderIcon size={11} />
                 {chosenWorkspaceObj.name}
@@ -1170,43 +1786,6 @@ function WorkspaceApp() {
               >
                 <GitBranchIcon size={14} />
                 Git 变更
-              </button>
-              <span className="topbar-divider" aria-hidden="true" />
-              <AgentPicker
-                value={agent}
-                infos={state.agents}
-                onChange={setAgent}
-                renderMark={(id, info) => <Mark id={id} info={info} />}
-              />
-              <button
-                type="button"
-                className="ghost"
-                onClick={() => void openHistory()}
-                disabled={
-                  !chosenWorkspace ||
-                  busy ||
-                  (agent !== "codex" && agent !== "claude")
-                }
-              >
-                <HistoryIcon size={14} />
-                导入历史
-              </button>
-              <button
-                type="button"
-                className={`ghost ${newGroup ? "is-active" : ""}`}
-                onClick={() => setNewGroup(!newGroup)}
-                disabled={!chosenWorkspace}
-              >
-                <UsersIcon size={14} />
-                新建群聊
-              </button>
-              <button
-                type="button"
-                className="primary"
-                onClick={() => void createSession()}
-              >
-                <PlusIcon size={14} />
-                新建会话
               </button>
             </div>
           )}
@@ -1284,7 +1863,7 @@ function WorkspaceApp() {
                       <div className="setting-name">
                         <b>屏幕顶部灵动岛</b>
                         <small>
-                          常驻屏幕顶部显示 Agent 状态、剩余额度与快捷审批。
+                          常驻屏幕顶部显示 Agent 状态、剩余额度与快捷审批，鼠标经过自动展开、移走自动隐藏。
                         </small>
                       </div>
                       <AgentSwitch
@@ -1321,7 +1900,29 @@ function WorkspaceApp() {
               {history && (
                 <div className="room-form native-history">
                   <div className="room-form-head">
-                    <strong>{agentOf(history.agent).name} 本地会话</strong>
+                    <div className="actions">
+                      <strong>导入本地会话</strong>
+                      <div className="segmented-group">
+                        <button
+                          type="button"
+                          className={`segmented-btn ${
+                            history.agent === "codex" ? "chosen" : ""
+                          }`}
+                          onClick={() => void openHistory("codex")}
+                        >
+                          Codex
+                        </button>
+                        <button
+                          type="button"
+                          className={`segmented-btn ${
+                            history.agent === "claude" ? "chosen" : ""
+                          }`}
+                          onClick={() => void openHistory("claude")}
+                        >
+                          Claude Code
+                        </button>
+                      </div>
+                    </div>
                     <button
                       type="button"
                       className="icon-btn"
@@ -1444,229 +2045,92 @@ function WorkspaceApp() {
                 </div>
               )}
 
-              <div className="timeline-wrap">
-                <div
-                  ref={scroll}
-                  className="timeline"
-                  onScroll={() => {
-                    const el = scroll.current;
-                    if (!el) return;
-                    const dist = el.scrollHeight - el.scrollTop - el.clientHeight;
-                    setShowScrollBottom(dist > 180);
-                  }}
-                >
-                  {!active && (
-                    <div className="empty">
-                      <div className="empty-mark">
-                        <BrandGlyph size={24} />
-                      </div>
-                      <h2>
-                        {chosenWorkspace
-                          ? "选择 Agent，开始协作"
-                          : "先添加一个工作目录"}
-                      </h2>
-                      <p>
-                        {chosenWorkspace
-                          ? "从左侧选择已有会话继续，或直接新建单聊 / 多 Agent 群聊。"
-                          : "Agent 会在你选定的本机工作目录中安全运行。"}
-                      </p>
+              {/* Hero 直接聊天态（刚进 App / 添加目录 / 新建会话立即出现输入框） */}
+              {isHero ? (
+                <div className="hero-stage">
+                  <div className="hero-stack">
+                    <div className="hero-headline">
+                      <span className="hero-logo">
+                        <BrandGlyph size={22} />
+                      </span>
+                      <h2>今天想构建什么？</h2>
+                    </div>
+
+                    <div className="hero-workspace-row">
+                      <WorkspaceChip
+                        workspaces={state.workspaces}
+                        selectedId={chosenWorkspace}
+                        onSelect={(id) => setWorkspace(id)}
+                        onAdd={() => void addDirectory()}
+                      />
+                      {!chosenWorkspaceObj && (
+                        <span className="hero-workspace-tip">
+                          尚未选择目录，点击左侧添加或直接发送时选择
+                        </span>
+                      )}
+                    </div>
+
+                    {composerNode}
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <div className="timeline-wrap">
+                    <div
+                      ref={scroll}
+                      className="timeline"
+                      onScroll={() => {
+                        const el = scroll.current;
+                        if (!el) return;
+                        const dist =
+                          el.scrollHeight - el.scrollTop - el.clientHeight;
+                        setShowScrollBottom(dist > 180);
+                      }}
+                    >
+                      {messages.map((m) => (
+                        <MessageCard
+                          key={m.id}
+                          message={m}
+                          agent={m.agent ?? active?.agent}
+                        />
+                      ))}
+
+                      {requests.map((request) => (
+                        <ApprovalCard
+                          key={request.id}
+                          request={request}
+                          decide={async (decision) => {
+                            await local({
+                              method: "decide",
+                              approval: request.id,
+                              decision,
+                            });
+                          }}
+                        />
+                      ))}
+                      <div ref={end} />
+                    </div>
+
+                    {showScrollBottom && (
                       <button
                         type="button"
-                        className="primary"
+                        className="to-bottom-btn"
+                        title="回到底部"
+                        aria-label="回到底部"
                         onClick={() =>
-                          void (chosenWorkspace
-                            ? createSession()
-                            : addDirectory())
+                          end.current?.scrollIntoView({
+                            behavior: "smooth",
+                            block: "end",
+                          })
                         }
                       >
-                        <PlusIcon size={14} />
-                        {chosenWorkspace ? "新建会话" : "添加工作目录"}
+                        <ArrowDownIcon size={15} />
                       </button>
-                    </div>
-                  )}
+                    )}
+                  </div>
 
-                  {active && !messages.length && (
-                    <div className="empty">
-                      <Mark id={active.agent} />
-                      <h2>{agentOf(active.agent).name}</h2>
-                      <p>发送第一条消息开始当前工作目录的会话。</p>
-                    </div>
-                  )}
-
-                  {messages.map((m) => (
-                    <MessageCard
-                      key={m.id}
-                      message={m}
-                      agent={m.agent ?? active?.agent}
-                    />
-                  ))}
-
-                  {requests.map((request) => (
-                    <ApprovalCard
-                      key={request.id}
-                      request={request}
-                      decide={async (decision) => {
-                        await local({
-                          method: "decide",
-                          approval: request.id,
-                          decision,
-                        });
-                      }}
-                    />
-                  ))}
-                  <div ref={end} />
-                </div>
-
-                {showScrollBottom && active && (
-                  <button
-                    type="button"
-                    className="to-bottom-btn"
-                    title="回到底部"
-                    aria-label="回到底部"
-                    onClick={() =>
-                      end.current?.scrollIntoView({
-                        behavior: "smooth",
-                        block: "end",
-                      })
-                    }
-                  >
-                    <ArrowDownIcon size={15} />
-                  </button>
-                )}
-              </div>
-
-              {active && (
-                <div className="compose-dock">
-                  <form className="compose" onSubmit={send}>
-                    <textarea
-                      rows={2}
-                      aria-label="消息"
-                      placeholder={
-                        activeGroup
-                          ? "发给所有成员，或用 @codex、@claude 指定成员（⌘↵ 发送）"
-                          : `回复 ${agentOf(active.agent).name}…（⌘↵ 发送）`
-                      }
-                      value={draft}
-                      onChange={(e) => setDraft(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.nativeEvent.isComposing) return;
-                        if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
-                          e.preventDefault();
-                          e.currentTarget.form?.requestSubmit();
-                        }
-                      }}
-                    />
-                    <div className="compose-actions">
-                      <div className="compose-meta">
-                        <button
-                          type="button"
-                          className="model-trigger"
-                          disabled={
-                            active.status === "running" ||
-                            active.status === "waiting"
-                          }
-                          title="切换大语言模型与上下文交接"
-                          onClick={() => setModelSheet(true)}
-                        >
-                          <Mark id={active.agent} />
-                          <span>
-                            {modelLabel(state, active.agent, active.model)}
-                          </span>
-                          {active.effort && (
-                            <em className="effort-tag">
-                              {effortLabel(active.effort)}
-                            </em>
-                          )}
-                          <ChevronDownIcon size={12} />
-                        </button>
-                        {active.pendingHandoff && (
-                          <span className="handoff-pill">
-                            <SwapIcon size={11} />
-                            已备上下文交接
-                          </span>
-                        )}
-                        <span className="compose-status">
-                          <i
-                            className={`status ${active.status}`}
-                            aria-hidden="true"
-                          />
-                          {activeGroup
-                            ? "群聊成员各自运行"
-                            : statusLabel(active.status)}
-                        </span>
-                      </div>
-
-                      <div className="actions">
-                        {(active.status === "running" ||
-                          active.status === "waiting") && (
-                          <button
-                            type="button"
-                            className="compose-stop-btn"
-                            title="停止当前运行"
-                            aria-label="停止"
-                            onClick={() =>
-                              void task(() =>
-                                local({ method: "stop", session: active.id }),
-                              )
-                            }
-                          >
-                            <StopIcon size={13} />
-                          </button>
-                        )}
-                        <button
-                          className="compose-send-btn"
-                          title="发送消息"
-                          aria-label="发送"
-                          disabled={
-                            !draft.trim() ||
-                            busy ||
-                            (!activeGroup &&
-                              (active.status === "running" ||
-                                active.status === "waiting"))
-                          }
-                        >
-                          <ArrowUpIcon size={15} />
-                        </button>
-                      </div>
-                    </div>
-                  </form>
-                </div>
-              )}
-
-              {active && modelSheet && (
-                <ModelSheet
-                  state={state}
-                  session={active}
-                  onClose={() => setModelSheet(false)}
-                  onApply={async (
-                    targetAgent,
-                    targetModel,
-                    effort,
-                    handoff,
-                  ) => {
-                    await task(() =>
-                      local({
-                        method: "session.switchModel",
-                        session: active.id,
-                        agent: targetAgent,
-                        model: targetModel,
-                        effort,
-                        handoff,
-                      }),
-                    );
-                    setModelSheet(false);
-                  }}
-                  onToggleStar={async (targetAgent, targetModel, starred) => {
-                    await task(() =>
-                      local({
-                        method: "models.star",
-                        agent: targetAgent,
-                        model: targetModel,
-                        starred,
-                      }),
-                    );
-                  }}
-                />
+                  <div className="compose-dock">{composerNode}</div>
+                </>
               )}
             </div>
 
@@ -1682,286 +2146,6 @@ function WorkspaceApp() {
           </div>
         )}
       </section>
-    </div>
-  );
-}
-
-function effortLabel(effort: ReasoningEffort) {
-  return { low: "低", medium: "中", high: "高" }[effort];
-}
-
-function modelsFor(state: State, id: AgentId): ModelOption[] {
-  const found = state.agents.find((a) => a.id === id)?.models;
-  return found?.length ? found : defaultAgentModels[id];
-}
-
-function modelLabel(state: State, id: AgentId, modelId?: string) {
-  const list = modelsFor(state, id);
-  const picked = modelId
-    ? list.find((m) => m.id === modelId)
-    : (list.find((m) => m.isDefault) ?? list[0]);
-  return picked?.label ?? modelId ?? agentOf(id).name;
-}
-
-function ModelSheet({
-  state,
-  session,
-  onClose,
-  onApply,
-  onToggleStar,
-}: {
-  state: State;
-  session: Session;
-  onClose: () => void;
-  onApply: (
-    agent: AgentId,
-    model: string,
-    effort: ReasoningEffort | undefined,
-    handoff: boolean,
-  ) => Promise<void>;
-  onToggleStar: (
-    agent: AgentId,
-    model: string,
-    starred: boolean,
-  ) => Promise<void>;
-}) {
-  const initialModel =
-    session.model ??
-    modelsFor(state, session.agent).find((m) => m.isDefault)?.id ??
-    modelsFor(state, session.agent)[0]?.id ??
-    "default";
-  const [query, setQuery] = useState("");
-  const [onlyStarred, setOnlyStarred] = useState(false);
-  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
-  const [pickedAgent, setPickedAgent] = useState<AgentId>(session.agent);
-  const [pickedModel, setPickedModel] = useState(initialModel);
-  const [pickedEffort, setPickedEffort] = useState<ReasoningEffort | undefined>(
-    session.effort,
-  );
-  const [handoff, setHandoff] = useState(true);
-  const [saving, setSaving] = useState(false);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
-
-  const starredSet = new Set(state.starredModels ?? []);
-  const q = query.trim().toLowerCase();
-  const activeOption = modelsFor(state, pickedAgent).find(
-    (m) => m.id === pickedModel,
-  );
-  const visibleAgents = agents.filter((a) => {
-    const info = state.agents.find((x) => x.id === a.id);
-    return info ? info.enabled : true;
-  });
-
-  async function confirm() {
-    setSaving(true);
-    try {
-      await onApply(
-        pickedAgent,
-        pickedModel,
-        activeOption?.efforts?.length ? pickedEffort : undefined,
-        handoff,
-      );
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <div className="sheet-backdrop" onClick={onClose}>
-      <div
-        className="model-sheet"
-        role="dialog"
-        aria-label="会话设置"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <header className="sheet-header">
-          <button
-            type="button"
-            className="sheet-icon"
-            aria-label="关闭"
-            onClick={onClose}
-          >
-            <CloseIcon size={15} />
-          </button>
-          <h2>会话设置</h2>
-          <div className="sheet-header-right">
-            <button
-              type="button"
-              className={`sheet-icon ${onlyStarred ? "active" : ""}`}
-              title={onlyStarred ? "显示全部模型" : "仅看已收藏模型"}
-              aria-label="筛选收藏模型"
-              onClick={() => setOnlyStarred((v) => !v)}
-            >
-              <FilterIcon size={15} />
-            </button>
-            <button
-              type="button"
-              className="sheet-icon confirm"
-              aria-label="应用模型"
-              title="应用模型"
-              disabled={saving}
-              onClick={() => void confirm()}
-            >
-              <CheckIcon size={15} />
-            </button>
-          </div>
-        </header>
-
-        <div className="sheet-search">
-          <SearchIcon size={14} />
-          <input
-            placeholder="查找模型或 Agent…"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-          {query && (
-            <button
-              type="button"
-              className="sheet-clear"
-              aria-label="清空搜索"
-              onClick={() => setQuery("")}
-            >
-              <CloseIcon size={13} />
-            </button>
-          )}
-        </div>
-
-        <div className="sheet-scroll">
-          {visibleAgents.map((a) => {
-            const list = modelsFor(state, a.id).filter((m) => {
-              const starKey = `${a.id}:${m.id}`;
-              if (onlyStarred && !starredSet.has(starKey)) return false;
-              if (!q) return true;
-              return (
-                m.label.toLowerCase().includes(q) ||
-                m.id.toLowerCase().includes(q) ||
-                a.name.toLowerCase().includes(q)
-              );
-            });
-            if (!list.length) return null;
-            const isCollapsed = Boolean(collapsed[a.id]) && !q;
-            return (
-              <section className="sheet-group" key={a.id}>
-                <button
-                  type="button"
-                  className="sheet-group-head"
-                  onClick={() =>
-                    setCollapsed((prev) => ({ ...prev, [a.id]: !prev[a.id] }))
-                  }
-                >
-                  <div className="sheet-group-title">
-                    <Mark id={a.id} />
-                    <span>{a.name}</span>
-                  </div>
-                  <ChevronDownIcon
-                    size={13}
-                    className={`sheet-chevron ${
-                      isCollapsed ? "is-collapsed" : ""
-                    }`}
-                  />
-                </button>
-                {!isCollapsed && (
-                  <div className="sheet-card">
-                    {list.map((m) => {
-                      const starKey = `${a.id}:${m.id}`;
-                      const isSelected =
-                        pickedAgent === a.id && pickedModel === m.id;
-                      const isStarred = starredSet.has(starKey);
-                      return (
-                        <div className="sheet-row" key={m.id}>
-                          <button
-                            type="button"
-                            className="sheet-row-main"
-                            onClick={() => {
-                              setPickedAgent(a.id);
-                              setPickedModel(m.id);
-                              if (!m.efforts?.length)
-                                setPickedEffort(undefined);
-                              else if (
-                                !pickedEffort ||
-                                !m.efforts.includes(pickedEffort)
-                              )
-                                setPickedEffort("medium");
-                            }}
-                          >
-                            <span>{m.label}</span>
-                            {m.isDefault && (
-                              <span className="sheet-default-tag">默认</span>
-                            )}
-                            {isSelected && (
-                              <span className="sheet-check">
-                                <CheckIcon size={14} />
-                              </span>
-                            )}
-                          </button>
-                          <button
-                            type="button"
-                            className={`sheet-star ${isStarred ? "starred" : ""}`}
-                            aria-label={isStarred ? "取消收藏" : "收藏模型"}
-                            onClick={() =>
-                              void onToggleStar(a.id, m.id, !isStarred)
-                            }
-                          >
-                            <StarIcon size={14} filled={isStarred} />
-                          </button>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </section>
-            );
-          })}
-
-          <section className="sheet-options">
-            <h3>选项</h3>
-            <div className="sheet-card sheet-options-card">
-              <div className="sheet-toggle">
-                <div>
-                  <strong>自动交接上下文</strong>
-                  <small>
-                    {pickedAgent !== session.agent
-                      ? `跨 Agent 切换（${agentOf(session.agent).name} → ${agentOf(pickedAgent).name}）将继承最近历史对话`
-                      : "切换模型时按需整理上下文供新模型无缝续聊"}
-                  </small>
-                </div>
-                <AgentSwitch
-                  name="自动交接上下文"
-                  enabled={handoff}
-                  pending={false}
-                  change={setHandoff}
-                />
-              </div>
-              {activeOption?.efforts?.length ? (
-                <div className="sheet-effort-row">
-                  <span>推理强度</span>
-                  <div className="segmented-group">
-                    {activeOption.efforts.map((level) => (
-                      <button
-                        key={level}
-                        type="button"
-                        className={`segmented-btn ${
-                          pickedEffort === level ? "chosen" : ""
-                        }`}
-                        onClick={() => setPickedEffort(level)}
-                      >
-                        {effortLabel(level)}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              ) : null}
-            </div>
-          </section>
-        </div>
-      </div>
     </div>
   );
 }

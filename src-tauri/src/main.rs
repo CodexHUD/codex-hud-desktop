@@ -7,7 +7,10 @@ use std::{
     io::{BufRead, BufReader},
     path::PathBuf,
     process::{Child, Command, Stdio},
-    sync::{mpsc, Mutex},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc, Arc, Mutex,
+    },
     time::Duration,
 };
 use tauri::{
@@ -138,7 +141,8 @@ async fn local(
 ) -> Result<Value, String> {
     let method = command.get("method").and_then(Value::as_str);
     if window.label() != "main"
-        && (window.label() != "island" || !matches!(method, Some("state" | "decide")))
+        && (window.label() != "island"
+            || !matches!(method, Some("state" | "decide" | "agent.refresh")))
     {
         return Err("This window cannot perform the action".into());
     }
@@ -168,29 +172,123 @@ async fn local(
 const ISLAND_COMPACT_HEIGHT: f64 = 34.0;
 const ISLAND_INITIAL_WIDTH: f64 = 264.0;
 
-fn position_island(window: &WebviewWindow, width: f64, height: f64) -> Result<(), tauri::Error> {
+#[derive(Clone, Copy)]
+struct IslandBounds {
+    left: f64,
+    top: f64,
+    width: f64,
+    height: f64,
+    scale: f64,
+    expanded: bool,
+    visible: bool,
+}
+
+impl Default for IslandBounds {
+    fn default() -> Self {
+        Self {
+            left: 0.0,
+            top: 0.0,
+            width: ISLAND_INITIAL_WIDTH,
+            height: ISLAND_COMPACT_HEIGHT,
+            scale: 1.0,
+            expanded: false,
+            visible: true,
+        }
+    }
+}
+
+struct IslandTracker {
+    bounds: Arc<Mutex<IslandBounds>>,
+    stop: Arc<AtomicBool>,
+}
+
+fn position_island(
+    window: &WebviewWindow,
+    bounds: &Mutex<IslandBounds>,
+    width: f64,
+    height: f64,
+    expanded: bool,
+) -> Result<(), tauri::Error> {
     let monitor = window.current_monitor()?.or(window.primary_monitor()?);
     if let Some(monitor) = monitor {
         let scale = monitor.scale_factor();
         let size = monitor.size();
         let position = monitor.position();
-        let width = width.min(f64::from(size.width) / scale);
-        let height = height.min(f64::from(size.height) / scale * 0.72);
+        let max_w = (f64::from(size.width) / scale - 24.0).max(160.0);
+        let max_h = (f64::from(size.height) / scale * 0.72).max(140.0);
+        let width = width.min(max_w);
+        let height = height.min(max_h);
         let physical_width = (width * scale).round() as i32;
+        let physical_height = (height * scale).round();
         let left = position.x + (size.width as i32 - physical_width) / 2;
         window.set_size(tauri::LogicalSize::new(width, height))?;
         window.set_position(PhysicalPosition::new(left, position.y))?;
+        if let Ok(mut b) = bounds.lock() {
+            b.left = f64::from(left);
+            b.top = f64::from(position.y);
+            b.width = f64::from(physical_width);
+            b.height = physical_height;
+            b.scale = scale;
+            b.expanded = expanded;
+        }
     }
     Ok(())
+}
+
+/// 跨平台原生指针追踪线程（参考 agent-hud-open 原生 hover 架构）：
+/// 在非激活悬浮窗口下，DOM mouseleave 不可靠，由 Rust 端轮询真实全局指针坐标精确判定进出。
+fn spawn_island_hover_tracker(
+    app: AppHandle,
+    bounds: Arc<Mutex<IslandBounds>>,
+    stop: Arc<AtomicBool>,
+) {
+    std::thread::spawn(move || {
+        let mut last_inside: Option<bool> = None;
+        while !stop.load(Ordering::Relaxed) {
+            let snapshot = match bounds.lock() {
+                Ok(guard) => *guard,
+                Err(_) => break,
+            };
+            if !snapshot.visible {
+                if last_inside == Some(true) {
+                    if let Some(island) = app.get_webview_window("island") {
+                        let _ = island.emit("island-hover", false);
+                    }
+                    last_inside = Some(false);
+                }
+                std::thread::sleep(Duration::from_millis(300));
+                continue;
+            }
+            if let Ok(cursor) = app.cursor_position() {
+                // 展开态四周留少量缓冲，避免鼠标贴近刘海圆角或边界微颤导致抖动闪烁
+                let pad_x = (if snapshot.expanded { 10.0 } else { 4.0 }) * snapshot.scale;
+                let pad_bottom = (if snapshot.expanded { 12.0 } else { 5.0 }) * snapshot.scale;
+                let inside = cursor.x >= snapshot.left - pad_x
+                    && cursor.x <= snapshot.left + snapshot.width + pad_x
+                    && cursor.y >= snapshot.top - 4.0 * snapshot.scale
+                    && cursor.y <= snapshot.top + snapshot.height + pad_bottom;
+                if last_inside != Some(inside) {
+                    if let Some(island) = app.get_webview_window("island") {
+                        let _ = island.emit("island-hover", inside);
+                    }
+                    last_inside = Some(inside);
+                }
+            }
+            std::thread::sleep(Duration::from_millis(35));
+        }
+    });
 }
 
 #[tauri::command]
 fn island_size(
     window: WebviewWindow,
     inset: State<'_, IslandInset>,
+    tracker: State<'_, IslandTracker>,
     expanded: bool,
     agent_count: u32,
     has_approvals: bool,
+    panel_width: Option<f64>,
+    panel_height: Option<f64>,
 ) -> Result<f64, String> {
     if window.label() != "island" {
         return Err("Island window required".into());
@@ -198,18 +296,25 @@ fn island_size(
     let compact_width =
         44.0 + 26.0 * f64::from(agent_count.min(9)) + if has_approvals { 32.0 } else { 0.0 };
     let (width, height) = if expanded {
-        (744.0, 468.0)
+        let target_w = panel_width.unwrap_or(520.0).clamp(360.0, 720.0);
+        let target_h = panel_height.unwrap_or(280.0).clamp(112.0, 620.0);
+        (target_w, target_h)
     } else {
         (compact_width.max(144.0), ISLAND_COMPACT_HEIGHT)
     };
-    position_island(&window, width, height + inset.0).map_err(|e| e.to_string())?;
+    position_island(&window, &tracker.bounds, width, height + inset.0, expanded)
+        .map_err(|e| e.to_string())?;
     Ok(inset.0)
 }
 
 struct IslandInset(f64);
 
 #[tauri::command]
-fn open_workbench(app: AppHandle, session: Option<String>) -> Result<(), String> {
+fn open_workbench(
+    app: AppHandle,
+    session: Option<String>,
+    tab: Option<String>,
+) -> Result<(), String> {
     let window = app
         .get_webview_window("main")
         .ok_or("Workspace window is closed")?;
@@ -225,17 +330,30 @@ fn open_workbench(app: AppHandle, session: Option<String>) -> Result<(), String>
                 .map_err(|e| e.to_string())?;
         }
     }
+    if let Some(tab) = tab {
+        if matches!(tab.as_str(), "chat" | "general" | "agents" | "devices" | "usage") {
+            window.emit("open-view", tab).map_err(|e| e.to_string())?;
+        }
+    }
     Ok(())
 }
 
 #[tauri::command]
-fn island_visibility(app: AppHandle, window: WebviewWindow, visible: bool) -> Result<(), String> {
+fn island_visibility(
+    app: AppHandle,
+    window: WebviewWindow,
+    tracker: State<'_, IslandTracker>,
+    visible: bool,
+) -> Result<(), String> {
     if window.label() != "main" {
         return Err("Workspace window required".into());
     }
     let island = app
         .get_webview_window("island")
         .ok_or("Island is unavailable")?;
+    if let Ok(mut b) = tracker.bounds.lock() {
+        b.visible = visible;
+    }
     if visible {
         island.show()
     } else {
@@ -306,6 +424,8 @@ fn main() {
         })
         .setup(|app| {
             app.manage(start_host(app.handle())?);
+            let bounds = Arc::new(Mutex::new(IslandBounds::default()));
+            let stop = Arc::new(AtomicBool::new(false));
             let island = WebviewWindowBuilder::new(
                 app,
                 "island",
@@ -326,8 +446,16 @@ fn main() {
             .build()?;
             let inset = native_island(&island)?;
             app.manage(IslandInset(inset));
-            position_island(&island, ISLAND_INITIAL_WIDTH, ISLAND_COMPACT_HEIGHT + inset)?;
+            position_island(
+                &island,
+                &bounds,
+                ISLAND_INITIAL_WIDTH,
+                ISLAND_COMPACT_HEIGHT + inset,
+                false,
+            )?;
             island.show()?;
+            spawn_island_hover_tracker(app.handle().clone(), Arc::clone(&bounds), Arc::clone(&stop));
+            app.manage(IslandTracker { bounds, stop });
             Ok(())
         })
         .build(tauri::generate_context!())
@@ -335,9 +463,12 @@ fn main() {
     app.run(|handle, event| {
         #[cfg(target_os = "macos")]
         if let RunEvent::Reopen { .. } = event {
-            let _ = open_workbench(handle.clone(), None);
+            let _ = open_workbench(handle.clone(), None, None);
         }
         if let RunEvent::Exit = event {
+            if let Some(tracker) = handle.try_state::<IslandTracker>() {
+                tracker.stop.store(true, Ordering::Relaxed);
+            }
             if let Some(host) = handle.try_state::<Host>() {
                 if let Ok(mut child) = host.child.lock() {
                     drop(child.stdin.take());
