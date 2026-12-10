@@ -2,6 +2,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import {
   agentOf,
   type AgentInfo,
+  type QuotaWindow,
   type TokenHistory,
   type UsageRange,
 } from "@codexhud/contracts";
@@ -32,6 +33,27 @@ const origins: Partial<Record<AgentInfo["id"], string>> = {
   devin: "Devin 会话数据库",
   hermes: "Hermes 会话数据库",
 };
+function isWeekly(window: QuotaWindow) {
+  return /(?:^|[^a-z0-9])(?:weekly|7d)(?:$|[^a-z0-9])|每周/i.test(
+    `${window.id ?? ""} ${window.label}`,
+  );
+}
+
+export function islandStripQuota(info?: AgentInfo) {
+  if (info?.id !== "antigravity") return info?.quota;
+  return (info.quotaWindows ?? (info.quota ? [info.quota] : []))
+    .filter((window) => isWeekly(window) && Number.isFinite(window.usedPercent))
+    .sort((a, b) => b.usedPercent - a.usedPercent)[0];
+}
+
+function compactQuotaLabel(window: QuotaWindow, agent: AgentInfo["id"]) {
+  if (agent !== "antigravity") return window.label;
+  return window.label
+    .replace(/^Gemini Models\b/i, "Gemini")
+    .replace(/^Claude and GPT models\b/i, "第三方")
+    .replace(/\bWeekly\b/i, "每周");
+}
+
 export function shortTokens(n: number) {
   return Intl.NumberFormat(undefined, {
     notation: "compact",
@@ -41,10 +63,15 @@ export function shortTokens(n: number) {
 function resetTime(reset: number, now: number) {
   const minutes = Math.ceil((reset - now) / 60_000);
   if (minutes <= 0) return "等待确认";
-  if (minutes < 60) return `${minutes} 分钟`;
-  if (minutes < 1440)
-    return `${Math.floor(minutes / 60)} 小时 ${minutes % 60} 分`;
-  return dates.format(reset);
+  if (minutes < 60) return `${minutes}m`;
+  if (minutes < 1440) {
+    const remainder = minutes % 60;
+    return `${Math.floor(minutes / 60)}h${remainder ? ` ${remainder}m` : ""}`;
+  }
+  return new Date(reset).toLocaleDateString(undefined, {
+    month: "numeric",
+    day: "numeric",
+  });
 }
 
 export function IslandAgentMetrics({
@@ -58,7 +85,14 @@ export function IslandAgentMetrics({
   now: number;
   header: ReactNode;
 }) {
-  const windows = info.quotaWindows ?? (info.quota ? [info.quota] : []);
+  const allWindows = info.quotaWindows ?? (info.quota ? [info.quota] : []);
+  const windows =
+    info.id === "antigravity"
+      ? [...allWindows].sort(
+          (a, b) => Number(isWeekly(b)) - Number(isWeekly(a)),
+        )
+      : allWindows;
+  const [showWindows, setShowWindows] = useState(false);
   const credits = info.credits;
   const sessionCredits = info.sessionCredits;
   const hasQuota = windows.length > 0 || !!credits || !!sessionCredits;
@@ -100,21 +134,52 @@ export function IslandAgentMetrics({
       </header>
       {mode === "quota" && hasQuota ? (
         <>
-          {windows.map((w, index) => {
-            const remaining = Math.round(100 - w.usedPercent);
-            return (
-              <div className="island-window" key={w.id ?? w.label + index}>
-                <span title={w.label}>{w.label}</span>
-                <QuotaBar remaining={remaining} ariaLabel={w.label + " 剩余"} />
-                <strong className={`level-${quotaLevel(remaining)}`}>
-                  {remaining}%
-                </strong>
-                <time title={w.resetAt ? dates.format(w.resetAt) : undefined}>
-                  {w.resetAt ? resetTime(w.resetAt, now) : "—"}
-                </time>
-              </div>
-            );
-          })}
+          {windows
+            .slice(0, showWindows ? undefined : 2)
+            .map((window, index) => {
+              const remaining = Math.round(
+                Math.max(0, Math.min(100, 100 - window.usedPercent)),
+              );
+              return (
+                <div
+                  className="island-window"
+                  key={window.id ?? window.label + index}
+                >
+                  <span title={window.label}>
+                    {compactQuotaLabel(window, info.id)}
+                  </span>
+                  <QuotaBar
+                    remaining={remaining}
+                    ariaLabel={window.label + " 剩余"}
+                  />
+                  <strong
+                    className={`level-${quotaLevel(remaining)}`}
+                    aria-label={`剩余 ${remaining}%`}
+                  >
+                    {remaining}%
+                  </strong>
+                  <time
+                    title={
+                      window.resetAt
+                        ? "重置于 " + dates.format(window.resetAt)
+                        : undefined
+                    }
+                  >
+                    {window.resetAt ? resetTime(window.resetAt, now) : "—"}
+                  </time>
+                </div>
+              );
+            })}
+          {windows.length > 2 && (
+            <button
+              className="island-quota-more"
+              type="button"
+              aria-expanded={showWindows}
+              onClick={() => setShowWindows((open) => !open)}
+            >
+              {showWindows ? "收起额度" : `更多额度 · ${windows.length - 2}`}
+            </button>
+          )}
           {credits && (
             <div className="island-balance">
               <span>点数余额</span>
@@ -130,12 +195,13 @@ export function IslandAgentMetrics({
             <div className="island-balance">
               <span>会话已用积分</span>
               <strong>{numbers.format(sessionCredits.used)}</strong>
-              <small className="island-metric-source">
-                {sessionCredits.sessions} 个本机会话
+              <small className="island-metric-source" title="包含的本机会话数">
+                · {sessionCredits.sessions} 会话
               </small>
             </div>
           )}
-          {(checked > 0 || info.accountPlan) && (
+          {(info.accountPlan ||
+            (checked > 0 && now - checked > 5 * 60_000)) && (
             <small className="island-metric-source">
               {info.accountPlan && (
                 <span className="island-account-plan">{info.accountPlan}</span>
@@ -167,13 +233,11 @@ export function IslandAgentMetrics({
               {history === undefined ? "正在读取 Token…" : "暂无 Token 记录"}
             </small>
           )}
-          <small className="island-metric-source">
-            {recent
-              ? `${usageRangeLabel[history?.range ?? "24h"]} · ${origins[info.id] ?? "本机会话"}与工作台`
-              : tokens
-                ? "工作台累计"
-                : (origins[info.id] ?? "工作台回执")}
-          </small>
+          {tokens && (
+            <small className="island-metric-source" title={origins[info.id]}>
+              {recent ? usageRangeLabel[history?.range ?? "24h"] : "工作台累计"}
+            </small>
+          )}
         </>
       )}
     </>

@@ -49,7 +49,7 @@ import {
   WorkspaceChip,
   resolveModelOption,
 } from "./components/ComposerControls";
-import { IslandAgentMetrics, IslandTokenOverview, shortTokens } from "./components/IslandUsage";
+import { IslandAgentMetrics, IslandTokenOverview, islandStripQuota, shortTokens } from "./components/IslandUsage";
 import { AgentModels, AddAgent } from "./components/AgentCatalogSettings";
 import { ComposerUsageDock } from "./components/ComposerUsageDock";
 import {
@@ -185,13 +185,15 @@ function Mark({
   id,
   info,
   ring = false,
+  quota = info?.quota,
 }: {
   id: AgentId;
   info?: AgentInfo;
   ring?: boolean;
+  quota?: QuotaWindow | null;
 }) {
   const agent = agentOf(id);
-  const percent = remainingQuota(info?.quota);
+  const percent = remainingQuota(quota ?? undefined);
   const level = quotaLevel(percent);
   const meterColor =
     level === "ok"
@@ -206,7 +208,7 @@ function Mark({
     (ring
       ? percent === undefined
         ? " · 额度未知"
-        : ` · 剩余 ${percent}%`
+        : ` · ${quota?.label ?? "额度"} · 剩余 ${percent}%`
       : "");
   return (
     <span
@@ -470,9 +472,12 @@ function Island() {
     return () => clearInterval(timer);
   }, []);
   const resets = state.quotaResets ?? [];
-  const latestReset = loadPreferences().inAppNotifications && resets.find((r) => now - r.at < 90_000);
+  const latestReset =
+    loadPreferences().inAppNotifications &&
+    resets.find((r) => now - r.at < 90_000);
 
   const [onlyEnabled, setOnlyEnabled] = useState(true);
+  const [agentPage, setAgentPage] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
   const [topInset, setTopInset] = useState(0);
   const [selected, setSelected] = useState(0);
@@ -505,25 +510,59 @@ function Island() {
     [state.agents, state.sessions],
   );
 
-  const eligibleCards = cards.filter(({ info, running, waiting }) =>
-    running || waiting || (info?.enabled && (info.installed || info.credits || info.quota || info.sessionCredits)));
-  const compactCards = [...eligibleCards].sort((a, b) =>
-    Number(!!(b.waiting || b.running || b.info?.quota || b.info?.credits)) -
-    Number(!!(a.waiting || a.running || a.info?.quota || a.info?.credits))).slice(0, 5);
+  const eligibleCards = cards.filter(
+    ({ info, running, waiting }) =>
+      running ||
+      waiting ||
+      (info?.enabled &&
+        (info.installed || info.credits || info.quota || info.sessionCredits)),
+  );
+  const compactCards = [...eligibleCards]
+    .sort(
+      (a, b) =>
+        Number(!!(b.waiting || b.running || b.info?.quota || b.info?.credits)) -
+        Number(!!(a.waiting || a.running || a.info?.quota || a.info?.credits)),
+    )
+    .slice(0, 5);
   const moreAgents = eligibleCards.length - compactCards.length;
 
   const visibleDashboardCards = useMemo(() => {
     const enabledOnes = cards.filter(
       ({ agent, info }) =>
-        (info?.enabled && (info.installed || info.quota || info.credits || info.sessionCredits)) ||
+        (info?.enabled &&
+          (info.installed ||
+            info.quota ||
+            info.credits ||
+            info.sessionCredits)) ||
         info?.observedTokens ||
         history?.buckets.some((bucket) => bucket.agent === agent.id),
     );
     const score = (card: (typeof cards)[number]) =>
-      (card.waiting ? 8 : 0) + (card.running ? 4 : 0) +
-      (card.info?.quota || card.info?.credits || card.info?.sessionCredits ? 2 : 0);
-    return [...(onlyEnabled ? enabledOnes : cards)].sort((a, b) => score(b) - score(a));
+      (card.waiting ? 8 : 0) +
+      (card.running ? 4 : 0) +
+      (card.info?.quota || card.info?.credits || card.info?.sessionCredits
+        ? 2
+        : 0);
+    return [...(onlyEnabled ? enabledOnes : cards)].sort(
+      (a, b) => score(b) - score(a),
+    );
   }, [cards, onlyEnabled, history]);
+
+  const pageSize = 4;
+  const pageCount = Math.max(
+    1,
+    Math.ceil(visibleDashboardCards.length / pageSize),
+  );
+  const page = Math.min(agentPage, pageCount - 1);
+  const pageCards = visibleDashboardCards.slice(
+    page * pageSize,
+    (page + 1) * pageSize,
+  );
+  const changePage = (next: number) => {
+    setAgentPage(next);
+    if (scrollInnerRef.current?.parentElement)
+      scrollInnerRef.current.parentElement.scrollTop = 0;
+  };
 
   const pending = state.approvals[selected] ?? state.approvals[0];
   const hasApprovals = !!pending;
@@ -531,9 +570,15 @@ function Island() {
   const totalRunning = cards.reduce((sum, c) => sum + c.running, 0);
 
   const panelWidth = 620;
-  const stripWidth = 48 + compactCards.reduce((width, { info }) =>
-    width + (info?.quota || info?.credits?.balance ? 65 : 26), 0) +
-    (moreAgents ? 35 : 0) + (latestReset ? 44 : 0);
+  const stripWidth =
+    48 +
+    compactCards.reduce(
+      (width, { info }) =>
+        width + (islandStripQuota(info) || info?.credits?.balance ? 65 : 26),
+      0,
+    ) +
+    (moreAgents ? 35 : 0) +
+    (latestReset ? 44 : 0);
 
   const scheduleOpen = useCallback(() => {
     if (Date.now() < suppressUntil.current) return;
@@ -573,24 +618,32 @@ function Island() {
     };
   }, [scheduleOpen, scheduleClose]);
 
-  // 实时测量展开态卡片列表 + 审批卡 + 底栏的真实自然高度，通知 Rust 调整窗口大小贴合内容
   useLayoutEffect(() => {
-    if (!expanded) return;
     const inner = scrollInnerRef.current;
-    if (!inner) return;
+    const footer = footerRef.current;
+    const strip = wrapRef.current?.querySelector(".island-row");
+    const dashboard = footer?.closest(".island-dashboard");
+    if (!expanded || !inner || !footer || !strip || !dashboard) return;
     const updateHeight = () => {
-      const footerH = footerRef.current?.offsetHeight ?? 32;
-      // 34(刘海顶栏) + inner自然高度 + 8(gap) + footerH + 12(上下内边距)
-      const measured = Math.ceil(34 + inner.offsetHeight + 8 + footerH + 12);
-      setPanelHeight((prev) =>
-        Math.abs(prev - measured) >= 2 ? measured : prev,
+      const padding = getComputedStyle(dashboard);
+      const gap = footer.parentElement
+        ? parseFloat(getComputedStyle(footer.parentElement).rowGap) || 0
+        : 0;
+      const measured = Math.ceil(
+        strip.getBoundingClientRect().height +
+          inner.getBoundingClientRect().height +
+          footer.getBoundingClientRect().height +
+          gap +
+          parseFloat(padding.paddingTop) +
+          parseFloat(padding.paddingBottom),
       );
+      setPanelHeight(measured);
     };
     updateHeight();
-    const ro = new ResizeObserver(updateHeight);
-    ro.observe(inner);
-    return () => ro.disconnect();
-  }, [expanded, visibleDashboardCards.length, hasApprovals, panelWidth, onlyEnabled]);
+    const observer = new ResizeObserver(updateHeight);
+    for (const element of [strip, inner, footer]) observer.observe(element);
+    return () => observer.disconnect();
+  }, [expanded]);
 
   useEffect(() => {
     let active = true;
@@ -661,7 +714,13 @@ function Island() {
       <div
         ref={wrapRef}
         className={`island-notch-wrap ${
-          hasApprovals ? "is-waiting" : latestReset ? "is-reset" : totalRunning > 0 ? "is-running" : ""
+          hasApprovals
+            ? "is-waiting"
+            : latestReset
+              ? "is-reset"
+              : totalRunning > 0
+                ? "is-running"
+                : ""
         }`}
       >
         <svg
@@ -680,21 +739,57 @@ function Island() {
 
         <div className="island-content">
           <div className="island-row">
-            {compactCards.map(({ agent, info, running, waiting }) => (
-              <span className="island-agent" key={agent.id}>
-                <Mark id={agent.id} info={info} ring />
-                {info?.quota ? <span>{remainingQuota(info.quota)}%</span> : info?.credits?.balance &&
-                  <span>{Number.isFinite(Number(info.credits.balance)) ? shortTokens(Number(info.credits.balance)) : info.credits.balance}</span>}
-                {!!(running || waiting) && (
-                  <i
-                    className={`status ${waiting ? "waiting" : "running"}`}
-                    aria-hidden="true"
-                  />
-                )}
+            {compactCards.map(({ agent, info, running, waiting }) => {
+              const quota = islandStripQuota(info);
+              const percent = remainingQuota(quota);
+              const balance = info?.credits?.balance;
+              return (
+                <span className="island-agent" key={agent.id}>
+                  <Mark id={agent.id} info={info} ring quota={quota ?? null} />
+                  {percent !== undefined ? (
+                    <span
+                      className={`island-strip-percent level-${quotaLevel(percent)}`}
+                      title={`${agent.name} · ${quota?.label} · 剩余 ${percent}%`}
+                    >
+                      {percent}%
+                    </span>
+                  ) : (
+                    balance && (
+                      <span>
+                        {Number.isFinite(Number(balance))
+                          ? shortTokens(Number(balance))
+                          : balance}
+                      </span>
+                    )
+                  )}
+                  {!!(running || waiting) && (
+                    <i
+                      className={`status ${waiting ? "waiting" : "running"}`}
+                      aria-hidden="true"
+                    />
+                  )}
+                </span>
+              );
+            })}
+            {!!moreAgents && (
+              <span className="island-strip-more" title="更多 Agent">
+                +{moreAgents}
               </span>
-            ))}
-            {!!moreAgents && <span className="island-strip-more" title="更多 Agent">+{moreAgents}</span>}
-            {latestReset && <span className="island-strip-reset" role="status" title={agentOf(latestReset.agent).name + " " + latestReset.label + " 额度已重置"}>已重置</span>}
+            )}
+            {latestReset && (
+              <span
+                className="island-strip-reset"
+                role="status"
+                title={
+                  agentOf(latestReset.agent).name +
+                  " " +
+                  latestReset.label +
+                  " 额度已重置"
+                }
+              >
+                已重置
+              </span>
+            )}
             {pending && (
               <button
                 type="button"
@@ -719,60 +814,113 @@ function Island() {
                 <div className="island-scroll hud-bare-scroll">
                   <div ref={scrollInnerRef} className="island-scroll-inner">
                     {pending && (
-                    <div ref={approvalSection} className="island-approval">
-                      <ApprovalCard
-                        compact
-                        key={pending.id}
-                        request={pending}
-                        onOpenWorkbench={(sid) =>
-                          handoffToWorkbench(sid, "chat")
-                        }
-                        decide={async (decision) => {
-                          await local({
-                            method: "decide",
-                            approval: pending.id,
-                            decision,
-                          });
-                        }}
-                      />
-                      {state.approvals.length > 1 && (
-                        <div className="island-approval-nav">
-                          <button
-                            type="button"
-                            className="subtle"
-                            onClick={() =>
-                              setSelected(
-                                (selected + 1) % state.approvals.length,
-                              )
-                            }
-                          >
-                            下一条授权 ({selected + 1}/{state.approvals.length})
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  )}
+                      <div ref={approvalSection} className="island-approval">
+                        <ApprovalCard
+                          compact
+                          key={pending.id}
+                          request={pending}
+                          onOpenWorkbench={(sid) =>
+                            handoffToWorkbench(sid, "chat")
+                          }
+                          decide={async (decision) => {
+                            await local({
+                              method: "decide",
+                              approval: pending.id,
+                              decision,
+                            });
+                          }}
+                        />
+                        {state.approvals.length > 1 && (
+                          <div className="island-approval-nav">
+                            <button
+                              type="button"
+                              className="subtle"
+                              onClick={() =>
+                                setSelected(
+                                  (selected + 1) % state.approvals.length,
+                                )
+                              }
+                            >
+                              下一条授权 ({selected + 1}/
+                              {state.approvals.length})
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )}
 
-                    {!!resets.length && <details className="island-card island-reset-log" open={latestReset ? true : undefined}>
-                      <summary>额度重置记录 <span>{resets.length}</span></summary>
-                      <ul>{resets.slice(0, 8).map((r) => <li key={r.id}>
-                        <strong>{agentOf(r.agent).name}</strong> <span>{r.label} · 剩余 {r.remaining}%</span>
-                        <time dateTime={new Date(r.at).toISOString()}>{new Date(r.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</time>
-                      </li>)}</ul>
-                    </details>}
-                    <IslandTokenOverview history={history} range={range} changeRange={setRange} />
+                    {!!resets.length && (
+                      <details
+                        className="island-card island-reset-log"
+                        open={latestReset ? true : undefined}
+                      >
+                        <summary>
+                          额度重置记录 <span>{resets.length}</span>
+                        </summary>
+                        <ul>
+                          {resets.slice(0, 8).map((r) => (
+                            <li key={r.id}>
+                              <strong>{agentOf(r.agent).name}</strong>{" "}
+                              <span>
+                                {r.label} · 剩余 {r.remaining}%
+                              </span>
+                              <time dateTime={new Date(r.at).toISOString()}>
+                                {new Date(r.at).toLocaleTimeString([], {
+                                  hour: "2-digit",
+                                  minute: "2-digit",
+                                })}
+                              </time>
+                            </li>
+                          ))}
+                        </ul>
+                      </details>
+                    )}
+                    <IslandTokenOverview
+                      history={history}
+                      range={range}
+                      changeRange={setRange}
+                    />
                     <div className="island-grid">
-                      {visibleDashboardCards.map(({ agent, info, running, waiting }) => {
+                      {pageCards.map(({ agent, info, running, waiting }) => {
                         if (!info) return null;
-                        const activity = [running ? `${running} 运行中` : "", waiting ? `${waiting} 待审批` : ""].filter(Boolean).join(" · ");
-                        return <TokenActivityCard key={agent.id} agent={agent.id} name={agent.name} color={agent.color}
-                          totals={info.observedTokens} history={history} className="island-card">
-                          <IslandAgentMetrics info={info} history={history} now={now} header={<>
-                            <Mark id={agent.id} info={info} />
-                            <strong className="island-card-name">{agent.name}</strong>
-                            {activity && <span className={`island-status-tag ${waiting ? "is-warn" : "is-run"}`}>{activity}</span>}
-                          </>} />
-                        </TokenActivityCard>;
+                        const activity = [
+                          running ? `${running} 运行中` : "",
+                          waiting ? `${waiting} 待审批` : "",
+                        ]
+                          .filter(Boolean)
+                          .join(" · ");
+                        return (
+                          <TokenActivityCard
+                            key={agent.id}
+                            agent={agent.id}
+                            name={agent.name}
+                            color={agent.color}
+                            totals={info.observedTokens}
+                            history={history}
+                            className="island-card"
+                          >
+                            <IslandAgentMetrics
+                              info={info}
+                              history={history}
+                              now={now}
+                              header={
+                                <>
+                                  <Mark id={agent.id} info={info} />
+                                  <strong className="island-card-name">
+                                    {agent.name}
+                                  </strong>
+                                  {activity && (
+                                    <span
+                                      className={`island-status-tag ${waiting ? "is-warn" : "is-run"}`}
+                                    >
+                                      {activity}
+                                    </span>
+                                  )}
+                                </>
+                              }
+                            />
+                          </TokenActivityCard>
+                        );
                       })}
                     </div>
                   </div>
@@ -796,7 +944,10 @@ function Island() {
                     <button
                       type="button"
                       className="island-foot-pill"
-                      onClick={() => setOnlyEnabled((v) => !v)}
+                      onClick={() => {
+                        setOnlyEnabled((v) => !v);
+                        changePage(0);
+                      }}
                     >
                       {onlyEnabled
                         ? `本机 (${visibleDashboardCards.length})`
@@ -815,6 +966,34 @@ function Island() {
                     </button>
                   </div>
 
+                  {pageCount > 1 && (
+                    <nav className="island-pages" aria-label="Agent 详情分页">
+                      <button
+                        type="button"
+                        className="island-foot-icon"
+                        aria-label="上一页 Agent"
+                        disabled={page === 0}
+                        onClick={() => changePage(page - 1)}
+                      >
+                        <ChevronRightIcon
+                          size={12}
+                          className="island-page-back"
+                        />
+                      </button>
+                      <span aria-live="polite">
+                        {page + 1} / {pageCount}
+                      </span>
+                      <button
+                        type="button"
+                        className="island-foot-icon"
+                        aria-label="下一页 Agent"
+                        disabled={page === pageCount - 1}
+                        onClick={() => changePage(page + 1)}
+                      >
+                        <ChevronRightIcon size={12} />
+                      </button>
+                    </nav>
+                  )}
                   <div className="island-footer-group">
                     <button
                       type="button"
