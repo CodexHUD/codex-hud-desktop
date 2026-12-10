@@ -1,4 +1,6 @@
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -37,6 +39,7 @@ import {
   type Session,
   type State,
   type TokenCounts,
+  type Workspace,
 } from "@codexhud/contracts";
 import "./style.css";
 import { GitPanel } from "./git-panel";
@@ -84,15 +87,12 @@ import {
   estimateCostUsd,
   estimateTextTokens,
   formatShortcut,
-  formatTimeByPreference,
   loadPreferences,
   matchesShortcut,
   resolveTheme,
   savePreferences,
   type AppPreferences,
   type ShortcutCommandId,
-  type TimeFormatPreset,
-  type ToolCallVisibility,
 } from "./preferences";
 import {
   ArchiveIcon,
@@ -104,8 +104,6 @@ import {
   ChevronRightIcon,
   CloseIcon,
   CommandIcon,
-  CopyIcon,
-  EditIcon,
   ExternalWindowIcon,
   FolderIcon,
   GitBranchIcon,
@@ -125,6 +123,9 @@ import {
   TerminalIcon,
   UsersIcon,
 } from "./icons";
+
+const MessageCard = lazy(() => import("./components/MessageCard"));
+const ProjectTerminal = lazy(() => import("./components/ProjectTerminal"));
 
 const zero: State = {
   workspaces: [],
@@ -1143,6 +1144,9 @@ function WorkspaceApp() {
     {},
   );
   const [showChanges, setShowChanges] = useState(false);
+  const [terminalProject, setTerminalProject] = useState<Workspace>();
+  const [terminalVisible, setTerminalVisible] = useState(false);
+  const utilitiesMenu = useRef<HTMLDetailsElement>(null);
   const [showScrollBottom, setShowScrollBottom] = useState(false);
   const [selected, setSelected] = useState<string>();
   const [group, setGroup] = useState<Group>();
@@ -1161,6 +1165,7 @@ function WorkspaceApp() {
   const [slashIndex, setSlashIndex] = useState(0);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const sendingMessage = useRef(false);
   const [newGroup, setNewGroup] = useState(false);
   const [history, setHistory] = useState<{
     agent: "codex" | "claude";
@@ -1324,6 +1329,24 @@ function WorkspaceApp() {
   const chosenWorkspaceObj = state.workspaces.find(
     (w) => w.id === chosenWorkspace,
   );
+  const terminalWorkspace = state.workspaces.find(
+    (w) =>
+      w.id === (activeGroup?.workspace ?? active?.workspace ?? chosenWorkspace),
+  );
+
+  function toggleProjectTerminal() {
+    if (terminalProject) {
+      setTerminalVisible((value) => !value);
+    } else if (terminalWorkspace) {
+      setTerminalProject(terminalWorkspace);
+      setTerminalVisible(true);
+    }
+  }
+
+  function runUtility(action: () => void) {
+    if (utilitiesMenu.current) utilitiesMenu.current.open = false;
+    action();
+  }
 
   // 当前对话草稿 key，按会话自动保存与恢复
   const draftKey = activeGroup
@@ -1696,6 +1719,7 @@ function WorkspaceApp() {
         event.defaultPrevented ||
         event.isComposing ||
         event.keyCode === 229 ||
+        (event.target instanceof Element && !!event.target.closest(".project-terminal-surface")) ||
         (event.target === composerInput.current && composingMessage.current)
       ) return;
       const kb = prefs.keybindings;
@@ -1845,53 +1869,68 @@ function WorkspaceApp() {
    * - 如果尚未创建会话（Hero 态），自动确保有工作目录 -> 按当前所选 Agent/Model/Effort 创建会话 -> 立即发送；
    * - 如果已有群聊或单聊，直接向当前会话发送。
    */
-  async function send(e: FormEvent) {
+  function send(e: FormEvent) {
     e.preventDefault();
     if (!canSend) return;
     const text = draft.trim();
     if (prefs.slashCommands && text.startsWith("/") && !text.includes(" ")) {
       if (runSlashCommand(text.toLowerCase())) return;
     }
+    void submitMessage(text, true);
+  }
+
+  async function submitMessage(
+    text: string,
+    clearDraft = false,
+  ): Promise<boolean> {
+    if (!text || messageSendingLocked || sendingMessage.current) return false;
+    sendingMessage.current = true;
     setBusy(true);
-    await task(async () => {
-      if (activeGroup) {
-        const result = await local<{
-          accepted: number;
-          failed: { agent: AgentId; error: string }[];
-        }>({ method: "group.send", group: activeGroup.id, text });
-        if (result.accepted) updateDraft("");
-        if (result.failed.length)
-          throw new Error(
-            result.failed
-              .map((x) => `${agentOf(x.agent).name}: ${x.error}`)
-              .join("\n"),
-          );
-        return;
-      }
-
-      let sessionId = selected;
-      if (!sessionId) {
-        let ws = chosenWorkspace;
-        if (!ws) {
-          ws = (await addDirectory()) ?? "";
-          if (!ws) return;
+    try {
+      const accepted = await task(async () => {
+        if (activeGroup) {
+          const result = await local<{
+            accepted: number;
+            failed: { agent: AgentId; error: string }[];
+          }>({ method: "group.send", group: activeGroup.id, text });
+          if (result.accepted && clearDraft) updateDraft("");
+          if (result.failed.length)
+            setError(
+              result.failed
+                .map((x) => `${agentOf(x.agent).name}: ${x.error}`)
+                .join("\n"),
+            );
+          return result.accepted > 0;
         }
-        const created = await local<{ id: string }>({
-          method: "session.create",
-          workspace: ws,
-          agent: draftAgent,
-          model: draftSelection.model,
-          effort: currentEffort,
-        });
-        sessionId = created.id;
-        setSelected(sessionId);
-        setGroup(undefined);
-      }
 
-      await local({ method: "send", session: sessionId, text });
-      updateDraft("");
-    });
-    setBusy(false);
+        let sessionId = selected;
+        if (!sessionId) {
+          let ws = chosenWorkspace;
+          if (!ws) {
+            ws = (await addDirectory()) ?? "";
+            if (!ws) return false;
+          }
+          const created = await local<{ id: string }>({
+            method: "session.create",
+            workspace: ws,
+            agent: draftAgent,
+            model: draftSelection.model,
+            effort: currentEffort,
+          });
+          sessionId = created.id;
+          setSelected(sessionId);
+          setGroup(undefined);
+        }
+
+        await local({ method: "send", session: sessionId, text });
+        if (clearDraft) updateDraft("");
+        return true;
+      });
+      return accepted === true;
+    } finally {
+      sendingMessage.current = false;
+      setBusy(false);
+    }
   }
 
   async function handleSelectModel(
@@ -2194,7 +2233,8 @@ function WorkspaceApp() {
 
   const composerLocked =
     !!active && (active.status === "running" || active.status === "waiting");
-  const canSend = !!draft.trim() && !busy && (!!activeGroup || !composerLocked);
+  const messageSendingLocked = busy || (!activeGroup && composerLocked);
+  const canSend = !!draft.trim() && !messageSendingLocked;
   const sendHint = prefs.sendShortcut === "enter" ? "↵ 发送" : "⌘/Ctrl+↵ 发送";
 
   const composerNode = (
@@ -2622,6 +2662,68 @@ function WorkspaceApp() {
               <SettingsIcon size={15} />
               {!sidebarCollapsed && <span>设置</span>}
             </button>
+            <details
+              className="sidebar-utilities"
+              ref={utilitiesMenu}
+              onBlur={(event) => {
+                if (!event.currentTarget.contains(event.relatedTarget))
+                  event.currentTarget.open = false;
+              }}
+              onKeyDown={(event) => {
+                if (event.key !== "Escape") return;
+                event.preventDefault();
+                event.currentTarget.querySelector("summary")?.focus();
+                event.currentTarget.open = false;
+              }}
+            >
+              <summary className="icon-btn" title="更多工具" aria-label="更多工具">
+                <MoreIcon size={16} />
+              </summary>
+              <div className="sidebar-utilities-menu">
+                <button
+                  type="button"
+                  onClick={() => runUtility(() => void addDirectory())}
+                >
+                  <FolderIcon size={14} /> 添加项目目录
+                </button>
+                <button
+                  type="button"
+                  disabled={!terminalProject && !terminalWorkspace}
+                  onClick={() =>
+                    runUtility(() => {
+                      setView("chat");
+                      if (terminalProject) setTerminalVisible(true);
+                      else toggleProjectTerminal();
+                    })
+                  }
+                >
+                  <TerminalIcon size={14} /> 项目终端
+                </button>
+                <button
+                  type="button"
+                  disabled={!chosenWorkspace}
+                  onClick={() =>
+                    runUtility(() => {
+                      setView("chat");
+                      setShowChanges(true);
+                    })
+                  }
+                >
+                  <GitBranchIcon size={14} /> Git 变更
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    runUtility(() => {
+                      setSettingsTab("usage");
+                      setView("settings");
+                    })
+                  }
+                >
+                  <BarChartIcon size={14} /> Token 用量
+                </button>
+              </div>
+            </details>
             <button
               type="button"
               className="icon-btn"
@@ -2662,46 +2764,59 @@ function WorkspaceApp() {
         {view === "chat" && (
           <header className="topbar">
             <div className="topbar-title">
-              {active && !activeGroup && <Mark id={active.agent} />}
-              <h1>
-                {activeGroup?.title ??
-                  (active && !isHero ? active.title : "新对话")}
+              {terminalWorkspace && (
+                <>
+                  <span className="topbar-project" title={terminalWorkspace.path}>
+                    <FolderIcon size={14} />
+                    <span>{terminalWorkspace.name}</span>
+                  </span>
+                  <span className="topbar-divider" aria-hidden="true">
+                    /
+                  </span>
+                </>
+              )}
+              {activeGroup ? (
+                <UsersIcon size={14} />
+              ) : (
+                active && <Mark id={active.agent} />
+              )}
+              <h1 title={activeGroup?.title ?? active?.title}>
+                {activeGroup?.title ?? (active && !isHero ? active.title : "新对话")}
               </h1>
-              {chosenWorkspaceObj && !isHero && (
-                <span className="topbar-pill" title={chosenWorkspaceObj.path}>
-                  <FolderIcon size={11} />
-                  {chosenWorkspaceObj.name}
-                </span>
-              )}
-              {activeGroup && (
-                <span className="topbar-pill">
-                  <UsersIcon size={11} />
-                  群聊 · {activeGroup.members.length}
-                </span>
-              )}
             </div>
 
-            <div className="actions">
+            <div className="topbar-tools" role="group" aria-label="工作台工具">
               <button
                 type="button"
-                className="ghost"
+                className="icon-btn"
+                aria-label="命令面板"
                 title={`打开命令面板 (${formatShortcut(prefs.keybindings.commandPalette)})`}
                 onClick={() => setPaletteOpen(true)}
               >
-                <CommandIcon size={13} />
-                <kbd className="topbar-kbd">
-                  {formatShortcut(prefs.keybindings.commandPalette)}
-                </kbd>
+                <CommandIcon size={15} />
               </button>
               <button
                 type="button"
-                className={`ghost ${showChanges ? "is-active" : ""}`}
+                className="icon-btn"
+                title={terminalVisible ? "隐藏底部终端" : "打开底部终端"}
+                aria-label="项目终端"
+                aria-pressed={terminalVisible}
+                aria-controls={terminalProject ? "project-terminal" : undefined}
+                disabled={!terminalProject && !terminalWorkspace}
+                onClick={toggleProjectTerminal}
+              >
+                <TerminalIcon size={16} />
+              </button>
+              <button
+                type="button"
+                className="icon-btn"
+                title="Git 变更"
+                aria-label="Git 变更"
                 disabled={!chosenWorkspace}
                 aria-pressed={showChanges}
-                onClick={() => setShowChanges(!showChanges)}
+                onClick={() => setShowChanges((value) => !value)}
               >
-                <GitBranchIcon size={14} />
-                Git 变更
+                <GitBranchIcon size={15} />
               </button>
             </div>
           </header>
@@ -2939,37 +3054,35 @@ function WorkspaceApp() {
                         setShowScrollBottom(dist > 180);
                       }}
                     >
-                      {messages
-                        .filter(
-                          (m) =>
-                            !(
-                              prefs.toolCallVisibility === "hidden" &&
-                              m.role === "tool"
-                            ),
-                        )
-                        .map((m) => (
-                          <MessageCard
-                            key={m.id}
-                            message={m}
-                            agent={m.agent ?? active?.agent}
-                            timestampFormat={prefs.timestampFormat}
-                            toolVisibility={prefs.toolCallVisibility}
-                            onCopy={(text) => {
-                              void navigator.clipboard
-                                .writeText(text)
-                                .then(() => notify("已复制到剪贴板", "success"))
-                                .catch(() => notify("复制失败", "error"));
-                            }}
-                            onEditPrompt={
-                              m.role === "user"
-                                ? (text) => {
-                                    updateDraft(text);
-                                    composerInput.current?.focus();
-                                  }
-                                : undefined
-                            }
-                          />
-                        ))}
+                      <Suspense fallback={null}>
+                        {messages
+                          .filter(
+                            (m) => !(prefs.toolCallVisibility === "hidden" && m.role === "tool"),
+                          )
+                          .map((m) => (
+                            <MessageCard
+                              key={m.id}
+                              message={m}
+                              agent={m.agent ?? active?.agent}
+                              timestampFormat={prefs.timestampFormat}
+                              toolVisibility={prefs.toolCallVisibility}
+                              mark={
+                                m.role === "assistant" &&
+                                (m.agent ? (
+                                  <Mark id={m.agent} />
+                                ) : (
+                                  active && <Mark id={active.agent} />
+                                ))
+                              }
+                              loadText={(id) =>
+                                local<{ text: string }>({ method: "chat.message", id })
+                              }
+                              onResend={m.role === "user" ? submitMessage : undefined}
+                              resendDisabled={messageSendingLocked}
+                              notify={notify}
+                            />
+                          ))}
+                      </Suspense>
 
                       {requests.map((request) => (
                         <ApprovalCard
@@ -3033,6 +3146,24 @@ function WorkspaceApp() {
             )}
           </div>
         )}
+        {terminalProject && (
+          <Suspense fallback={null}>
+            <ProjectTerminal
+              path={terminalProject.path}
+              name={terminalProject.name}
+              visible={view === "chat" && terminalVisible}
+              onHide={() => {
+                setTerminalVisible(false);
+                composerInput.current?.focus();
+              }}
+              onClose={() => {
+                setTerminalProject(undefined);
+                setTerminalVisible(false);
+                composerInput.current?.focus();
+              }}
+            />
+          </Suspense>
+        )}
       </section>
 
       {sidebarMenu && (
@@ -3084,187 +3215,6 @@ function statusLabel(status: Session["status"]) {
     waiting: "等待授权",
     failed: "出错",
   }[status];
-}
-
-type TextBlock =
-  | { kind: "text"; content: string }
-  | { kind: "code"; lang: string; content: string };
-
-/** 轻量切分 Markdown 围栏代码块，保持零外部依赖 */
-function parseCodeBlocks(text: string): TextBlock[] {
-  const regex = /```([a-zA-Z0-9_+-]*)\n([\s\S]*?)```/g;
-  const blocks: TextBlock[] = [];
-  let cursor = 0;
-  let match: RegExpExecArray | null;
-  while ((match = regex.exec(text)) !== null) {
-    if (match.index > cursor) {
-      blocks.push({ kind: "text", content: text.slice(cursor, match.index) });
-    }
-    blocks.push({
-      kind: "code",
-      lang: match[1] || "code",
-      content: match[2].replace(/\n$/, ""),
-    });
-    cursor = regex.lastIndex;
-  }
-  if (cursor < text.length) {
-    blocks.push({ kind: "text", content: text.slice(cursor) });
-  }
-  return blocks.length ? blocks : [{ kind: "text", content: text }];
-}
-
-function MessageCard({
-  message,
-  agent,
-  timestampFormat,
-  toolVisibility,
-  onCopy,
-  onEditPrompt,
-}: {
-  message: Message;
-  agent?: AgentId;
-  timestampFormat: TimeFormatPreset;
-  toolVisibility: ToolCallVisibility;
-  onCopy: (text: string) => void;
-  onEditPrompt?: (text: string) => void;
-}) {
-  const [toolExpanded, setToolExpanded] = useState(
-    toolVisibility === "expanded",
-  );
-
-  useEffect(() => {
-    setToolExpanded(toolVisibility === "expanded");
-  }, [toolVisibility]);
-
-  const timeText = formatTimeByPreference(message.createdAt, timestampFormat);
-
-  if (message.role === "system") {
-    return (
-      <div className="message system">
-        <span className="handoff-line" aria-hidden="true" />
-        <div className="handoff-pill-inline">
-          <SwapIcon size={12} />
-          <p>{message.text}</p>
-          <time>{timeText}</time>
-        </div>
-        <span className="handoff-line" aria-hidden="true" />
-      </div>
-    );
-  }
-
-  if (message.role === "tool") {
-    const firstLine = message.text.split("\n")[0]?.slice(0, 96) ?? "";
-    const lineCount = message.text.split("\n").length;
-    return (
-      <article className="message tool">
-        <header
-          className="tool-toggle-head"
-          onClick={() => setToolExpanded((v) => !v)}
-        >
-          <ChevronRightIcon
-            size={12}
-            className={`ws-chevron ${toolExpanded ? "is-open" : ""}`}
-          />
-          <TerminalIcon size={13} />
-          <strong>工具输出</strong>
-          {!toolExpanded && (
-            <span className="tool-preview">
-              {firstLine || "空输出"}
-              {lineCount > 1 ? ` · ${lineCount} 行` : ""}
-            </span>
-          )}
-          <time>{timeText}</time>
-          <div
-            className="msg-actions"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <button
-              type="button"
-              className="msg-act-btn"
-              title="复制工具输出"
-              aria-label="复制工具输出"
-              onClick={() => onCopy(message.text)}
-            >
-              <CopyIcon size={12} />
-            </button>
-          </div>
-        </header>
-        {toolExpanded && <p>{message.text}</p>}
-      </article>
-    );
-  }
-
-  const blocks = useMemo(
-    () =>
-      message.role === "assistant" && message.text.includes("```")
-        ? parseCodeBlocks(message.text)
-        : [{ kind: "text" as const, content: message.text }],
-    [message.role, message.text],
-  );
-
-  return (
-    <article className={`message ${message.role}`}>
-      <header>
-        {message.role === "assistant" && agent && <Mark id={agent} />}
-        <strong>
-          {message.role === "user"
-            ? "你"
-            : message.role === "assistant"
-              ? agent
-                ? agentOf(agent).name
-                : "Agent"
-              : "运行错误"}
-        </strong>
-        <time>{timeText}</time>
-        <div className="msg-actions">
-          {onEditPrompt && (
-            <button
-              type="button"
-              className="msg-act-btn"
-              title="重新编辑到输入框"
-              aria-label="重新编辑到输入框"
-              onClick={() => onEditPrompt(message.text)}
-            >
-              <EditIcon size={12} />
-            </button>
-          )}
-          <button
-            type="button"
-            className="msg-act-btn"
-            title="复制消息内容"
-            aria-label="复制消息内容"
-            onClick={() => onCopy(message.text)}
-          >
-            <CopyIcon size={12} />
-          </button>
-        </div>
-      </header>
-      <div className="message-body">
-        {blocks.map((block, idx) =>
-          block.kind === "code" ? (
-            <div className="msg-code-block" key={idx}>
-              <div className="msg-code-head">
-                <span>{block.lang}</span>
-                <button
-                  type="button"
-                  className="msg-code-copy"
-                  onClick={() => onCopy(block.content)}
-                >
-                  <CopyIcon size={11} />
-                  复制
-                </button>
-              </div>
-              <pre>
-                <code>{block.content}</code>
-              </pre>
-            </div>
-          ) : (
-            <p key={idx}>{block.content}</p>
-          ),
-        )}
-      </div>
-    </article>
-  );
 }
 
 type Task = <T>(run: () => Promise<T>) => Promise<T | undefined>;

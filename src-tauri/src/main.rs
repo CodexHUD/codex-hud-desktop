@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod terminal;
+
 use fs2::FileExt;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -203,6 +205,20 @@ fn open_workspace_folder(window: WebviewWindow, path: PathBuf) -> Result<(), Str
         .opener()
         .open_path(path.to_string_lossy(), None::<&str>)
         .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn open_chat_link(window: WebviewWindow, url: tauri::Url) -> Result<(), String> {
+    if window.label() != "main"
+        || !matches!(url.scheme(), "http" | "https")
+        || url.host_str().is_none()
+    {
+        return Err("此链接无法打开".into());
+    }
+    window
+        .opener()
+        .open_url(url.as_str(), None::<&str>)
+        .map_err(|error| error.to_string())
 }
 
 #[tauri::command]
@@ -481,6 +497,7 @@ fn native_island(_: &WebviewWindow) -> Result<f64, tauri::Error> {
 
 fn main() {
     let app = tauri::Builder::default()
+        .manage(terminal::Terminals::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
@@ -488,6 +505,11 @@ fn main() {
             island_size,
             open_workbench,
             open_workspace_folder,
+            open_chat_link,
+            terminal::terminal_open,
+            terminal::terminal_write,
+            terminal::terminal_resize,
+            terminal::terminal_close,
             island_visibility
         ])
         .on_window_event(|window, event| {
@@ -593,6 +615,7 @@ fn main() {
             let _ = open_workbench(handle.clone(), None, None);
         }
         if let RunEvent::Exit = event {
+            handle.state::<terminal::Terminals>().close_all();
             if let Some(geometry) = handle.try_state::<WorkbenchGeometry>() {
                 let _ = geometry.save();
             }
