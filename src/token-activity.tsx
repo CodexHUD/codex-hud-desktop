@@ -57,6 +57,28 @@ const total = (usage?: TokenCounts) => usage && usage.input + usage.output;
 const format = (value?: number) =>
   value === undefined ? "—" : number.format(value);
 
+export function sumTokens(
+  values: readonly TokenCounts[],
+): TokenCounts | undefined {
+  if (!values.length) return undefined;
+  return values.reduce<TokenCounts>(
+    (sum, value) => ({
+      input: sum.input + value.input,
+      output: sum.output + value.output,
+      cached: sum.cached + value.cached,
+      cacheWrite:
+        value.cacheWrite === undefined
+          ? sum.cacheWrite
+          : (sum.cacheWrite ?? 0) + value.cacheWrite,
+      reasoning:
+        value.reasoning === undefined
+          ? sum.reasoning
+          : (sum.reasoning ?? 0) + value.reasoning,
+    }),
+    { input: 0, output: 0, cached: 0 },
+  );
+}
+
 function TokenWave({
   values,
   activeIndex,
@@ -175,27 +197,7 @@ export function TokenActivityCard({
     index !== undefined && history
       ? history.start + index * history.interval
       : undefined;
-  const recent =
-    index !== undefined
-      ? buckets[index]
-      : recorded
-        ? agentBuckets.reduce<TokenCounts>(
-            (sum, bucket) => ({
-              input: sum.input + bucket.input,
-              output: sum.output + bucket.output,
-              cached: sum.cached + bucket.cached,
-              cacheWrite:
-                bucket.cacheWrite === undefined
-                  ? sum.cacheWrite
-                  : (sum.cacheWrite ?? 0) + bucket.cacheWrite,
-              reasoning:
-                bucket.reasoning === undefined
-                  ? sum.reasoning
-                  : (sum.reasoning ?? 0) + bucket.reasoning,
-            }),
-            { input: 0, output: 0, cached: 0 },
-          )
-        : undefined;
+  const recent = index !== undefined ? buckets[index] : sumTokens(agentBuckets);
 
   useLayoutEffect(() => {
     if (!open || !card.current || !tip.current) return;

@@ -1,0 +1,1217 @@
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentType,
+  type ReactNode,
+} from "react";
+import type { State } from "@codexhud/contracts";
+import {
+  BarChartIcon,
+  CloseIcon,
+  CopyIcon,
+  CpuIcon,
+  FileDiffIcon,
+  FolderIcon,
+  InfoIcon,
+  KeyboardIcon,
+  MoonIcon,
+  PaletteIcon,
+  PlusIcon,
+  RotateCcwIcon,
+  SearchIcon,
+  SlidersIcon,
+  SmartphoneIcon,
+  SunIcon,
+  ZapIcon,
+} from "../icons";
+import {
+  ACCENT_SWATCHES,
+  DEFAULT_KEYBINDINGS,
+  KEYBINDING_META,
+  comboFromEvent,
+  countModifiedPreferences,
+  formatShortcut,
+  type AppPreferences,
+  type ChatWidthPreset,
+  type DiffColorScheme,
+  type DiffLayoutMode,
+  type EffortDisplayMode,
+  type ProjectSortOrder,
+  type SendShortcutMode,
+  type ShortcutCommandId,
+  type SidebarGroupingMode,
+  type ThemePreference,
+  type TimeFormatPreset,
+  type ToolCallVisibility,
+} from "../preferences";
+
+export type SettingsSectionId =
+  | "general"
+  | "appearance"
+  | "chat"
+  | "diffs"
+  | "keybindings"
+  | "projects"
+  | "agents"
+  | "devices"
+  | "usage"
+  | "about";
+
+interface SectionMeta {
+  id: SettingsSectionId;
+  title: string;
+  description: string;
+  group: "偏好配置" | "连接与资源" | "系统";
+  icon: ComponentType<{ size?: number; className?: string }>;
+  keywords: string;
+}
+
+export const SETTINGS_SECTIONS: SectionMeta[] = [
+  {
+    id: "general",
+    title: "常规",
+    description: "灵动岛行为、提醒通知、时间格式与侧边栏组织方式。",
+    group: "偏好配置",
+    icon: SlidersIcon,
+    keywords: "常规 灵动岛 通知 提醒 时间 侧边栏 分组 排序 working shelf",
+  },
+  {
+    id: "appearance",
+    title: "外观与排版",
+    description: "主题风格、强调色板、界面对比度、字体尺寸与聊天列宽。",
+    group: "偏好配置",
+    icon: PaletteIcon,
+    keywords: "外观 主题 深色 浅色 跟随系统 强调色 颜色 对比度 字号 代码字体 宽屏 动效",
+  },
+  {
+    id: "chat",
+    title: "聊天与编辑器",
+    description: "发送快捷键、工具调用折叠、悬浮小图表、上下文交接与草稿保存。",
+    group: "偏好配置",
+    icon: ZapIcon,
+    keywords: "聊天 输入 发送 回车 enter 工具输出 折叠 用量 小图表 推理 交接 草稿 斜杠指令",
+  },
+  {
+    id: "diffs",
+    title: "代码变更 Diff",
+    description: "代码对比视图默认布局、自动折行与无障碍色彩方案。",
+    group: "偏好配置",
+    icon: FileDiffIcon,
+    keywords: "diff git 变更 双栏 split 统一 unified 折行 色盲",
+  },
+  {
+    id: "keybindings",
+    title: "快捷键",
+    description: "查看或自定义全局快捷键绑定，支持一键恢复默认。",
+    group: "偏好配置",
+    icon: KeyboardIcon,
+    keywords: "快捷键 keybindings 键盘 命令面板 搜索 侧边栏",
+  },
+  {
+    id: "projects",
+    title: "项目目录",
+    description: "管理已添加到工作台的本地项目目录并快速开启会话。",
+    group: "连接与资源",
+    icon: FolderIcon,
+    keywords: "项目 目录 工作区 workspace 路径",
+  },
+  {
+    id: "agents",
+    title: "Agent 管理",
+    description: "检测本机 CLI 版本、账号授权状态并控制启用范围。",
+    group: "连接与资源",
+    icon: CpuIcon,
+    keywords: "agent codex claude opencode deepseek cli 登录 授权 刷新",
+  },
+  {
+    id: "devices",
+    title: "设备连接",
+    description: "配置中继服务器、账号登录与手机端 CodexHUD 二维码配对。",
+    group: "连接与资源",
+    icon: SmartphoneIcon,
+    keywords: "设备 手机 中继 云端 配对 二维码 绑定",
+  },
+  {
+    id: "usage",
+    title: "Token 用量",
+    description: "查看各 Agent 累计 Token 消耗、估算费用与订阅额度快照。",
+    group: "连接与资源",
+    icon: BarChartIcon,
+    keywords: "token 用量 统计 费用 余额 额度 缓存",
+  },
+  {
+    id: "about",
+    title: "关于与诊断",
+    description: "运行时连接状态、配置导入导出与本地缓存维护。",
+    group: "系统",
+    icon: InfoIcon,
+    keywords: "关于 版本 诊断 导出 配置 缓存 清理",
+  },
+];
+
+interface SettingsCenterProps {
+  state: State;
+  connectionError: string;
+  prefs: AppPreferences;
+  onUpdatePrefs: (patch: Partial<AppPreferences>) => void;
+  onUpdateKeybinding: (id: ShortcutCommandId, combo: string) => void;
+  onResetPrefs: () => void;
+  activeSection: SettingsSectionId;
+  onSelectSection: (section: SettingsSectionId) => void;
+  onClose: () => void;
+  island: boolean;
+  onToggleIsland: (visible: boolean) => void;
+  chosenWorkspace: string;
+  onOpenWorkspaceChat: (workspaceId: string) => void;
+  onAddDirectory: () => Promise<string | undefined>;
+  onClearDrafts: () => void;
+  onNotify: (msg: string, tone?: "info" | "success" | "error") => void;
+  renderSwitch: (props: {
+    name: string;
+    enabled: boolean;
+    pending?: boolean;
+    change: (enabled: boolean) => void;
+  }) => ReactNode;
+  renderAgentsPanel: () => ReactNode;
+  renderDevicesPanel: () => ReactNode;
+  renderUsagePanel: () => ReactNode;
+}
+
+export function SettingsCenter({
+  state,
+  connectionError,
+  prefs,
+  onUpdatePrefs,
+  onUpdateKeybinding,
+  onResetPrefs,
+  activeSection,
+  onSelectSection,
+  onClose,
+  island,
+  onToggleIsland,
+  chosenWorkspace,
+  onOpenWorkspaceChat,
+  onAddDirectory,
+  onClearDrafts,
+  onNotify,
+  renderSwitch,
+  renderAgentsPanel,
+  renderDevicesPanel,
+  renderUsagePanel,
+}: SettingsCenterProps) {
+  const [navSearch, setNavSearch] = useState("");
+  const [kbSearch, setKbSearch] = useState("");
+  const [recordingKb, setRecordingKb] = useState<ShortcutCommandId | null>(
+    null,
+  );
+  const searchRef = useRef<HTMLInputElement>(null);
+
+  const modifiedCount = useMemo(
+    () => countModifiedPreferences(prefs),
+    [prefs],
+  );
+
+  // 按 "/" 键快捷聚焦左侧设置搜索（对齐 t3code）
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (recordingKb) return;
+      const target = e.target as HTMLElement | null;
+      const isInput =
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.isContentEditable);
+      if (!isInput && e.key === "/" && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        searchRef.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [recordingKb]);
+
+  // 快捷键录制监听
+  useEffect(() => {
+    if (!recordingKb) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.key === "Escape") {
+        setRecordingKb(null);
+        return;
+      }
+      const combo = comboFromEvent(e);
+      if (combo) {
+        onUpdateKeybinding(recordingKb, combo);
+        setRecordingKb(null);
+        onNotify(`已更新快捷键为 ${formatShortcut(combo)}`, "success");
+      }
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [recordingKb, onUpdateKeybinding, onNotify]);
+
+  const filteredSections = useMemo(() => {
+    const q = navSearch.trim().toLocaleLowerCase();
+    if (!q) return SETTINGS_SECTIONS;
+    return SETTINGS_SECTIONS.filter((sec) =>
+      `${sec.title} ${sec.description} ${sec.keywords}`
+        .toLocaleLowerCase()
+        .includes(q),
+    );
+  }, [navSearch]);
+
+  const groupedSections = useMemo(() => {
+    const order: SectionMeta["group"][] = ["偏好配置", "连接与资源", "系统"];
+    return order
+      .map((group) => ({
+        group,
+        items: filteredSections.filter((s) => s.group === group),
+      }))
+      .filter((g) => g.items.length > 0);
+  }, [filteredSections]);
+
+  const currentMeta =
+    SETTINGS_SECTIONS.find((s) => s.id === activeSection) ??
+    SETTINGS_SECTIONS[0];
+
+  const handleCopyText = async (text: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      onNotify(`已复制${label}`, "success");
+    } catch {
+      onNotify("复制失败，请检查剪贴板权限", "error");
+    }
+  };
+
+  const handleExportConfig = async () => {
+    const payload = JSON.stringify(
+      {
+        exportedAt: new Date().toISOString(),
+        preferences: prefs,
+        islandVisible: island,
+      },
+      null,
+      2,
+    );
+    await handleCopyText(payload, "配置 JSON 到剪贴板");
+  };
+
+  const handleDesktopNotifToggle = async (enabled: boolean) => {
+    if (enabled && typeof Notification !== "undefined") {
+      if (Notification.permission === "default") {
+        try {
+          const perm = await Notification.requestPermission();
+          if (perm !== "granted") {
+            onNotify("系统未授予桌面通知权限", "error");
+            onUpdatePrefs({ desktopNotifications: false });
+            return;
+          }
+        } catch {
+          // 忽略权限请求异常
+        }
+      } else if (Notification.permission === "denied") {
+        onNotify("桌面通知权限已被系统禁用，请在系统设置中开启", "error");
+        onUpdatePrefs({ desktopNotifications: false });
+        return;
+      }
+    }
+    onUpdatePrefs({ desktopNotifications: enabled });
+  };
+
+  return (
+    <div className="settings-shell">
+      {/* 左侧可搜索分组导航（复刻 t3code SettingsSidebarNav） */}
+      <aside className="settings-nav-rail" aria-label="设置分组导航">
+        <div className="settings-nav-search">
+          <SearchIcon size={13} className="settings-nav-search-icon" />
+          <input
+            ref={searchRef}
+            type="search"
+            placeholder="搜索设置…"
+            aria-label="搜索设置项"
+            value={navSearch}
+            onChange={(e) => setNavSearch(e.target.value)}
+          />
+          {!navSearch && <kbd>/</kbd>}
+        </div>
+
+        <nav className="settings-nav-groups">
+          {!groupedSections.length ? (
+            <div className="settings-nav-empty">无匹配设置项</div>
+          ) : (
+            groupedSections.map(({ group, items }) => (
+              <div className="settings-nav-group" key={group}>
+                <div className="settings-nav-group-label">{group}</div>
+                {items.map((sec) => {
+                  const Icon = sec.icon;
+                  const active = sec.id === activeSection;
+                  return (
+                    <button
+                      type="button"
+                      key={sec.id}
+                      className={`settings-nav-item ${active ? "is-active" : ""}`}
+                      aria-current={active ? "page" : undefined}
+                      onClick={() => onSelectSection(sec.id)}
+                    >
+                      <Icon size={14} />
+                      <span>{sec.title}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            ))
+          )}
+        </nav>
+
+        <div className="settings-nav-footer">
+          <button
+            type="button"
+            className="settings-reset-btn"
+            disabled={modifiedCount === 0}
+            onClick={() => {
+              onResetPrefs();
+              onNotify("已恢复全部默认偏好设置", "info");
+            }}
+          >
+            <RotateCcwIcon size={13} />
+            <span>
+              恢复默认设置{modifiedCount > 0 ? ` (${modifiedCount})` : ""}
+            </span>
+          </button>
+        </div>
+      </aside>
+
+      {/* 右侧内容区 */}
+      <div className="settings-content-pane">
+        <div className="settings-pane-header">
+          <div>
+            <h2>{currentMeta.title}</h2>
+            <p>{currentMeta.description}</p>
+          </div>
+          <button
+            type="button"
+            className="ghost"
+            onClick={onClose}
+            title="返回工作台"
+          >
+            <CloseIcon size={13} />
+            返回聊天
+          </button>
+        </div>
+
+        {/* 1. 常规 */}
+        {activeSection === "general" && (
+          <div className="settings-scroll">
+            <div className="settings-container">
+              <div className="settings-group-block">
+                <h3 className="settings-subhead">灵动岛与工作台</h3>
+                <div className="settings-list">
+                  <div className="setting-row">
+                    <div className="setting-name">
+                      <b>屏幕顶部灵动岛</b>
+                      <small>
+                        常驻屏幕顶部显示 Agent 状态、剩余额度与快捷审批，鼠标经过自动展开、移走自动隐藏。
+                      </small>
+                    </div>
+                    {renderSwitch({
+                      name: "屏幕顶部灵动岛",
+                      enabled: island,
+                      change: onToggleIsland,
+                    })}
+                  </div>
+
+                  <div className="setting-row">
+                    <div className="setting-name">
+                      <b>应用内状态提示 (Toast)</b>
+                      <small>
+                        复制、切换设置、后台会话完成或等待授权时在右下角显示轻提示。
+                      </small>
+                    </div>
+                    {renderSwitch({
+                      name: "应用内状态提示",
+                      enabled: prefs.inAppNotifications,
+                      change: (v) => onUpdatePrefs({ inAppNotifications: v }),
+                    })}
+                  </div>
+
+                  <div className="setting-row">
+                    <div className="setting-name">
+                      <b>系统桌面通知</b>
+                      <small>
+                        窗口不在前台时，当 Agent 需要授权或任务出错时发送系统通知。
+                      </small>
+                    </div>
+                    {renderSwitch({
+                      name: "系统桌面通知",
+                      enabled: prefs.desktopNotifications,
+                      change: (v) => void handleDesktopNotifToggle(v),
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              <div className="settings-group-block">
+                <h3 className="settings-subhead">侧边栏与时间显示</h3>
+                <div className="settings-list">
+                  <div className="setting-row">
+                    <div className="setting-name">
+                      <b>进行中置顶区 (Working Shelf)</b>
+                      <small>
+                        在侧边栏顶部置顶显示所有正在运行或等待授权的会话，方便跨项目盯盘。
+                      </small>
+                    </div>
+                    {renderSwitch({
+                      name: "进行中置顶区",
+                      enabled: prefs.sidebarWorkingShelf,
+                      change: (v) => onUpdatePrefs({ sidebarWorkingShelf: v }),
+                    })}
+                  </div>
+
+                  <div className="setting-row">
+                    <div className="setting-name">
+                      <b>侧边栏会话组织方式</b>
+                      <small>按项目目录树分组展示，或按最近活跃顺序平铺所有会话。</small>
+                    </div>
+                    <div className="segmented-group">
+                      {(
+                        [
+                          { id: "workspace", label: "项目树" },
+                          { id: "flat", label: "平铺列表" },
+                        ] as { id: SidebarGroupingMode; label: string }[]
+                      ).map((opt) => (
+                        <button
+                          type="button"
+                          key={opt.id}
+                          className={`segmented-btn ${
+                            prefs.sidebarGrouping === opt.id ? "chosen" : ""
+                          }`}
+                          onClick={() =>
+                            onUpdatePrefs({ sidebarGrouping: opt.id })
+                          }
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="setting-row">
+                    <div className="setting-name">
+                      <b>项目排序方式</b>
+                      <small>控制侧边栏项目目录的默认排列顺序。</small>
+                    </div>
+                    <div className="segmented-group">
+                      {(
+                        [
+                          { id: "recent", label: "最近活跃" },
+                          { id: "name", label: "名称 A-Z" },
+                        ] as { id: ProjectSortOrder; label: string }[]
+                      ).map((opt) => (
+                        <button
+                          type="button"
+                          key={opt.id}
+                          className={`segmented-btn ${
+                            prefs.projectSortOrder === opt.id ? "chosen" : ""
+                          }`}
+                          onClick={() =>
+                            onUpdatePrefs({ projectSortOrder: opt.id })
+                          }
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="setting-row">
+                    <div className="setting-name">
+                      <b>消息时间格式</b>
+                      <small>设置对话时间轴中消息时间戳的显示制式。</small>
+                    </div>
+                    <div className="segmented-group">
+                      {(
+                        [
+                          { id: "24h", label: "24 小时" },
+                          { id: "12h", label: "12 小时" },
+                          { id: "system", label: "跟随系统" },
+                        ] as { id: TimeFormatPreset; label: string }[]
+                      ).map((opt) => (
+                        <button
+                          type="button"
+                          key={opt.id}
+                          className={`segmented-btn ${
+                            prefs.timestampFormat === opt.id ? "chosen" : ""
+                          }`}
+                          onClick={() =>
+                            onUpdatePrefs({ timestampFormat: opt.id })
+                          }
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* 2. 外观与排版 */}
+        {activeSection === "appearance" && (
+          <div className="settings-scroll">
+            <div className="settings-container">
+              <div className="settings-group-block">
+                <h3 className="settings-subhead">色彩主题</h3>
+                <div className="settings-list">
+                  <div className="setting-row">
+                    <div className="setting-name">
+                      <b>外观模式</b>
+                      <small>选择深色、浅色或自动跟随操作系统外观。</small>
+                    </div>
+                    <div className="segmented-group">
+                      {(
+                        [
+                          { id: "system", label: "跟随系统" },
+                          { id: "dark", label: "深色", icon: MoonIcon },
+                          { id: "light", label: "浅色", icon: SunIcon },
+                        ] as {
+                          id: ThemePreference;
+                          label: string;
+                          icon?: ComponentType<{ size?: number }>;
+                        }[]
+                      ).map((opt) => {
+                        const Icon = opt.icon;
+                        return (
+                          <button
+                            type="button"
+                            key={opt.id}
+                            className={`segmented-btn ${
+                              prefs.theme === opt.id ? "chosen" : ""
+                            }`}
+                            onClick={() => onUpdatePrefs({ theme: opt.id })}
+                          >
+                            {Icon && <Icon size={12} />}
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="setting-row">
+                    <div className="setting-name">
+                      <b>全局强调色</b>
+                      <small>用于选中态、聚焦环、发送按钮与主操作高亮。</small>
+                    </div>
+                    <div className="accent-swatches" role="radiogroup" aria-label="全局强调色">
+                      {ACCENT_SWATCHES.map((sw) => {
+                        const active = prefs.accent === sw.id;
+                        return (
+                          <button
+                            type="button"
+                            key={sw.id}
+                            role="radio"
+                            aria-checked={active}
+                            className={`accent-swatch ${active ? "is-active" : ""}`}
+                            title={sw.label}
+                            onClick={() => onUpdatePrefs({ accent: sw.id })}
+                          >
+                            <span
+                              className="accent-swatch-dot"
+                              style={{ background: sw.dark }}
+                            />
+                            <span>{sw.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="setting-row">
+                    <div className="setting-name">
+                      <b>界面对比度</b>
+                      <small>调整边框线条与文字层级的视觉对比强度。</small>
+                    </div>
+                    <div className="segmented-group">
+                      {[
+                        { val: 0, label: "柔和" },
+                        { val: 1, label: "标准" },
+                        { val: 2, label: "高对比" },
+                      ].map((opt) => (
+                        <button
+                          type="button"
+                          key={opt.val}
+                          className={`segmented-btn ${
+                            prefs.contrast === opt.val ? "chosen" : ""
+                          }`}
+                          onClick={() => onUpdatePrefs({ contrast: opt.val })}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="settings-group-block">
+                <h3 className="settings-subhead">排版与布局</h3>
+                <div className="settings-list">
+                  <div className="setting-row">
+                    <div className="setting-name">
+                      <b>对话区阅读宽度</b>
+                      <small>控制消息流与输入卡片的最大水平宽度。</small>
+                    </div>
+                    <div className="segmented-group">
+                      {(
+                        [
+                          { id: "comfortable", label: "舒适 760px" },
+                          { id: "wide", label: "宽幅 960px" },
+                          { id: "full", label: "铺满全宽" },
+                        ] as { id: ChatWidthPreset; label: string }[]
+                      ).map((opt) => (
+                        <button
+                          type="button"
+                          key={opt.id}
+                          className={`segmented-btn ${
+                            prefs.chatWidth === opt.id ? "chosen" : ""
+                          }`}
+                          onClick={() => onUpdatePrefs({ chatWidth: opt.id })}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="setting-row">
+                    <div className="setting-name">
+                      <b>界面正文字号</b>
+                      <small>调整消息文本与界面控件字体大小（当前 {prefs.fontSizeUi}px）。</small>
+                    </div>
+                    <div className="slider-control">
+                      <input
+                        type="range"
+                        min={12}
+                        max={16}
+                        step={0.5}
+                        value={prefs.fontSizeUi}
+                        onChange={(e) =>
+                          onUpdatePrefs({
+                            fontSizeUi: parseFloat(e.target.value),
+                          })
+                        }
+                      />
+                      <span className="slider-val">{prefs.fontSizeUi}px</span>
+                    </div>
+                  </div>
+
+                  <div className="setting-row">
+                    <div className="setting-name">
+                      <b>代码与 Diff 字号</b>
+                      <small>控制代码块、工具输出与代码对比字号（当前 {prefs.fontSizeCode}px）。</small>
+                    </div>
+                    <div className="slider-control">
+                      <input
+                        type="range"
+                        min={11}
+                        max={15}
+                        step={0.5}
+                        value={prefs.fontSizeCode}
+                        onChange={(e) =>
+                          onUpdatePrefs({
+                            fontSizeCode: parseFloat(e.target.value),
+                          })
+                        }
+                      />
+                      <span className="slider-val">{prefs.fontSizeCode}px</span>
+                    </div>
+                  </div>
+
+                  <div className="setting-row">
+                    <div className="setting-name">
+                      <b>减少动态效果</b>
+                      <small>关闭过渡动画与微动效以获得更即时的响应反馈。</small>
+                    </div>
+                    {renderSwitch({
+                      name: "减少动态效果",
+                      enabled: prefs.reduceMotion,
+                      change: (v) => onUpdatePrefs({ reduceMotion: v }),
+                    })}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* 3. 聊天与编辑器 */}
+        {activeSection === "chat" && (
+          <div className="settings-scroll">
+            <div className="settings-container">
+              <div className="settings-group-block">
+                <h3 className="settings-subhead">输入与发送</h3>
+                <div className="settings-list">
+                  <div className="setting-row">
+                    <div className="setting-name">
+                      <b>发送消息快捷键</b>
+                      <small>选择 Enter 直接发送（Shift+Enter 换行）或 ⌘/Ctrl+Enter 发送。</small>
+                    </div>
+                    <div className="segmented-group">
+                      {(
+                        [
+                          { id: "mod-enter", label: "⌘↵ 发送" },
+                          { id: "enter", label: "↵ 直接发送" },
+                        ] as { id: SendShortcutMode; label: string }[]
+                      ).map((opt) => (
+                        <button
+                          type="button"
+                          key={opt.id}
+                          className={`segmented-btn ${
+                            prefs.sendShortcut === opt.id ? "chosen" : ""
+                          }`}
+                          onClick={() =>
+                            onUpdatePrefs({ sendShortcut: opt.id })
+                          }
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="setting-row">
+                    <div className="setting-name">
+                      <b>启用斜杠指令 (/)</b>
+                      <small>在输入框开头键入 / 快速触发新建对话、清空草稿、打开 Git 变更与用量统计等命令。</small>
+                    </div>
+                    {renderSwitch({
+                      name: "启用斜杠指令",
+                      enabled: prefs.slashCommands,
+                      change: (v) => onUpdatePrefs({ slashCommands: v }),
+                    })}
+                  </div>
+
+                  <div className="setting-row">
+                    <div className="setting-name">
+                      <b>按会话自动保存草稿</b>
+                      <small>切换会话或重启应用时自动保留尚未发送的输入内容。</small>
+                    </div>
+                    {renderSwitch({
+                      name: "按会话自动保存草稿",
+                      enabled: prefs.saveDrafts,
+                      change: (v) => onUpdatePrefs({ saveDrafts: v }),
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              <div className="settings-group-block">
+                <h3 className="settings-subhead">消息展示与悬浮指标</h3>
+                <div className="settings-list">
+                  <div className="setting-row">
+                    <div className="setting-name">
+                      <b>发送按钮左侧用量与余额小图表</b>
+                      <small>显示额度圆环、Token/费用迷你柱状图与上下文占用环，鼠标经过自动弹出详情。</small>
+                    </div>
+                    {renderSwitch({
+                      name: "发送按钮左侧用量小图表",
+                      enabled: prefs.showUsageDock,
+                      change: (v) => onUpdatePrefs({ showUsageDock: v }),
+                    })}
+                  </div>
+
+                  <div className="setting-row">
+                    <div className="setting-name">
+                      <b>工具输出默认展开策略</b>
+                      <small>控制聊天流中命令行/工具返回块默认展开、折叠或隐藏。</small>
+                    </div>
+                    <div className="segmented-group">
+                      {(
+                        [
+                          { id: "expanded", label: "默认展开" },
+                          { id: "collapsed", label: "默认折叠" },
+                          { id: "hidden", label: "隐藏工具块" },
+                        ] as { id: ToolCallVisibility; label: string }[]
+                      ).map((opt) => (
+                        <button
+                          type="button"
+                          key={opt.id}
+                          className={`segmented-btn ${
+                            prefs.toolCallVisibility === opt.id ? "chosen" : ""
+                          }`}
+                          onClick={() =>
+                            onUpdatePrefs({ toolCallVisibility: opt.id })
+                          }
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="setting-row">
+                    <div className="setting-name">
+                      <b>推理强度标签样式</b>
+                      <small>在模型选择器中展示文字档位（低/中/高）或信号格强度。</small>
+                    </div>
+                    <div className="segmented-group">
+                      {(
+                        [
+                          { id: "label", label: "文字档位" },
+                          { id: "bars", label: "简洁圆点" },
+                        ] as { id: EffortDisplayMode; label: string }[]
+                      ).map((opt) => (
+                        <button
+                          type="button"
+                          key={opt.id}
+                          className={`segmented-btn ${
+                            prefs.effortDisplay === opt.id ? "chosen" : ""
+                          }`}
+                          onClick={() =>
+                            onUpdatePrefs({ effortDisplay: opt.id })
+                          }
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="setting-row">
+                    <div className="setting-name">
+                      <b>切换模型默认携带上下文交接</b>
+                      <small>在活跃会话切换模型或 Agent 时默认勾选携带对话摘要。</small>
+                    </div>
+                    {renderSwitch({
+                      name: "默认携带上下文交接",
+                      enabled: prefs.autoHandoffContext,
+                      change: (v) => onUpdatePrefs({ autoHandoffContext: v }),
+                    })}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* 4. 代码 Diff */}
+        {activeSection === "diffs" && (
+          <div className="settings-scroll">
+            <div className="settings-container">
+              <div className="settings-list">
+                <div className="setting-row">
+                  <div className="setting-name">
+                    <b>默认 Diff 对比布局</b>
+                    <small>在右侧 Git 变更面板中默认采用统一单栏（Unified）或左右双栏对比（Split）。</small>
+                  </div>
+                  <div className="segmented-group">
+                    {(
+                      [
+                        { id: "unified", label: "统一单栏" },
+                        { id: "split", label: "双栏对比" },
+                      ] as { id: DiffLayoutMode; label: string }[]
+                    ).map((opt) => (
+                      <button
+                        type="button"
+                        key={opt.id}
+                        className={`segmented-btn ${
+                          prefs.diffLayout === opt.id ? "chosen" : ""
+                        }`}
+                        onClick={() => onUpdatePrefs({ diffLayout: opt.id })}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="setting-row">
+                  <div className="setting-name">
+                    <b>长代码行自动折行</b>
+                    <small>开启后 Diff 面板不再产生水平滚动条，长行自动换行显示。</small>
+                  </div>
+                  {renderSwitch({
+                    name: "长代码行自动折行",
+                    enabled: prefs.diffWordWrap,
+                    change: (v) => onUpdatePrefs({ diffWordWrap: v }),
+                  })}
+                </div>
+
+                <div className="setting-row">
+                  <div className="setting-name">
+                    <b>增删行配色方案</b>
+                    <small>提供传统红绿或蓝橙高区分度色盲友好配色。</small>
+                  </div>
+                  <div className="segmented-group">
+                    {(
+                      [
+                        { id: "classic", label: "经典绿 / 红" },
+                        { id: "colorblind", label: "蓝 / 橙友好" },
+                      ] as { id: DiffColorScheme; label: string }[]
+                    ).map((opt) => (
+                      <button
+                        type="button"
+                        key={opt.id}
+                        className={`segmented-btn ${
+                          prefs.diffColorScheme === opt.id ? "chosen" : ""
+                        }`}
+                        onClick={() =>
+                          onUpdatePrefs({ diffColorScheme: opt.id })
+                        }
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* 5. 快捷键 */}
+        {activeSection === "keybindings" && (
+          <div className="settings-scroll">
+            <div className="settings-container">
+              <div className="kb-toolbar">
+                <div className="settings-nav-search kb-search">
+                  <SearchIcon size={13} className="settings-nav-search-icon" />
+                  <input
+                    type="search"
+                    placeholder="筛选快捷键命令…"
+                    value={kbSearch}
+                    onChange={(e) => setKbSearch(e.target.value)}
+                  />
+                </div>
+                <small className="muted">
+                  点击任意按键胶囊后按下新组合键即可录制，按 Esc 取消。
+                </small>
+              </div>
+
+              <div className="settings-list">
+                {KEYBINDING_META.filter((item) => {
+                  const q = kbSearch.trim().toLocaleLowerCase();
+                  if (!q) return true;
+                  return `${item.label} ${item.description} ${item.group}`
+                    .toLocaleLowerCase()
+                    .includes(q);
+                }).map((item) => {
+                  const currentCombo = prefs.keybindings[item.id];
+                  const isDefault =
+                    currentCombo === DEFAULT_KEYBINDINGS[item.id];
+                  const isRecording = recordingKb === item.id;
+                  return (
+                    <div className="setting-row" key={item.id}>
+                      <div className="setting-name">
+                        <b>
+                          {item.label}
+                          <span className="kb-group-tag">{item.group}</span>
+                        </b>
+                        <small>{item.description}</small>
+                      </div>
+                      <div className="actions">
+                        <button
+                          type="button"
+                          className={`kb-cap-btn ${isRecording ? "is-recording" : ""}`}
+                          onClick={() =>
+                            setRecordingKb(isRecording ? null : item.id)
+                          }
+                        >
+                          {isRecording
+                            ? "请按下组合键…"
+                            : formatShortcut(currentCombo)}
+                        </button>
+                        {!isDefault && (
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            title="恢复此项默认快捷键"
+                            aria-label={`恢复 ${item.label} 默认快捷键`}
+                            onClick={() =>
+                              onUpdateKeybinding(
+                                item.id,
+                                DEFAULT_KEYBINDINGS[item.id],
+                              )
+                            }
+                          >
+                            <RotateCcwIcon size={13} />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* 6. 项目目录 */}
+        {activeSection === "projects" && (
+          <div className="settings-scroll">
+            <div className="settings-container">
+              <div className="settings-head">
+                <div>
+                  <h3>工作目录列表 ({state.workspaces.length})</h3>
+                  <p>所有在工作台注册的本地项目目录，点击即可快速切换并开启新会话。</p>
+                </div>
+                <button
+                  type="button"
+                  className="primary"
+                  onClick={() => void onAddDirectory()}
+                >
+                  <PlusIcon size={13} />
+                  添加项目目录
+                </button>
+              </div>
+
+              {!state.workspaces.length ? (
+                <div className="settings-card">
+                  <p className="muted">尚未添加任何本地项目目录。</p>
+                </div>
+              ) : (
+                <div className="settings-list">
+                  {state.workspaces.map((ws) => {
+                    const sessionCount = state.sessions.filter(
+                      (s) => s.workspace === ws.id && !s.group,
+                    ).length;
+                    const groupCount = state.groups.filter(
+                      (g) => g.workspace === ws.id,
+                    ).length;
+                    const isCurrent = ws.id === chosenWorkspace;
+                    return (
+                      <div className="setting-row" key={ws.id}>
+                        <div className="setting-name">
+                          <b>
+                            {ws.name}
+                            {isCurrent && (
+                              <span className="agent-auth ready">当前目录</span>
+                            )}
+                          </b>
+                          <small className="mono-path" title={ws.path}>
+                            {ws.path}
+                          </small>
+                          <small>
+                            {sessionCount} 个会话 · {groupCount} 个群聊
+                          </small>
+                        </div>
+                        <div className="actions">
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            title="复制目录路径"
+                            aria-label={`复制 ${ws.name} 路径`}
+                            onClick={() =>
+                              void handleCopyText(ws.path, "项目路径")
+                            }
+                          >
+                            <CopyIcon size={13} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onOpenWorkspaceChat(ws.id)}
+                          >
+                            打开并新聊
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* 7. Agent 管理 */}
+        {activeSection === "agents" && renderAgentsPanel()}
+
+        {/* 8. 设备连接 */}
+        {activeSection === "devices" && renderDevicesPanel()}
+
+        {/* 9. Token 用量 */}
+        {activeSection === "usage" && renderUsagePanel()}
+
+        {/* 10. 关于与诊断 */}
+        {activeSection === "about" && (
+          <div className="settings-scroll">
+            <div className="settings-container">
+              <div className="settings-card about-card">
+                <div className="about-kv-grid">
+                  <div className="about-kv">
+                    <span>应用名称</span>
+                    <strong>CodexHUD Desktop</strong>
+                  </div>
+                  <div className="about-kv">
+                    <span>本机运行时</span>
+                    <strong>
+                      {connectionError ? "断开 / 异常" : "运行正常 (Tauri IPC)"}
+                    </strong>
+                  </div>
+                  <div className="about-kv">
+                    <span>已注册项目目录</span>
+                    <strong>{state.workspaces.length}</strong>
+                  </div>
+                  <div className="about-kv">
+                    <span>历史会话 / 群聊</span>
+                    <strong>
+                      {state.sessions.length} / {state.groups.length}
+                    </strong>
+                  </div>
+                  <div className="about-kv">
+                    <span>已启用 Agent</span>
+                    <strong>
+                      {state.agents.filter((a) => a.enabled).length} /{" "}
+                      {state.agents.length}
+                    </strong>
+                  </div>
+                  <div className="about-kv">
+                    <span>待处理审批</span>
+                    <strong>{state.approvals.length}</strong>
+                  </div>
+                </div>
+              </div>
+
+              <div className="settings-list">
+                <div className="setting-row">
+                  <div className="setting-name">
+                    <b>导出当前偏好配置</b>
+                    <small>将外观、编辑器、Diff 与快捷键配置以 JSON 格式复制到剪贴板。</small>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void handleExportConfig()}
+                  >
+                    <CopyIcon size={13} />
+                    复制配置 JSON
+                  </button>
+                </div>
+
+                <div className="setting-row">
+                  <div className="setting-name">
+                    <b>清除已保存的会话草稿</b>
+                    <small>清空本地缓存的未发送草稿，不会影响已有的历史对话记录。</small>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClearDrafts();
+                      onNotify("已清空本地会话草稿缓存", "info");
+                    }}
+                  >
+                    清空草稿
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

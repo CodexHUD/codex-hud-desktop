@@ -1,0 +1,443 @@
+import type { AgentId, Message, TokenCounts } from "@codexhud/contracts";
+
+export type ThemePreference = "system" | "dark" | "light";
+export type AccentPreset =
+  | "blue"
+  | "emerald"
+  | "amber"
+  | "violet"
+  | "rose"
+  | "mono";
+export type ChatWidthPreset = "comfortable" | "wide" | "full";
+export type TimeFormatPreset = "system" | "24h" | "12h";
+export type SendShortcutMode = "mod-enter" | "enter";
+export type ToolCallVisibility = "expanded" | "collapsed" | "hidden";
+export type DiffLayoutMode = "unified" | "split";
+export type DiffColorScheme = "classic" | "colorblind";
+export type SidebarGroupingMode = "workspace" | "flat";
+export type ProjectSortOrder = "recent" | "name";
+export type EffortDisplayMode = "label" | "bars";
+
+export type ShortcutCommandId =
+  | "commandPalette"
+  | "searchSessions"
+  | "newChat"
+  | "toggleSidebar"
+  | "toggleGitPanel"
+  | "openSettings"
+  | "toggleTheme";
+
+export interface AppPreferences {
+  // 常规
+  inAppNotifications: boolean;
+  desktopNotifications: boolean;
+  timestampFormat: TimeFormatPreset;
+  sidebarGrouping: SidebarGroupingMode;
+  sidebarWorkingShelf: boolean;
+  projectSortOrder: ProjectSortOrder;
+
+  // 外观与排版
+  theme: ThemePreference;
+  accent: AccentPreset;
+  contrast: number; // 0 = 柔和, 1 = 标准, 2 = 高对比
+  chatWidth: ChatWidthPreset;
+  fontSizeUi: number; // 12 - 16
+  fontSizeCode: number; // 11 - 15
+  reduceMotion: boolean;
+
+  // 聊天与编辑器
+  sendShortcut: SendShortcutMode;
+  toolCallVisibility: ToolCallVisibility;
+  showUsageDock: boolean;
+  effortDisplay: EffortDisplayMode;
+  autoHandoffContext: boolean;
+  saveDrafts: boolean;
+  slashCommands: boolean;
+
+  // Diff 与代码
+  diffLayout: DiffLayoutMode;
+  diffWordWrap: boolean;
+  diffColorScheme: DiffColorScheme;
+
+  // 快捷键
+  keybindings: Record<ShortcutCommandId, string>;
+}
+
+export const DEFAULT_KEYBINDINGS: Record<ShortcutCommandId, string> = {
+  commandPalette: "mod+k",
+  searchSessions: "mod+p",
+  newChat: "mod+n",
+  toggleSidebar: "mod+b",
+  toggleGitPanel: "mod+g",
+  openSettings: "mod+,",
+  toggleTheme: "mod+shift+l",
+};
+
+export const KEYBINDING_META: {
+  id: ShortcutCommandId;
+  label: string;
+  description: string;
+  group: "导航" | "工作台" | "外观";
+}[] = [
+  {
+    id: "commandPalette",
+    label: "打开命令面板",
+    description: "快速搜索并执行全部应用操作与页面跳转",
+    group: "导航",
+  },
+  {
+    id: "searchSessions",
+    label: "搜索侧边栏会话",
+    description: "聚焦侧边栏搜索框以筛选历史对话",
+    group: "导航",
+  },
+  {
+    id: "openSettings",
+    label: "打开 / 关闭设置中心",
+    description: "在工作台与设置中心之间切换",
+    group: "导航",
+  },
+  {
+    id: "newChat",
+    label: "新建对话",
+    description: "回到聊天窗口准备开启新对话",
+    group: "工作台",
+  },
+  {
+    id: "toggleSidebar",
+    label: "折叠 / 展开侧边栏",
+    description: "切换左侧项目树导航栏宽度",
+    group: "工作台",
+  },
+  {
+    id: "toggleGitPanel",
+    label: "开关 Git 变更面板",
+    description: "显示或隐藏右侧 Git Diff 面板",
+    group: "工作台",
+  },
+  {
+    id: "toggleTheme",
+    label: "切换深色 / 浅色主题",
+    description: "在深色与浅色外观之间快速切换",
+    group: "外观",
+  },
+];
+
+export const DEFAULT_PREFERENCES: AppPreferences = {
+  inAppNotifications: true,
+  desktopNotifications: false,
+  timestampFormat: "24h",
+  sidebarGrouping: "workspace",
+  sidebarWorkingShelf: true,
+  projectSortOrder: "recent",
+
+  theme: "dark",
+  accent: "blue",
+  contrast: 1,
+  chatWidth: "comfortable",
+  fontSizeUi: 13.5,
+  fontSizeCode: 12,
+  reduceMotion: false,
+
+  sendShortcut: "mod-enter",
+  toolCallVisibility: "collapsed",
+  showUsageDock: true,
+  effortDisplay: "label",
+  autoHandoffContext: true,
+  saveDrafts: true,
+  slashCommands: true,
+
+  diffLayout: "unified",
+  diffWordWrap: false,
+  diffColorScheme: "classic",
+
+  keybindings: { ...DEFAULT_KEYBINDINGS },
+};
+
+const STORAGE_KEY = "codexhud.preferences.v1";
+
+export function loadPreferences(): AppPreferences {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) {
+      // 兼容旧版单一 theme key
+      const legacyTheme = localStorage.getItem("theme");
+      if (legacyTheme === "light" || legacyTheme === "dark") {
+        return { ...DEFAULT_PREFERENCES, theme: legacyTheme };
+      }
+      return { ...DEFAULT_PREFERENCES };
+    }
+    const parsed = JSON.parse(raw) as Partial<AppPreferences>;
+    return {
+      ...DEFAULT_PREFERENCES,
+      ...parsed,
+      keybindings: {
+        ...DEFAULT_KEYBINDINGS,
+        ...(parsed.keybindings ?? {}),
+      },
+    };
+  } catch {
+    return { ...DEFAULT_PREFERENCES };
+  }
+}
+
+export function savePreferences(prefs: AppPreferences) {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(prefs));
+  } catch {
+    // 忽略存储空间限制
+  }
+}
+
+export function countModifiedPreferences(prefs: AppPreferences): number {
+  let changed = 0;
+  for (const key of Object.keys(DEFAULT_PREFERENCES) as (keyof AppPreferences)[]) {
+    if (key === "keybindings") {
+      for (const kb of Object.keys(DEFAULT_KEYBINDINGS) as ShortcutCommandId[]) {
+        if (prefs.keybindings[kb] !== DEFAULT_KEYBINDINGS[kb]) changed++;
+      }
+    } else if (prefs[key] !== DEFAULT_PREFERENCES[key]) {
+      changed++;
+    }
+  }
+  return changed;
+}
+
+export function resolveTheme(pref: ThemePreference): "dark" | "light" {
+  if (pref === "dark" || pref === "light") return pref;
+  if (typeof window !== "undefined" && window.matchMedia) {
+    return window.matchMedia("(prefers-color-scheme: light)").matches
+      ? "light"
+      : "dark";
+  }
+  return "dark";
+}
+
+export const ACCENT_SWATCHES: {
+  id: AccentPreset;
+  label: string;
+  dark: string;
+  light: string;
+}[] = [
+  { id: "blue", label: "系统蓝", dark: "#5686fe", light: "#3b6ef5" },
+  { id: "emerald", label: "翡翠绿", dark: "#34d399", light: "#059669" },
+  { id: "amber", label: "琥珀金", dark: "#f59e0b", light: "#d97706" },
+  { id: "violet", label: "紫罗兰", dark: "#a78bfa", light: "#7c3aed" },
+  { id: "rose", label: "珊瑚红", dark: "#fb7185", light: "#e11d48" },
+  { id: "mono", label: "纯粹单色", dark: "#d4d7de", light: "#1f232b" },
+];
+
+export function applyPreferencesToDocument(prefs: AppPreferences) {
+  const root = document.documentElement;
+  const resolved = resolveTheme(prefs.theme);
+  root.dataset.theme = resolved;
+  root.dataset.accent = prefs.accent;
+  root.dataset.contrast = String(prefs.contrast);
+  root.dataset.diffColors = prefs.diffColorScheme;
+  root.dataset.reduceMotion = prefs.reduceMotion ? "true" : "false";
+
+  const widthMap: Record<ChatWidthPreset, string> = {
+    comfortable: "760px",
+    wide: "960px",
+    full: "100%",
+  };
+  root.style.setProperty("--chat-max-width", widthMap[prefs.chatWidth]);
+  root.style.setProperty("--font-size-ui", `${prefs.fontSizeUi}px`);
+  root.style.setProperty("--font-size-code", `${prefs.fontSizeCode}px`);
+}
+
+export const isMac =
+  typeof navigator !== "undefined" &&
+  /mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent);
+
+/** 将快捷键字符串（如 "mod+shift+l"）格式化为人类可读按键标签 */
+export function formatShortcut(combo: string): string {
+  if (!combo) return "未设置";
+  const parts = combo.toLowerCase().split("+").filter(Boolean);
+  return parts
+    .map((p) => {
+      if (p === "mod") return isMac ? "⌘" : "Ctrl";
+      if (p === "shift") return isMac ? "⇧" : "Shift";
+      if (p === "alt") return isMac ? "⌥" : "Alt";
+      if (p === "ctrl") return isMac ? "⌃" : "Ctrl";
+      if (p === "comma" || p === ",") return ",";
+      return p.length === 1 ? p.toUpperCase() : p;
+    })
+    .join(isMac ? "" : "+");
+}
+
+/** 从键盘事件提取标准化快捷键串（用于录制与匹配） */
+export function comboFromEvent(event: KeyboardEvent): string | null {
+  const key = event.key.toLowerCase();
+  if (["meta", "control", "shift", "alt"].includes(key)) return null;
+  const mods: string[] = [];
+  const mod = isMac ? event.metaKey : event.ctrlKey;
+  if (mod) mods.push("mod");
+  if (isMac && event.ctrlKey) mods.push("ctrl");
+  if (!isMac && event.metaKey) mods.push("meta");
+  if (event.altKey) mods.push("alt");
+  if (event.shiftKey) mods.push("shift");
+  if (!mods.length) return null;
+  const normalizedKey = key === " " ? "space" : key;
+  return [...mods, normalizedKey].join("+");
+}
+
+export function matchesShortcut(
+  event: KeyboardEvent,
+  combo: string,
+): boolean {
+  if (!combo) return false;
+  const actual = comboFromEvent(event);
+  return actual === combo.toLowerCase();
+}
+
+export function formatTimeByPreference(
+  timestamp: number,
+  format: TimeFormatPreset,
+): string {
+  const date = new Date(timestamp);
+  if (format === "12h") {
+    return date.toLocaleTimeString([], {
+      hour: "numeric",
+      minute: "2-digit",
+      hour12: true,
+    });
+  }
+  if (format === "24h") {
+    return date.toLocaleTimeString([], {
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    });
+  }
+  return date.toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+/* ==========================================================================
+   公开单价估算与上下文窗口估算（驱动聊天下方 codex-host 风格用量条）
+   ========================================================================== */
+
+interface ModelPricing {
+  /** 每百万输入 Token 美元 */
+  inputPerM: number;
+  /** 每百万缓存读取 Token 美元 */
+  cachedPerM: number;
+  /** 每百万输出 Token 美元 */
+  outputPerM: number;
+  /** 模型上下文窗口 Token 数 */
+  contextWindow: number;
+}
+
+const DEFAULT_PRICING_BY_AGENT: Record<AgentId, ModelPricing> = {
+  codex: { inputPerM: 2.5, cachedPerM: 0.25, outputPerM: 10, contextWindow: 272_000 },
+  claude: { inputPerM: 3.0, cachedPerM: 0.3, outputPerM: 15, contextWindow: 200_000 },
+  opencode: { inputPerM: 3.0, cachedPerM: 0.3, outputPerM: 15, contextWindow: 200_000 },
+  dsh: { inputPerM: 0.55, cachedPerM: 0.14, outputPerM: 2.19, contextWindow: 128_000 },
+  workbuddy: { inputPerM: 3.0, cachedPerM: 0.3, outputPerM: 15, contextWindow: 200_000 },
+  devin: { inputPerM: 3.0, cachedPerM: 0.3, outputPerM: 15, contextWindow: 200_000 },
+  pi: { inputPerM: 3.0, cachedPerM: 0.3, outputPerM: 15, contextWindow: 200_000 },
+  omp: { inputPerM: 2.5, cachedPerM: 0.25, outputPerM: 10, contextWindow: 200_000 },
+  hermes: { inputPerM: 3.0, cachedPerM: 0.3, outputPerM: 15, contextWindow: 200_000 },
+};
+
+export function resolveModelPricing(
+  agent: AgentId,
+  modelId?: string,
+): ModelPricing {
+  const m = (modelId ?? "").toLowerCase();
+  if (m.includes("opus")) {
+    return { inputPerM: 15, cachedPerM: 1.5, outputPerM: 75, contextWindow: 200_000 };
+  }
+  if (m.includes("haiku")) {
+    return { inputPerM: 0.8, cachedPerM: 0.08, outputPerM: 4, contextWindow: 200_000 };
+  }
+  if (m.includes("sonnet")) {
+    return { inputPerM: 3, cachedPerM: 0.3, outputPerM: 15, contextWindow: 200_000 };
+  }
+  if (m.includes("deepseek") || m.includes("r1")) {
+    return { inputPerM: 0.55, cachedPerM: 0.14, outputPerM: 2.19, contextWindow: 128_000 };
+  }
+  if (m.includes("o3")) {
+    return { inputPerM: 2.0, cachedPerM: 0.5, outputPerM: 8.0, contextWindow: 200_000 };
+  }
+  if (m.includes("gpt-5")) {
+    return { inputPerM: 2.5, cachedPerM: 0.25, outputPerM: 10, contextWindow: 272_000 };
+  }
+  return DEFAULT_PRICING_BY_AGENT[agent];
+}
+
+export function estimateCostUsd(
+  tokens: TokenCounts | undefined,
+  agent: AgentId,
+  modelId?: string,
+): number | undefined {
+  if (!tokens) return undefined;
+  const total = tokens.input + tokens.output + tokens.cached;
+  if (total <= 0) return undefined;
+  const pricing = resolveModelPricing(agent, modelId);
+  const nonCachedInput = Math.max(0, tokens.input - tokens.cached);
+  const usd =
+    (nonCachedInput / 1_000_000) * pricing.inputPerM +
+    (tokens.cached / 1_000_000) * pricing.cachedPerM +
+    (tokens.output / 1_000_000) * pricing.outputPerM;
+  return usd;
+}
+
+/** 轻量估算文本 Token 数（中文约 1.5 字/token，ASCII 约 3.8 字符/token） */
+export function estimateTextTokens(text: string): number {
+  if (!text) return 0;
+  let cjk = 0;
+  for (let i = 0; i < text.length; i++) {
+    if (text.charCodeAt(i) > 0x2e80) cjk++;
+  }
+  const ascii = text.length - cjk;
+  return Math.ceil(cjk / 1.45 + ascii / 3.8);
+}
+
+export interface ContextEstimate {
+  systemTokens: number;
+  toolsTokens: number;
+  messageTokens: number;
+  usedTokens: number;
+  contextWindow: number;
+  percent: number;
+}
+
+export function estimateSessionContext(
+  messages: Message[],
+  agent: AgentId,
+  modelId?: string,
+  observedInput?: number,
+): ContextEstimate {
+  const pricing = resolveModelPricing(agent, modelId);
+  let systemTokens = messages.length > 0 ? 1_800 : 0;
+  let toolsTokens = 0;
+  let messageTokens = 0;
+  for (const msg of messages) {
+    const t = estimateTextTokens(msg.text);
+    if (msg.role === "system") systemTokens += t;
+    else if (msg.role === "tool") toolsTokens += t;
+    else messageTokens += t;
+  }
+  const rawUsed = systemTokens + toolsTokens + messageTokens;
+  // 若本地已观测到单 Agent 的真实上下文输入且本会话有消息，取较合理的参考值但不超过窗口
+  const usedTokens =
+    rawUsed === 0 && observedInput && observedInput > 0
+      ? Math.min(pricing.contextWindow, observedInput)
+      : rawUsed;
+  const percent =
+    pricing.contextWindow > 0
+      ? Math.min(100, Math.round((usedTokens / pricing.contextWindow) * 100))
+      : 0;
+  return {
+    systemTokens,
+    toolsTokens,
+    messageTokens,
+    usedTokens,
+    contextWindow: pricing.contextWindow,
+    percent,
+  };
+}

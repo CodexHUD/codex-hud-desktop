@@ -173,6 +173,7 @@ export function HarnessSelect({
   infos,
   bound,
   disabled,
+  defaultHandoffContext = true,
   renderMark,
   onPickDraft,
   onHandoff,
@@ -182,6 +183,7 @@ export function HarnessSelect({
   infos: AgentInfo[];
   bound: boolean;
   disabled: boolean;
+  defaultHandoffContext?: boolean;
   renderMark: (id: AgentId, info?: AgentInfo) => ReactNode;
   onPickDraft: (id: AgentId) => void;
   onHandoff: (target: AgentId, handoffContext: boolean) => Promise<void>;
@@ -190,7 +192,7 @@ export function HarnessSelect({
   const [open, setOpen] = useState(false);
   const [showUnavailable, setShowUnavailable] = useState(false);
   const [handoffTarget, setHandoffTarget] = useState<AgentId | null>(null);
-  const [handoffContext, setHandoffContext] = useState(true);
+  const [handoffContext, setHandoffContext] = useState(defaultHandoffContext);
   const [submitting, setSubmitting] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
 
@@ -252,7 +254,7 @@ export function HarnessSelect({
           setOpen(false);
           if (isCurrent) return;
           if (bound) {
-            setHandoffContext(true);
+            setHandoffContext(defaultHandoffContext);
             setHandoffTarget(item.id);
           } else {
             onPickDraft(item.id);
@@ -447,6 +449,7 @@ export function ModelSelect({
   infos,
   modelId,
   effort,
+  effortDisplay = "label",
   starredModels,
   disabled,
   onSelectModel,
@@ -457,6 +460,7 @@ export function ModelSelect({
   infos: AgentInfo[];
   modelId?: string;
   effort?: ReasoningEffort;
+  effortDisplay?: "label" | "bars";
   starredModels: string[];
   disabled: boolean;
   onSelectModel: (model: string, nextEffort?: ReasoningEffort) => Promise<void>;
@@ -538,11 +542,36 @@ export function ModelSelect({
         }}
       >
         <span className="model-chip-label">{activeOption.label}</span>
-        {effectiveEffort && (
-          <span className="model-chip-effort">
-            {effortLabel(effectiveEffort)}
-          </span>
-        )}
+        {effectiveEffort &&
+          (effortDisplay === "bars" ? (
+            <span
+              className="model-chip-dots"
+              title={`推理强度：${effortLabel(effectiveEffort)}`}
+              aria-label={`推理强度 ${effortLabel(effectiveEffort)}`}
+            >
+              {(["low", "medium", "high"] as ReasoningEffort[]).map(
+                (lvl, i) => {
+                  const rank =
+                    effectiveEffort === "high"
+                      ? 3
+                      : effectiveEffort === "medium"
+                        ? 2
+                        : 1;
+                  return (
+                    <i
+                      key={lvl}
+                      className={i < rank ? "is-on" : ""}
+                      aria-hidden="true"
+                    />
+                  );
+                },
+              )}
+            </span>
+          ) : (
+            <span className="model-chip-effort">
+              {effortLabel(effectiveEffort)}
+            </span>
+          ))}
         <ChevronDownIcon size={12} className="composer-caret" />
       </button>
 

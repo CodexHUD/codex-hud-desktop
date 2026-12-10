@@ -29,22 +29,49 @@ import {
   type ReasoningEffort,
   type Session,
   type State,
+  type TokenCounts,
 } from "@codexhud/contracts";
 import "./style.css";
 import { GitPanel } from "./git-panel";
-import { TokenActivityCard, useTokenHistory } from "./token-activity";
+import { sumTokens, TokenActivityCard, useTokenHistory } from "./token-activity";
 import {
   HarnessSelect,
   ModelSelect,
   WorkspaceChip,
   resolveModelOption,
 } from "./components/ComposerControls";
+import { ComposerUsageDock } from "./components/ComposerUsageDock";
+import {
+  CommandPalette,
+  type PaletteAction,
+} from "./components/CommandPalette";
+import {
+  SETTINGS_SECTIONS,
+  SettingsCenter,
+  type SettingsSectionId,
+} from "./components/SettingsCenter";
 import {
   QuotaBar,
   UsageRing,
   islandPath,
   quotaLevel,
 } from "./components/UsageRing";
+import {
+  DEFAULT_PREFERENCES,
+  applyPreferencesToDocument,
+  estimateCostUsd,
+  estimateTextTokens,
+  formatShortcut,
+  formatTimeByPreference,
+  loadPreferences,
+  matchesShortcut,
+  resolveTheme,
+  savePreferences,
+  type AppPreferences,
+  type ShortcutCommandId,
+  type TimeFormatPreset,
+  type ToolCallVisibility,
+} from "./preferences";
 import {
   ArrowDownIcon,
   ArrowUpIcon,
@@ -53,7 +80,9 @@ import {
   CheckIcon,
   ChevronRightIcon,
   CloseIcon,
-  CpuIcon,
+  CommandIcon,
+  CopyIcon,
+  EditIcon,
   ExternalWindowIcon,
   FolderIcon,
   GitBranchIcon,
@@ -65,8 +94,6 @@ import {
   SettingsIcon,
   ShieldAlertIcon,
   SidebarToggleIcon,
-  SlidersIcon,
-  SmartphoneIcon,
   StopIcon,
   SunIcon,
   SwapIcon,
@@ -353,16 +380,21 @@ function ApprovalCard({
 function AgentUsage({
   info,
   compact = false,
+  recent,
 }: {
   info: AgentInfo;
   compact?: boolean;
+  recent?: TokenCounts;
 }) {
-  const tokens = info.observedTokens;
+  const tokens = recent ?? info.observedTokens;
   const windows = info.quotaWindows ?? (info.quota ? [info.quota] : []);
   return (
     <div className="agent-usage">
       {tokens ? (
-        <dl className="usage-metrics">
+        <dl
+          className="usage-metrics"
+          aria-label={recent ? "近 24 小时用量" : "工作台累计用量"}
+        >
           <div>
             <dt>输入</dt>
             <dd title={count.format(tokens.input)}>
@@ -470,11 +502,14 @@ function Island() {
 
   const visibleDashboardCards = useMemo(() => {
     const enabledOnes = cards.filter(
-      ({ info }) => info?.enabled || info?.observedTokens,
+      ({ agent, info }) =>
+        info?.enabled ||
+        info?.observedTokens ||
+        history?.buckets.some((bucket) => bucket.agent === agent.id),
     );
     if (!onlyEnabled) return cards;
     return enabledOnes.length ? enabledOnes : cards.slice(0, 2);
-  }, [cards, onlyEnabled]);
+  }, [cards, onlyEnabled, history]);
 
   const pending = state.approvals[selected] ?? state.approvals[0];
   const hasApprovals = !!pending;
@@ -721,7 +756,10 @@ function Island() {
                         const mainRemaining = remainingQuota(
                           windows[0] ?? info?.quota,
                         );
-                        const tokens = info?.observedTokens;
+                        const recent = sumTokens(
+                          history?.buckets.filter((bucket) => bucket.agent === agent.id) ?? [],
+                        );
+                        const tokens = recent ?? info?.observedTokens;
                         const statusText =
                           [
                             running ? `${running} 运行中` : "",
@@ -743,7 +781,7 @@ function Island() {
                             agent={agent.id}
                             name={agent.name}
                             color={agent.color}
-                            totals={tokens}
+                            totals={info?.observedTokens}
                             history={history}
                             className="island-card"
                           >
@@ -822,7 +860,10 @@ function Island() {
                                   </span>
                                 )}
                                 {tokens && (
-                                  <div className="island-token-strip">
+                                  <div
+                                    className="island-token-strip"
+                                    title={recent ? "近 24 小时用量" : "工作台累计用量"}
+                                  >
                                     <span>
                                       入 {formatCompact(tokens.input)}
                                     </span>
@@ -918,15 +959,31 @@ function Island() {
    ========================================================================== */
 
 type View = "chat" | "settings";
-type ThemeMode = "dark" | "light";
 type RememberedModel = { model: string; effort?: ReasoningEffort };
+type ToastItem = {
+  id: number;
+  message: string;
+  tone: "info" | "success" | "error";
+};
 
-const settingsTabs = [
-  { id: "general", title: "通用", icon: SlidersIcon },
-  { id: "agents", title: "Agent 管理", icon: CpuIcon },
-  { id: "devices", title: "设备连接", icon: SmartphoneIcon },
-  { id: "usage", title: "Token 用量", icon: BarChartIcon },
-] as const;
+const DRAFTS_STORAGE_KEY = "codexhud.drafts.v1";
+
+function loadSavedDrafts(): Record<string, string> {
+  try {
+    const raw = localStorage.getItem(DRAFTS_STORAGE_KEY);
+    return raw ? (JSON.parse(raw) as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveDraftMap(map: Record<string, string>) {
+  try {
+    localStorage.setItem(DRAFTS_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // 忽略本地存储上限
+  }
+}
 
 function loadRememberedModels(): Partial<Record<AgentId, RememberedModel>> {
   try {
@@ -937,16 +994,35 @@ function loadRememberedModels(): Partial<Record<AgentId, RememberedModel>> {
   }
 }
 
+interface SlashCommandItem {
+  cmd: string;
+  label: string;
+  description: string;
+}
+
+const SLASH_COMMANDS: SlashCommandItem[] = [
+  { cmd: "/new", label: "新建对话", description: "返回 Hero 界面开启新会话" },
+  { cmd: "/clear", label: "清空草稿", description: "清除当前输入框中的文字" },
+  { cmd: "/git", label: "切换 Git 变更", description: "打开或关闭右侧代码 Diff 面板" },
+  { cmd: "/group", label: "新建多 Agent 群聊", description: "拉起多个 Agent 同屏协同讨论" },
+  { cmd: "/history", label: "导入本地历史", description: "从本机 Codex / Claude CLI 导入会话" },
+  { cmd: "/usage", label: "查看 Token 用量", description: "跳转到 Token 统计与估算费用页" },
+  { cmd: "/settings", label: "打开设置中心", description: "调整外观、编辑器、Diff 与快捷键" },
+];
+
 function WorkspaceApp() {
-  const [theme, setTheme] = useState<ThemeMode>(() =>
-    localStorage.getItem("theme") === "light" ? "light" : "dark",
+  const [prefs, setPrefs] = useState<AppPreferences>(loadPreferences);
+  const [resolvedTheme, setResolvedTheme] = useState<"dark" | "light">(() =>
+    resolveTheme(loadPreferences().theme),
   );
   const [sidebarCollapsed, setSidebarCollapsed] = useState(
     () => localStorage.getItem("sidebar") === "collapsed",
   );
   const [view, setView] = useState<View>("chat");
-  const [settingsTab, setSettingsTab] =
-    useState<(typeof settingsTabs)[number]["id"]>("general");
+  const [settingsTab, setSettingsTab] = useState<SettingsSectionId>("general");
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const toastSeq = useRef(0);
   const [sessionSearch, setSessionSearch] = useState("");
   const searchInput = useRef<HTMLInputElement>(null);
   const composerInput = useRef<HTMLTextAreaElement>(null);
@@ -965,7 +1041,11 @@ function WorkspaceApp() {
   const [remembered, setRemembered] = useState<
     Partial<Record<AgentId, RememberedModel>>
   >(loadRememberedModels);
+  const [draftMap, setDraftMap] = useState<Record<string, string>>(
+    loadSavedDrafts,
+  );
   const [draft, setDraft] = useState("");
+  const [slashIndex, setSlashIndex] = useState(0);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [newGroup, setNewGroup] = useState(false);
@@ -980,18 +1060,115 @@ function WorkspaceApp() {
     () => localStorage.getItem("island") !== "hidden",
   );
 
+  // 实时与历史输出速率追踪（用于发送按钮左侧小图表悬浮弹窗展示 tok/s）
+  const [liveTps, setLiveTps] = useState<number | undefined>(undefined);
+  const [lastTpsMap, setLastTpsMap] = useState<Record<string, number>>({});
+  const tpsTrackerRef = useRef<{
+    sessionId?: string;
+    msgId?: string;
+    startTime: number;
+    startTokens: number;
+    lastTokens: number;
+  }>({ startTime: 0, startTokens: 0, lastTokens: 0 });
+
   const { state, error: connectionError } = useLocal(selected);
   const stateRef = useRef(state);
   stateRef.current = state;
 
+  const notify = useCallback(
+    (message: string, tone: "info" | "success" | "error" = "info") => {
+      if (!prefs.inAppNotifications && tone !== "error") return;
+      const id = ++toastSeq.current;
+      setToasts((prev) => [...prev.slice(-3), { id, message, tone }]);
+      setTimeout(() => {
+        setToasts((prev) => prev.filter((t) => t.id !== id));
+      }, 3200);
+    },
+    [prefs.inAppNotifications],
+  );
+
+  const updatePrefs = useCallback((patch: Partial<AppPreferences>) => {
+    setPrefs((prev) => ({ ...prev, ...patch }));
+  }, []);
+
+  const updateKeybinding = useCallback(
+    (id: ShortcutCommandId, combo: string) => {
+      setPrefs((prev) => ({
+        ...prev,
+        keybindings: { ...prev.keybindings, [id]: combo },
+      }));
+    },
+    [],
+  );
+
+  const resetPrefs = useCallback(() => {
+    setPrefs({
+      ...DEFAULT_PREFERENCES,
+      keybindings: { ...DEFAULT_PREFERENCES.keybindings },
+    });
+  }, []);
+
+  // 应用全部外观/排版偏好并同步跟随系统主题变化
   useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    localStorage.setItem("theme", theme);
-  }, [theme]);
+    applyPreferencesToDocument(prefs);
+    savePreferences(prefs);
+    setResolvedTheme(resolveTheme(prefs.theme));
+
+    if (prefs.theme !== "system" || !window.matchMedia) return;
+    const mq = window.matchMedia("(prefers-color-scheme: light)");
+    const onChange = () => {
+      applyPreferencesToDocument(prefs);
+      setResolvedTheme(resolveTheme(prefs.theme));
+    };
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, [prefs]);
 
   useEffect(() => {
     localStorage.setItem("sidebar", sidebarCollapsed ? "collapsed" : "expanded");
   }, [sidebarCollapsed]);
+
+  // 监听后台会话状态变更，自动触发应用内/桌面提醒
+  const prevStatusesRef = useRef<Record<string, Session["status"]>>({});
+  useEffect(() => {
+    const prev = prevStatusesRef.current;
+    const next: Record<string, Session["status"]> = {};
+    for (const s of state.sessions) {
+      next[s.id] = s.status;
+      const before = prev[s.id];
+      if (before === "running" && s.status !== "running") {
+        const msg =
+          s.status === "waiting"
+            ? `${agentOf(s.agent).name} 等待授权：${s.title}`
+            : s.status === "failed"
+              ? `${agentOf(s.agent).name} 运行出错：${s.title}`
+              : `${agentOf(s.agent).name} 已完成：${s.title}`;
+        const tone =
+          s.status === "failed"
+            ? "error"
+            : s.status === "waiting"
+              ? "info"
+              : "success";
+        if (s.id !== selected || document.hidden) {
+          notify(msg, tone);
+        }
+        if (
+          prefs.desktopNotifications &&
+          document.hidden &&
+          typeof Notification !== "undefined" &&
+          Notification.permission === "granted" &&
+          (s.status === "waiting" || s.status === "failed")
+        ) {
+          try {
+            new Notification("CodexHUD", { body: msg });
+          } catch {
+            // 忽略桌面通知异常
+          }
+        }
+      }
+    }
+    prevStatusesRef.current = next;
+  }, [state.sessions, selected, notify, prefs.desktopNotifications]);
 
   const rememberSelection = useCallback(
     (id: AgentId, model: string, effort?: ReasoningEffort) => {
@@ -1020,8 +1197,42 @@ function WorkspaceApp() {
     (w) => w.id === chosenWorkspace,
   );
 
+  // 当前对话草稿 key，按会话自动保存与恢复
+  const draftKey = activeGroup
+    ? `group:${activeGroup.id}`
+    : selected
+      ? `session:${selected}`
+      : `hero:${chosenWorkspace || "default"}`;
+
+  useEffect(() => {
+    if (!prefs.saveDrafts) return;
+    setDraft(draftMap[draftKey] ?? "");
+  }, [draftKey, prefs.saveDrafts]);
+
+  const updateDraft = useCallback(
+    (nextText: string) => {
+      setDraft(nextText);
+      if (!prefs.saveDrafts) return;
+      setDraftMap((prev) => {
+        const next = { ...prev };
+        if (nextText) next[draftKey] = nextText;
+        else delete next[draftKey];
+        saveDraftMap(next);
+        return next;
+      });
+    },
+    [draftKey, prefs.saveDrafts],
+  );
+
+  const clearAllDrafts = useCallback(() => {
+    setDraftMap({});
+    setDraft("");
+    saveDraftMap({});
+  }, []);
+
   // 当前对话有效的 Agent / Model / Effort（有活跃会话跟会话，Hero 态跟草稿）
   const currentAgent: AgentId = active ? active.agent : draftAgent;
+  const currentAgentInfo = state.agents.find((a) => a.id === currentAgent);
   const draftMem = remembered[draftAgent];
   const resolvedDraftOption = resolveModelOption(
     state.agents,
@@ -1046,25 +1257,6 @@ function WorkspaceApp() {
 
   const search = sessionSearch.trim().toLocaleLowerCase();
 
-  // 快捷键：⌘K 搜索会话，⌘N 直接回到 Hero 新开聊天
-  useEffect(() => {
-    function onKeyDown(event: KeyboardEvent) {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
-        event.preventDefault();
-        if (sidebarCollapsed) setSidebarCollapsed(false);
-        requestAnimationFrame(() => searchInput.current?.focus());
-      } else if (
-        (event.metaKey || event.ctrlKey) &&
-        event.key.toLowerCase() === "n"
-      ) {
-        event.preventDefault();
-        startFreshChat();
-      }
-    }
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [sidebarCollapsed]);
-
   useEffect(() => {
     void invoke("island_visibility", { visible: island }).catch(() => {});
   }, [island]);
@@ -1075,6 +1267,54 @@ function WorkspaceApp() {
           ? state.selected?.groupMessages
           : state.selected?.messages) ?? [])
       : [];
+
+  // 实时监测当前会话流式 assistant 输出速率 (tok/s)
+  const lastAssistantMsg = useMemo(() => {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      if (messages[i].role === "assistant") return messages[i];
+    }
+    return undefined;
+  }, [messages]);
+
+  useEffect(() => {
+    const tracker = tpsTrackerRef.current;
+    if (!active || active.status !== "running") {
+      if (tracker.sessionId && tracker.lastTokens > tracker.startTokens) {
+        const elapsedSec = Math.max(0.25, (Date.now() - tracker.startTime) / 1000);
+        const finalTps = (tracker.lastTokens - tracker.startTokens) / elapsedSec;
+        if (finalTps > 0.2) {
+          const sid = tracker.sessionId;
+          setLastTpsMap((prev) => ({ ...prev, [sid]: finalTps }));
+        }
+      }
+      tpsTrackerRef.current = { startTime: 0, startTokens: 0, lastTokens: 0 };
+      setLiveTps(undefined);
+      return;
+    }
+
+    if (!lastAssistantMsg) return;
+    const tok = estimateTextTokens(lastAssistantMsg.text);
+    const now = Date.now();
+    if (tracker.sessionId !== active.id || tracker.msgId !== lastAssistantMsg.id) {
+      tpsTrackerRef.current = {
+        sessionId: active.id,
+        msgId: lastAssistantMsg.id,
+        startTime: now,
+        startTokens: tok,
+        lastTokens: tok,
+      };
+      return;
+    }
+    if (tok > tracker.lastTokens) {
+      tracker.lastTokens = tok;
+      const elapsedSec = Math.max(0.35, (now - tracker.startTime) / 1000);
+      const rate = (tok - tracker.startTokens) / elapsedSec;
+      if (rate > 0.2) {
+        setLiveTps(rate);
+        setLastTpsMap((prev) => ({ ...prev, [active.id]: rate }));
+      }
+    }
+  }, [active?.id, active?.status, lastAssistantMsg?.id, lastAssistantMsg?.text]);
 
   const isHero = !active || (!activeGroup && messages.length === 0 && !requests.length);
 
@@ -1095,19 +1335,18 @@ function WorkspaceApp() {
     lastSelected.current = selected;
   }, [view, selected, messages.length, messages.at(-1)?.text]);
 
-  const display = (id: string, g?: Group) => {
+  const display = useCallback((id: string, g?: Group) => {
     setSelected(id);
     setGroup(g);
     setStreamScope("room");
     setView("chat");
     setNewGroup(false);
     setHistory(undefined);
-    setDraft("");
     setError("");
-  };
+  }, []);
 
   /** 进入全新聊天窗口（Hero 态），无需先落盘空会话即可直接开聊 */
-  const startFreshChat = (targetWorkspace?: string) => {
+  const startFreshChat = useCallback((targetWorkspace?: string) => {
     if (targetWorkspace) setWorkspace(targetWorkspace);
     setSelected(undefined);
     setGroup(undefined);
@@ -1117,9 +1356,9 @@ function WorkspaceApp() {
     setHistory(undefined);
     setError("");
     requestAnimationFrame(() => composerInput.current?.focus());
-  };
+  }, []);
 
-  async function task<T>(run: () => Promise<T>) {
+  const task = useCallback(async <T,>(run: () => Promise<T>) => {
     setError("");
     try {
       return await run();
@@ -1127,9 +1366,9 @@ function WorkspaceApp() {
       setError(errorText(e));
       return undefined;
     }
-  }
+  }, []);
 
-  async function addDirectory(): Promise<string | undefined> {
+  const addDirectory = useCallback(async (): Promise<string | undefined> => {
     return task(async () => {
       const path = await open({
         directory: true,
@@ -1147,33 +1386,79 @@ function WorkspaceApp() {
         setSelected(undefined);
         setGroup(undefined);
         setView("chat");
+        notify("已添加项目目录", "success");
         requestAnimationFrame(() => composerInput.current?.focus());
         return result.id;
       }
       return undefined;
     });
-  }
+  }, [task, notify]);
 
-  async function openHistory(targetAgent: "codex" | "claude" = "codex") {
-    if (!chosenWorkspace) {
-      const added = await addDirectory();
-      if (!added) return;
-    }
-    const ws = chosenWorkspace || stateRef.current.workspaces[0]?.id;
-    if (!ws) return;
-    setBusy(true);
-    await task(async () => {
-      const sessions = await local<NativeSession[]>({
-        method: "history.list",
-        workspace: ws,
-        agent: targetAgent,
+  const openHistory = useCallback(
+    async (targetAgent: "codex" | "claude" = "codex") => {
+      if (!chosenWorkspace) {
+        const added = await addDirectory();
+        if (!added) return;
+      }
+      const ws = chosenWorkspace || stateRef.current.workspaces[0]?.id;
+      if (!ws) return;
+      setBusy(true);
+      await task(async () => {
+        const sessions = await local<NativeSession[]>({
+          method: "history.list",
+          workspace: ws,
+          agent: targetAgent,
+        });
+        setHistory({ agent: targetAgent, workspace: ws, sessions });
+        setView("chat");
+        setNewGroup(false);
       });
-      setHistory({ agent: targetAgent, workspace: ws, sessions });
-      setView("chat");
-      setNewGroup(false);
-    });
-    setBusy(false);
-  }
+      setBusy(false);
+    },
+    [chosenWorkspace, addDirectory, task],
+  );
+
+  // 绑定用户可自定义的全部全局快捷键
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      const kb = prefs.keybindings;
+      if (matchesShortcut(event, kb.commandPalette)) {
+        event.preventDefault();
+        setPaletteOpen((v) => !v);
+      } else if (matchesShortcut(event, kb.searchSessions)) {
+        event.preventDefault();
+        if (sidebarCollapsed) setSidebarCollapsed(false);
+        requestAnimationFrame(() => searchInput.current?.focus());
+      } else if (matchesShortcut(event, kb.newChat)) {
+        event.preventDefault();
+        startFreshChat();
+      } else if (matchesShortcut(event, kb.toggleSidebar)) {
+        event.preventDefault();
+        setSidebarCollapsed((v) => !v);
+      } else if (matchesShortcut(event, kb.toggleGitPanel)) {
+        event.preventDefault();
+        if (chosenWorkspace) {
+          setView("chat");
+          setShowChanges((v) => !v);
+        }
+      } else if (matchesShortcut(event, kb.openSettings)) {
+        event.preventDefault();
+        setView((v) => (v === "settings" ? "chat" : "settings"));
+      } else if (matchesShortcut(event, kb.toggleTheme)) {
+        event.preventDefault();
+        updatePrefs({ theme: resolvedTheme === "dark" ? "light" : "dark" });
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [
+    prefs.keybindings,
+    sidebarCollapsed,
+    chosenWorkspace,
+    resolvedTheme,
+    startFreshChat,
+    updatePrefs,
+  ]);
 
   async function importSession(record: NativeSession) {
     if (!history) return;
@@ -1187,6 +1472,7 @@ function WorkspaceApp() {
       });
       setHistory(undefined);
       display(id);
+      notify("已导入本地会话", "success");
     });
     setBusy(false);
   }
@@ -1215,8 +1501,69 @@ function WorkspaceApp() {
     });
   }
 
+  // 斜杠指令候选列表与执行
+  const slashMatches = useMemo(() => {
+    if (!prefs.slashCommands || !draft.startsWith("/") || draft.includes("\n")) {
+      return [];
+    }
+    const q = draft.trim().toLowerCase();
+    return SLASH_COMMANDS.filter(
+      (item) => item.cmd.startsWith(q) || item.label.includes(q.slice(1)),
+    );
+  }, [prefs.slashCommands, draft]);
+
+  const runSlashCommand = useCallback(
+    (cmd: string): boolean => {
+      switch (cmd) {
+        case "/new":
+          updateDraft("");
+          startFreshChat();
+          return true;
+        case "/clear":
+          updateDraft("");
+          notify("已清空草稿", "info");
+          return true;
+        case "/git":
+          updateDraft("");
+          if (chosenWorkspace) setShowChanges((v) => !v);
+          else notify("请先选择一个项目目录", "info");
+          return true;
+        case "/group":
+          updateDraft("");
+          setView("chat");
+          setHistory(undefined);
+          setNewGroup(true);
+          return true;
+        case "/history":
+          updateDraft("");
+          void openHistory(currentAgent === "claude" ? "claude" : "codex");
+          return true;
+        case "/usage":
+          updateDraft("");
+          setSettingsTab("usage");
+          setView("settings");
+          return true;
+        case "/settings":
+          updateDraft("");
+          setView("settings");
+          return true;
+        default:
+          return false;
+      }
+    },
+    [
+      updateDraft,
+      startFreshChat,
+      chosenWorkspace,
+      notify,
+      openHistory,
+      currentAgent,
+    ],
+  );
+
   /**
    * 统一发送逻辑（参考 codex-host）：
+   * - 支持斜杠指令直接触发；
    * - 如果尚未创建会话（Hero 态），自动确保有工作目录 -> 按当前所选 Agent/Model/Effort 创建会话 -> 立即发送；
    * - 如果已有群聊或单聊，直接向当前会话发送。
    */
@@ -1224,6 +1571,9 @@ function WorkspaceApp() {
     e.preventDefault();
     const text = draft.trim();
     if (!text || busy) return;
+    if (prefs.slashCommands && text.startsWith("/") && !text.includes(" ")) {
+      if (runSlashCommand(text.toLowerCase())) return;
+    }
     setBusy(true);
     await task(async () => {
       if (activeGroup) {
@@ -1231,7 +1581,7 @@ function WorkspaceApp() {
           accepted: number;
           failed: { agent: AgentId; error: string }[];
         }>({ method: "group.send", group: activeGroup.id, text });
-        if (result.accepted) setDraft("");
+        if (result.accepted) updateDraft("");
         if (result.failed.length)
           throw new Error(
             result.failed
@@ -1261,7 +1611,7 @@ function WorkspaceApp() {
       }
 
       await local({ method: "send", session: sessionId, text });
-      setDraft("");
+      updateDraft("");
     });
     setBusy(false);
   }
@@ -1279,7 +1629,7 @@ function WorkspaceApp() {
         agent: active.agent,
         model,
         effort: nextEffort,
-        handoff: true,
+        handoff: prefs.autoHandoffContext,
       }),
     );
   }
@@ -1362,13 +1712,8 @@ function WorkspaceApp() {
       const tab = event.payload;
       if (tab === "chat") {
         setView("chat");
-      } else if (
-        tab === "general" ||
-        tab === "agents" ||
-        tab === "devices" ||
-        tab === "usage"
-      ) {
-        setSettingsTab(tab);
+      } else if (SETTINGS_SECTIONS.some((sec) => sec.id === tab)) {
+        setSettingsTab(tab as SettingsSectionId);
         setView("settings");
       }
     });
@@ -1378,27 +1723,263 @@ function WorkspaceApp() {
     };
   }, []);
 
+  // 按偏好排序项目目录
+  const sortedWorkspaces = useMemo(() => {
+    const list = [...state.workspaces];
+    if (prefs.projectSortOrder === "name") {
+      return list.sort((a, b) => a.name.localeCompare(b.name));
+    }
+    const latestMap = new Map<string, number>();
+    for (const s of state.sessions) {
+      const prev = latestMap.get(s.workspace) ?? 0;
+      if (s.updatedAt > prev) latestMap.set(s.workspace, s.updatedAt);
+    }
+    return list.sort(
+      (a, b) => (latestMap.get(b.id) ?? 0) - (latestMap.get(a.id) ?? 0),
+    );
+  }, [state.workspaces, state.sessions, prefs.projectSortOrder]);
+
+  // 进行中置顶区（Working Shelf）：所有 running / waiting 会话
+  const workingSessions = useMemo(
+    () =>
+      state.sessions.filter(
+        (s) => !s.group && (s.status === "running" || s.status === "waiting"),
+      ),
+    [state.sessions],
+  );
+
+  // 平铺列表模式下的会话排序
+  const flatSessions = useMemo(() => {
+    return state.sessions
+      .filter(
+        (s) =>
+          !s.group &&
+          (!search ||
+            `${s.title} ${agentOf(s.agent).name}`
+              .toLocaleLowerCase()
+              .includes(search)),
+      )
+      .sort((a, b) => b.updatedAt - a.updatedAt);
+  }, [state.sessions, search]);
+
+  // 命令面板动作集
+  const paletteActions = useMemo<PaletteAction[]>(() => {
+    const list: PaletteAction[] = [
+      {
+        id: "cmd:new-chat",
+        title: "新建对话",
+        subtitle: "返回 Hero 界面直接向 Agent 提问",
+        group: "快捷操作",
+        shortcut: prefs.keybindings.newChat,
+        icon: <PlusIcon size={14} />,
+        run: () => startFreshChat(),
+      },
+      {
+        id: "cmd:add-dir",
+        title: "添加项目工作目录",
+        subtitle: "选择本地文件夹加入侧边栏项目树",
+        group: "快捷操作",
+        icon: <FolderIcon size={14} />,
+        run: () => void addDirectory(),
+      },
+      {
+        id: "cmd:new-group",
+        title: "新建多 Agent 群聊",
+        subtitle: "组合多个 Agent 在同一项目协作",
+        group: "快捷操作",
+        icon: <UsersIcon size={14} />,
+        run: () => {
+          setView("chat");
+          setHistory(undefined);
+          setNewGroup(true);
+        },
+      },
+      {
+        id: "cmd:import-history",
+        title: "导入本地 CLI 历史会话",
+        subtitle: "读取 Codex / Claude Code 本地历史记录",
+        group: "快捷操作",
+        icon: <HistoryIcon size={14} />,
+        run: () =>
+          void openHistory(currentAgent === "claude" ? "claude" : "codex"),
+      },
+      {
+        id: "cmd:toggle-git",
+        title: showChanges ? "关闭 Git 变更面板" : "打开 Git 变更面板",
+        subtitle: "查看当前工作目录文件状态与代码 Diff",
+        group: "快捷操作",
+        shortcut: prefs.keybindings.toggleGitPanel,
+        icon: <GitBranchIcon size={14} />,
+        run: () => {
+          if (chosenWorkspace) {
+            setView("chat");
+            setShowChanges((v) => !v);
+          } else {
+            notify("请先添加并选择一个项目目录", "info");
+          }
+        },
+      },
+      {
+        id: "cmd:toggle-theme",
+        title: resolvedTheme === "dark" ? "切换浅色外观" : "切换深色外观",
+        group: "外观与视图",
+        shortcut: prefs.keybindings.toggleTheme,
+        icon:
+          resolvedTheme === "dark" ? (
+            <SunIcon size={14} />
+          ) : (
+            <MoonIcon size={14} />
+          ),
+        run: () =>
+          updatePrefs({ theme: resolvedTheme === "dark" ? "light" : "dark" }),
+      },
+      {
+        id: "cmd:toggle-sidebar",
+        title: sidebarCollapsed ? "展开侧边栏" : "折叠侧边栏",
+        group: "外观与视图",
+        shortcut: prefs.keybindings.toggleSidebar,
+        icon: <SidebarToggleIcon size={14} />,
+        run: () => setSidebarCollapsed((v) => !v),
+      },
+    ];
+
+    for (const sec of SETTINGS_SECTIONS) {
+      const Icon = sec.icon;
+      list.push({
+        id: `settings:${sec.id}`,
+        title: `设置 · ${sec.title}`,
+        subtitle: sec.description,
+        group: "设置直达",
+        keywords: sec.keywords,
+        icon: <Icon size={14} />,
+        run: () => {
+          setSettingsTab(sec.id);
+          setView("settings");
+        },
+      });
+    }
+
+    for (const ws of sortedWorkspaces) {
+      list.push({
+        id: `ws:${ws.id}`,
+        title: ws.name,
+        subtitle: ws.path,
+        group: "项目目录",
+        icon: <FolderIcon size={14} />,
+        run: () => startFreshChat(ws.id),
+      });
+    }
+
+    for (const s of state.sessions.filter((x) => !x.group).slice(0, 12)) {
+      list.push({
+        id: `session:${s.id}`,
+        title: s.title,
+        subtitle: `${agentOf(s.agent).name} · ${statusLabel(s.status)}`,
+        group: "近期会话",
+        icon: <Mark id={s.agent} />,
+        run: () => {
+          setWorkspace(s.workspace);
+          display(s.id);
+        },
+      });
+    }
+
+    return list;
+  }, [
+    prefs.keybindings,
+    startFreshChat,
+    addDirectory,
+    openHistory,
+    currentAgent,
+    showChanges,
+    chosenWorkspace,
+    notify,
+    resolvedTheme,
+    updatePrefs,
+    sidebarCollapsed,
+    sortedWorkspaces,
+    state.sessions,
+    display,
+  ]);
+
   const composerLocked =
     !!active && (active.status === "running" || active.status === "waiting");
+  const sendHint = prefs.sendShortcut === "enter" ? "↵ 发送" : "⌘↵ 发送";
 
   const composerNode = (
     <form className="compose" onSubmit={send}>
+      {slashMatches.length > 0 && (
+        <div className="slash-menu" role="listbox" aria-label="斜杠快捷指令">
+          {slashMatches.map((item, idx) => (
+            <button
+              key={item.cmd}
+              type="button"
+              role="option"
+              aria-selected={idx === slashIndex}
+              className={`slash-item ${idx === slashIndex ? "is-active" : ""}`}
+              onMouseEnter={() => setSlashIndex(idx)}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                runSlashCommand(item.cmd);
+              }}
+            >
+              <code className="slash-cmd">{item.cmd}</code>
+              <strong>{item.label}</strong>
+              <small>{item.description}</small>
+            </button>
+          ))}
+        </div>
+      )}
+
       <textarea
         ref={composerInput}
         rows={isHero ? 3 : 2}
         aria-label="消息"
         placeholder={
           activeGroup
-            ? "发给所有成员，或用 @codex、@claude 指定成员（⌘↵ 发送）"
+            ? `发给所有成员，或用 @codex、@claude 指定成员（${sendHint}）`
             : chosenWorkspaceObj
-              ? `在 ${chosenWorkspaceObj.name} 中向 ${agentOf(currentAgent).name} 提问或布置任务…（⌘↵ 发送）`
-              : `输入任务内容，发送时将提示选择项目目录…（⌘↵ 发送）`
+              ? `在 ${chosenWorkspaceObj.name} 中向 ${agentOf(currentAgent).name} 提问，输入 / 调出指令…（${sendHint}）`
+              : `输入任务内容，输入 / 调出指令，发送时提示选择项目目录…（${sendHint}）`
         }
         value={draft}
-        onChange={(e) => setDraft(e.target.value)}
+        onChange={(e) => {
+          updateDraft(e.target.value);
+          setSlashIndex(0);
+        }}
         onKeyDown={(e) => {
           if (e.nativeEvent.isComposing) return;
-          if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+          if (slashMatches.length > 0) {
+            if (e.key === "ArrowDown") {
+              e.preventDefault();
+              setSlashIndex((i) => (i + 1) % slashMatches.length);
+              return;
+            }
+            if (e.key === "ArrowUp") {
+              e.preventDefault();
+              setSlashIndex(
+                (i) => (i - 1 + slashMatches.length) % slashMatches.length,
+              );
+              return;
+            }
+            if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) {
+              e.preventDefault();
+              const chosen = slashMatches[slashIndex] ?? slashMatches[0];
+              if (chosen) runSlashCommand(chosen.cmd);
+              return;
+            }
+            if (e.key === "Escape") {
+              e.preventDefault();
+              updateDraft("");
+              return;
+            }
+          }
+          if (prefs.sendShortcut === "enter") {
+            if (e.key === "Enter" && !e.shiftKey && !e.metaKey && !e.ctrlKey) {
+              e.preventDefault();
+              e.currentTarget.form?.requestSubmit();
+            }
+          } else if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
             e.preventDefault();
             e.currentTarget.form?.requestSubmit();
           }
@@ -1411,6 +1992,7 @@ function WorkspaceApp() {
             infos={state.agents}
             bound={!!active && messages.length > 0}
             disabled={composerLocked || !!activeGroup}
+            defaultHandoffContext={prefs.autoHandoffContext}
             renderMark={(id, info) => <Mark id={id} info={info} />}
             onPickDraft={(id) => {
               setDraftAgent(id);
@@ -1430,6 +2012,7 @@ function WorkspaceApp() {
             infos={state.agents}
             modelId={currentModelId}
             effort={currentEffort}
+            effortDisplay={prefs.effortDisplay}
             starredModels={state.starredModels ?? []}
             disabled={composerLocked || !!activeGroup}
             onSelectModel={handleSelectModel}
@@ -1452,7 +2035,29 @@ function WorkspaceApp() {
           )}
         </div>
 
-        <div className="actions">
+        <div className="actions compose-right-tools">
+          {/* 发送按钮左侧的紧凑小图表组：鼠标经过自动弹窗显示额度、CH、tok/s、费用与上下文详情 */}
+          {prefs.showUsageDock && (
+            <ComposerUsageDock
+              agentId={currentAgent}
+              agentInfo={currentAgentInfo}
+              modelId={currentModelId}
+              messages={messages}
+              liveTps={liveTps}
+              lastTps={active ? lastTpsMap[active.id] : undefined}
+              onOpenUsage={() => {
+                setSettingsTab("usage");
+                setView("settings");
+              }}
+              onRefreshQuota={async () => {
+                await task(() =>
+                  local({ method: "agent.refresh", agent: currentAgent }),
+                );
+                notify("已刷新额度与余额快照", "info");
+              }}
+            />
+          )}
+
           {composerLocked && active && (
             <button
               type="button"
@@ -1468,7 +2073,7 @@ function WorkspaceApp() {
           )}
           <button
             className="compose-send-btn"
-            title="发送消息 (⌘↵)"
+            title={`发送消息 (${sendHint})`}
             aria-label="发送"
             disabled={
               !draft.trim() || busy || (!activeGroup && composerLocked)
@@ -1483,11 +2088,15 @@ function WorkspaceApp() {
 
   return (
     <div className={`frame ${sidebarCollapsed ? "sidebar-collapsed" : ""}`}>
-      {/* 侧边栏（参考 codex-host SidebarRoot + WorkspaceBrowser 树形结构） */}
+      {/* 侧边栏（融合 codex-host 工作目录树 + t3code Working Shelf） */}
       <aside className={`sidebar ${sidebarCollapsed ? "is-collapsed" : ""}`}>
         <div className="sidebar-top">
           <div className="brand">
-            <BrandLogo size={32} className="brand-mark" alt={sidebarCollapsed ? "CodexHUD" : ""} />
+            <BrandLogo
+              size={32}
+              className="brand-mark"
+              alt={sidebarCollapsed ? "CodexHUD" : ""}
+            />
             {!sidebarCollapsed && (
               <div className="brand-copy">
                 <b>CodexHUD</b>
@@ -1511,20 +2120,34 @@ function WorkspaceApp() {
           <button
             type="button"
             className={`nav ${view === "chat" && !active ? "active" : ""}`}
-            title="新建会话 (⌘N)"
+            title={`新建会话 (${formatShortcut(prefs.keybindings.newChat)})`}
             onClick={() => startFreshChat()}
           >
             <PlusIcon size={15} />
             {!sidebarCollapsed && (
               <>
                 <span className="nav-label">新建会话</span>
-                <kbd className="nav-kbd">⌘N</kbd>
+                <kbd className="nav-kbd">
+                  {formatShortcut(prefs.keybindings.newChat)}
+                </kbd>
               </>
             )}
           </button>
 
           {!sidebarCollapsed && (
             <>
+              <button
+                type="button"
+                className="nav"
+                title={`命令面板 (${formatShortcut(prefs.keybindings.commandPalette)})`}
+                onClick={() => setPaletteOpen(true)}
+              >
+                <CommandIcon size={15} />
+                <span className="nav-label">命令面板</span>
+                <kbd className="nav-kbd">
+                  {formatShortcut(prefs.keybindings.commandPalette)}
+                </kbd>
+              </button>
               <button
                 type="button"
                 className={`nav ${newGroup ? "active" : ""}`}
@@ -1567,11 +2190,56 @@ function WorkspaceApp() {
                 value={sessionSearch}
                 onChange={(event) => setSessionSearch(event.target.value)}
               />
-              {!sessionSearch && <kbd className="session-search-kbd">⌘K</kbd>}
+              {!sessionSearch && (
+                <kbd className="session-search-kbd">
+                  {formatShortcut(prefs.keybindings.searchSessions)}
+                </kbd>
+              )}
             </div>
 
+            {/* 进行中置顶区（Working Shelf，参考 t3code） */}
+            {prefs.sidebarWorkingShelf && workingSessions.length > 0 && (
+              <div className="working-shelf">
+                <div className="side-title">
+                  <span>进行中 · {workingSessions.length}</span>
+                </div>
+                <div className="working-shelf-list">
+                  {workingSessions.map((s) => {
+                    const wsName = state.workspaces.find(
+                      (w) => w.id === s.workspace,
+                    )?.name;
+                    return (
+                      <button
+                        type="button"
+                        key={s.id}
+                        className={`side-item working-item ${
+                          s.id === selected ? "selected" : ""
+                        }`}
+                        onClick={() => {
+                          setWorkspace(s.workspace);
+                          display(s.id);
+                        }}
+                      >
+                        <Mark id={s.agent} />
+                        <span className="working-item-copy">
+                          <span className="side-item-label">{s.title}</span>
+                          {wsName && <small>{wsName}</small>}
+                        </span>
+                        <i
+                          className={`status ${s.status}`}
+                          aria-hidden="true"
+                        />
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             <div className="side-title">
-              <span>项目与会话</span>
+              <span>
+                {prefs.sidebarGrouping === "flat" ? "全部会话" : "项目与会话"}
+              </span>
               <button
                 type="button"
                 className="icon-btn"
@@ -1583,7 +2251,7 @@ function WorkspaceApp() {
               </button>
             </div>
 
-            {/* 工作目录嵌套会话树 */}
+            {/* 工作目录嵌套会话树 或 平铺列表 */}
             <div className="workspace-tree">
               {!state.workspaces.length && (
                 <button
@@ -1596,119 +2264,159 @@ function WorkspaceApp() {
                 </button>
               )}
 
-              {state.workspaces.map((w) => {
-                const wsGroups = state.groups.filter(
-                  (g) =>
-                    g.workspace === w.id &&
-                    (!search || g.title.toLocaleLowerCase().includes(search)),
-                );
-                const wsSessions = state.sessions.filter(
-                  (s) =>
-                    !s.group &&
-                    s.workspace === w.id &&
-                    (!search ||
-                      `${s.title} ${agentOf(s.agent).name}`
-                        .toLocaleLowerCase()
-                        .includes(search)),
-                );
-                if (search && !wsGroups.length && !wsSessions.length) {
-                  return null;
-                }
-                const isCollapsed = Boolean(collapsedDirs[w.id]) && !search;
-                const isSelectedWs = w.id === chosenWorkspace;
-                const totalCount = wsGroups.length + wsSessions.length;
-
-                return (
-                  <div className="ws-branch" key={w.id}>
-                    <div
-                      className={`ws-branch-head ${
-                        isSelectedWs ? "is-current" : ""
-                      }`}
-                    >
+              {prefs.sidebarGrouping === "flat"
+                ? flatSessions.map((s) => {
+                    const wsName = state.workspaces.find(
+                      (w) => w.id === s.workspace,
+                    )?.name;
+                    return (
                       <button
                         type="button"
-                        className="ws-branch-toggle"
-                        title={w.path}
+                        key={s.id}
+                        title={s.title}
+                        className={`side-item ${
+                          s.id === selected ? "selected" : ""
+                        }`}
                         onClick={() => {
-                          setWorkspace(w.id);
-                          setCollapsedDirs((prev) => ({
-                            ...prev,
-                            [w.id]: !prev[w.id],
-                          }));
+                          setWorkspace(s.workspace);
+                          display(s.id);
                         }}
                       >
-                        <ChevronRightIcon
-                          size={12}
-                          className={`ws-chevron ${
-                            isCollapsed ? "" : "is-open"
-                          }`}
-                        />
-                        <FolderIcon size={13} className="ws-folder-icon" />
-                        <span className="ws-name">{w.name}</span>
-                        {totalCount > 0 && (
-                          <span className="ws-count">{totalCount}</span>
+                        <Mark id={s.agent} />
+                        <span className="working-item-copy">
+                          <span className="side-item-label">{s.title}</span>
+                          {wsName && <small>{wsName}</small>}
+                        </span>
+                        {s.status !== "idle" && (
+                          <i
+                            className={`status ${s.status}`}
+                            aria-hidden="true"
+                          />
                         )}
                       </button>
-                      <button
-                        type="button"
-                        className="ws-new-btn"
-                        title={`在 ${w.name} 新建会话`}
-                        aria-label={`在 ${w.name} 新建会话`}
-                        onClick={() => startFreshChat(w.id)}
-                      >
-                        <PlusIcon size={13} />
-                      </button>
-                    </div>
+                    );
+                  })
+                : sortedWorkspaces.map((w) => {
+                    const wsGroups = state.groups.filter(
+                      (g) =>
+                        g.workspace === w.id &&
+                        (!search ||
+                          g.title.toLocaleLowerCase().includes(search)),
+                    );
+                    const wsSessions = state.sessions.filter(
+                      (s) =>
+                        !s.group &&
+                        s.workspace === w.id &&
+                        (!search ||
+                          `${s.title} ${agentOf(s.agent).name}`
+                            .toLocaleLowerCase()
+                            .includes(search)),
+                    );
+                    if (search && !wsGroups.length && !wsSessions.length) {
+                      return null;
+                    }
+                    const isCollapsed = Boolean(collapsedDirs[w.id]) && !search;
+                    const isSelectedWs = w.id === chosenWorkspace;
+                    const totalCount = wsGroups.length + wsSessions.length;
 
-                    {!isCollapsed && (
-                      <div className="ws-branch-children">
-                        {wsGroups.map((g) => (
+                    return (
+                      <div className="ws-branch" key={w.id}>
+                        <div
+                          className={`ws-branch-head ${
+                            isSelectedWs ? "is-current" : ""
+                          }`}
+                        >
                           <button
                             type="button"
-                            className={`side-item tree-item ${
-                              activeGroup?.id === g.id ? "selected" : ""
-                            }`}
-                            key={g.id}
+                            className="ws-branch-toggle"
+                            title={w.path}
                             onClick={() => {
                               setWorkspace(w.id);
-                              display(g.members[0], g);
+                              setCollapsedDirs((prev) => ({
+                                ...prev,
+                                [w.id]: !prev[w.id],
+                              }));
                             }}
                           >
-                            <UsersIcon size={13} className="side-item-icon" />
-                            <span className="side-item-label">{g.title}</span>
-                          </button>
-                        ))}
-                        {wsSessions.map((s) => (
-                          <button
-                            type="button"
-                            key={s.id}
-                            title={s.title}
-                            className={`side-item tree-item ${
-                              s.id === selected ? "selected" : ""
-                            }`}
-                            onClick={() => {
-                              setWorkspace(w.id);
-                              display(s.id);
-                            }}
-                          >
-                            <Mark id={s.agent} />
-                            <span className="side-item-label">{s.title}</span>
-                            {s.status !== "idle" && (
-                              <i
-                                className={`status ${s.status}`}
-                                aria-hidden="true"
-                              />
+                            <ChevronRightIcon
+                              size={12}
+                              className={`ws-chevron ${
+                                isCollapsed ? "" : "is-open"
+                              }`}
+                            />
+                            <FolderIcon size={13} className="ws-folder-icon" />
+                            <span className="ws-name">{w.name}</span>
+                            {totalCount > 0 && (
+                              <span className="ws-count">{totalCount}</span>
                             )}
                           </button>
-                        ))}
-                        {!totalCount && (
-                          <span className="ws-branch-none">暂无会话</span>
+                          <button
+                            type="button"
+                            className="ws-new-btn"
+                            title={`在 ${w.name} 新建会话`}
+                            aria-label={`在 ${w.name} 新建会话`}
+                            onClick={() => startFreshChat(w.id)}
+                          >
+                            <PlusIcon size={13} />
+                          </button>
+                        </div>
+
+                        {!isCollapsed && (
+                          <div className="ws-branch-children">
+                            {wsGroups.map((g) => (
+                              <button
+                                type="button"
+                                className={`side-item tree-item ${
+                                  activeGroup?.id === g.id ? "selected" : ""
+                                }`}
+                                key={g.id}
+                                onClick={() => {
+                                  setWorkspace(w.id);
+                                  display(g.members[0], g);
+                                }}
+                              >
+                                <UsersIcon
+                                  size={13}
+                                  className="side-item-icon"
+                                />
+                                <span className="side-item-label">
+                                  {g.title}
+                                </span>
+                              </button>
+                            ))}
+                            {wsSessions.map((s) => (
+                              <button
+                                type="button"
+                                key={s.id}
+                                title={s.title}
+                                className={`side-item tree-item ${
+                                  s.id === selected ? "selected" : ""
+                                }`}
+                                onClick={() => {
+                                  setWorkspace(w.id);
+                                  display(s.id);
+                                }}
+                              >
+                                <Mark id={s.agent} />
+                                <span className="side-item-label">
+                                  {s.title}
+                                </span>
+                                {s.status !== "idle" && (
+                                  <i
+                                    className={`status ${s.status}`}
+                                    aria-hidden="true"
+                                  />
+                                )}
+                              </button>
+                            ))}
+                            {!totalCount && (
+                              <span className="ws-branch-none">暂无会话</span>
+                            )}
+                          </div>
                         )}
                       </div>
-                    )}
-                  </div>
-                );
-              })}
+                    );
+                  })}
             </div>
           </>
         )}
@@ -1719,7 +2427,7 @@ function WorkspaceApp() {
               type="button"
               className={`nav ${view === "settings" ? "active" : ""}`}
               aria-pressed={view === "settings"}
-              title="设置"
+              title={`设置 (${formatShortcut(prefs.keybindings.openSettings)})`}
               onClick={() => setView("settings")}
             >
               <SettingsIcon size={15} />
@@ -1728,13 +2436,21 @@ function WorkspaceApp() {
             <button
               type="button"
               className="icon-btn"
-              title={theme === "dark" ? "切换浅色主题" : "切换深色主题"}
-              aria-label={theme === "dark" ? "切换浅色主题" : "切换深色主题"}
+              title={resolvedTheme === "dark" ? "切换浅色主题" : "切换深色主题"}
+              aria-label={
+                resolvedTheme === "dark" ? "切换浅色主题" : "切换深色主题"
+              }
               onClick={() =>
-                setTheme((t) => (t === "dark" ? "light" : "dark"))
+                updatePrefs({
+                  theme: resolvedTheme === "dark" ? "light" : "dark",
+                })
               }
             >
-              {theme === "dark" ? <SunIcon size={15} /> : <MoonIcon size={15} />}
+              {resolvedTheme === "dark" ? (
+                <SunIcon size={15} />
+              ) : (
+                <MoonIcon size={15} />
+              )}
             </button>
           </div>
           {!sidebarCollapsed && (
@@ -1754,33 +2470,40 @@ function WorkspaceApp() {
 
       {/* 主工作区 */}
       <section className="main">
-        <header className="topbar">
-          <div className="topbar-title">
-            {view === "chat" && active && !activeGroup && (
-              <Mark id={active.agent} />
-            )}
-            <h1>
-              {view === "chat"
-                ? activeGroup?.title ??
-                  (active && !isHero ? active.title : "新对话")
-                : settingsTabs.find((t) => t.id === settingsTab)?.title}
-            </h1>
-            {view === "chat" && chosenWorkspaceObj && !isHero && (
-              <span className="topbar-pill" title={chosenWorkspaceObj.path}>
-                <FolderIcon size={11} />
-                {chosenWorkspaceObj.name}
-              </span>
-            )}
-            {view === "chat" && activeGroup && (
-              <span className="topbar-pill">
-                <UsersIcon size={11} />
-                群聊 · {activeGroup.members.length}
-              </span>
-            )}
-          </div>
+        {view === "chat" && (
+          <header className="topbar">
+            <div className="topbar-title">
+              {active && !activeGroup && <Mark id={active.agent} />}
+              <h1>
+                {activeGroup?.title ??
+                  (active && !isHero ? active.title : "新对话")}
+              </h1>
+              {chosenWorkspaceObj && !isHero && (
+                <span className="topbar-pill" title={chosenWorkspaceObj.path}>
+                  <FolderIcon size={11} />
+                  {chosenWorkspaceObj.name}
+                </span>
+              )}
+              {activeGroup && (
+                <span className="topbar-pill">
+                  <UsersIcon size={11} />
+                  群聊 · {activeGroup.members.length}
+                </span>
+              )}
+            </div>
 
-          {view === "chat" && (
             <div className="actions">
+              <button
+                type="button"
+                className="ghost"
+                title={`打开命令面板 (${formatShortcut(prefs.keybindings.commandPalette)})`}
+                onClick={() => setPaletteOpen(true)}
+              >
+                <CommandIcon size={13} />
+                <kbd className="topbar-kbd">
+                  {formatShortcut(prefs.keybindings.commandPalette)}
+                </kbd>
+              </button>
               <button
                 type="button"
                 className={`ghost ${showChanges ? "is-active" : ""}`}
@@ -1792,8 +2515,8 @@ function WorkspaceApp() {
                 Git 变更
               </button>
             </div>
-          )}
-        </header>
+          </header>
+        )}
 
         {(error || connectionError) && (
           <div className="error banner" role="alert">
@@ -1802,100 +2525,38 @@ function WorkspaceApp() {
         )}
 
         {view === "settings" && (
-          <>
-            <nav className="settings-tabs" aria-label="设置分类">
-              <div className="segmented-group">
-                {settingsTabs.map((tab) => {
-                  const Icon = tab.icon;
-                  return (
-                    <button
-                      type="button"
-                      key={tab.id}
-                      aria-pressed={settingsTab === tab.id}
-                      className={`segmented-btn ${
-                        settingsTab === tab.id ? "chosen" : ""
-                      }`}
-                      onClick={() => setSettingsTab(tab.id)}
-                    >
-                      <Icon size={13} />
-                      {tab.title}
-                    </button>
-                  );
-                })}
-              </div>
-            </nav>
-
-            {settingsTab === "general" && (
-              <div className="settings-scroll">
-                <div className="settings-container">
-                  <div className="settings-head">
-                    <div>
-                      <h2>界面与浮层</h2>
-                      <p>配置桌面工作台主题与屏幕顶部灵动岛行为。</p>
-                    </div>
-                  </div>
-                  <div className="settings-list">
-                    <div className="setting-row">
-                      <div className="setting-name">
-                        <b>外观主题</b>
-                        <small>在深色与浅色模式之间切换主工作台界面。</small>
-                      </div>
-                      <div className="segmented-group">
-                        <button
-                          type="button"
-                          className={`segmented-btn ${
-                            theme === "dark" ? "chosen" : ""
-                          }`}
-                          onClick={() => setTheme("dark")}
-                        >
-                          <MoonIcon size={12} />
-                          深色
-                        </button>
-                        <button
-                          type="button"
-                          className={`segmented-btn ${
-                            theme === "light" ? "chosen" : ""
-                          }`}
-                          onClick={() => setTheme("light")}
-                        >
-                          <SunIcon size={12} />
-                          浅色
-                        </button>
-                      </div>
-                    </div>
-                    <div className="setting-row">
-                      <div className="setting-name">
-                        <b>屏幕顶部灵动岛</b>
-                        <small>
-                          常驻屏幕顶部显示 Agent 状态、剩余额度与快捷审批，鼠标经过自动展开、移走自动隐藏。
-                        </small>
-                      </div>
-                      <AgentSwitch
-                        name="灵动岛"
-                        enabled={island}
-                        pending={false}
-                        change={(visible) => {
-                          localStorage.setItem(
-                            "island",
-                            visible ? "on" : "hidden",
-                          );
-                          setIsland(visible);
-                        }}
-                      />
-                    </div>
-                  </div>
-                </div>
-              </div>
+          <SettingsCenter
+            state={state}
+            connectionError={connectionError}
+            prefs={prefs}
+            onUpdatePrefs={updatePrefs}
+            onUpdateKeybinding={updateKeybinding}
+            onResetPrefs={resetPrefs}
+            activeSection={settingsTab}
+            onSelectSection={setSettingsTab}
+            onClose={() => setView("chat")}
+            island={island}
+            onToggleIsland={(visible) => {
+              localStorage.setItem("island", visible ? "on" : "hidden");
+              setIsland(visible);
+            }}
+            chosenWorkspace={chosenWorkspace}
+            onOpenWorkspaceChat={(wsId) => startFreshChat(wsId)}
+            onAddDirectory={addDirectory}
+            onClearDrafts={clearAllDrafts}
+            onNotify={notify}
+            renderSwitch={({ name, enabled, pending = false, change }) => (
+              <AgentSwitch
+                name={name}
+                enabled={enabled}
+                pending={pending}
+                change={change}
+              />
             )}
-
-            {settingsTab === "agents" && (
-              <AgentPanel state={state} task={task} />
-            )}
-            {settingsTab === "devices" && (
-              <CloudPanel state={state} task={task} />
-            )}
-            {settingsTab === "usage" && <UsagePanel infos={state.agents} />}
-          </>
+            renderAgentsPanel={() => <AgentPanel state={state} task={task} />}
+            renderDevicesPanel={() => <CloudPanel state={state} task={task} />}
+            renderUsagePanel={() => <UsagePanel infos={state.agents} />}
+          />
         )}
 
         {view === "chat" && (
@@ -2089,13 +2750,37 @@ function WorkspaceApp() {
                         setShowScrollBottom(dist > 180);
                       }}
                     >
-                      {messages.map((m) => (
-                        <MessageCard
-                          key={m.id}
-                          message={m}
-                          agent={m.agent ?? active?.agent}
-                        />
-                      ))}
+                      {messages
+                        .filter(
+                          (m) =>
+                            !(
+                              prefs.toolCallVisibility === "hidden" &&
+                              m.role === "tool"
+                            ),
+                        )
+                        .map((m) => (
+                          <MessageCard
+                            key={m.id}
+                            message={m}
+                            agent={m.agent ?? active?.agent}
+                            timestampFormat={prefs.timestampFormat}
+                            toolVisibility={prefs.toolCallVisibility}
+                            onCopy={(text) => {
+                              void navigator.clipboard
+                                .writeText(text)
+                                .then(() => notify("已复制到剪贴板", "success"))
+                                .catch(() => notify("复制失败", "error"));
+                            }}
+                            onEditPrompt={
+                              m.role === "user"
+                                ? (text) => {
+                                    updateDraft(text);
+                                    composerInput.current?.focus();
+                                  }
+                                : undefined
+                            }
+                          />
+                        ))}
 
                       {requests.map((request) => (
                         <ApprovalCard
@@ -2143,11 +2828,39 @@ function WorkspaceApp() {
                 workspaceName={chosenWorkspaceObj?.name ?? ""}
                 load={local}
                 close={() => setShowChanges(false)}
+                layout={prefs.diffLayout}
+                wordWrap={prefs.diffWordWrap}
+                onToggleLayout={() =>
+                  updatePrefs({
+                    diffLayout:
+                      prefs.diffLayout === "split" ? "unified" : "split",
+                  })
+                }
+                onToggleWrap={() =>
+                  updatePrefs({ diffWordWrap: !prefs.diffWordWrap })
+                }
+                onCopied={(msg) => notify(msg, "success")}
               />
             )}
           </div>
         )}
       </section>
+
+      <CommandPalette
+        open={paletteOpen}
+        actions={paletteActions}
+        onClose={() => setPaletteOpen(false)}
+      />
+
+      {toasts.length > 0 && (
+        <div className="toast-stack" role="status" aria-live="polite">
+          {toasts.map((t) => (
+            <div key={t.id} className={`toast-item is-${t.tone}`}>
+              <span>{t.message}</span>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -2161,17 +2874,57 @@ function statusLabel(status: Session["status"]) {
   }[status];
 }
 
+type TextBlock =
+  | { kind: "text"; content: string }
+  | { kind: "code"; lang: string; content: string };
+
+/** 轻量切分 Markdown 围栏代码块，保持零外部依赖 */
+function parseCodeBlocks(text: string): TextBlock[] {
+  const regex = /```([a-zA-Z0-9_+-]*)\n([\s\S]*?)```/g;
+  const blocks: TextBlock[] = [];
+  let cursor = 0;
+  let match: RegExpExecArray | null;
+  while ((match = regex.exec(text)) !== null) {
+    if (match.index > cursor) {
+      blocks.push({ kind: "text", content: text.slice(cursor, match.index) });
+    }
+    blocks.push({
+      kind: "code",
+      lang: match[1] || "code",
+      content: match[2].replace(/\n$/, ""),
+    });
+    cursor = regex.lastIndex;
+  }
+  if (cursor < text.length) {
+    blocks.push({ kind: "text", content: text.slice(cursor) });
+  }
+  return blocks.length ? blocks : [{ kind: "text", content: text }];
+}
+
 function MessageCard({
   message,
   agent,
+  timestampFormat,
+  toolVisibility,
+  onCopy,
+  onEditPrompt,
 }: {
   message: Message;
   agent?: AgentId;
+  timestampFormat: TimeFormatPreset;
+  toolVisibility: ToolCallVisibility;
+  onCopy: (text: string) => void;
+  onEditPrompt?: (text: string) => void;
 }) {
-  const timeText = new Date(message.createdAt).toLocaleTimeString([], {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  const [toolExpanded, setToolExpanded] = useState(
+    toolVisibility === "expanded",
+  );
+
+  useEffect(() => {
+    setToolExpanded(toolVisibility === "expanded");
+  }, [toolVisibility]);
+
+  const timeText = formatTimeByPreference(message.createdAt, timestampFormat);
 
   if (message.role === "system") {
     return (
@@ -2187,11 +2940,60 @@ function MessageCard({
     );
   }
 
+  if (message.role === "tool") {
+    const firstLine = message.text.split("\n")[0]?.slice(0, 96) ?? "";
+    const lineCount = message.text.split("\n").length;
+    return (
+      <article className="message tool">
+        <header
+          className="tool-toggle-head"
+          onClick={() => setToolExpanded((v) => !v)}
+        >
+          <ChevronRightIcon
+            size={12}
+            className={`ws-chevron ${toolExpanded ? "is-open" : ""}`}
+          />
+          <TerminalIcon size={13} />
+          <strong>工具输出</strong>
+          {!toolExpanded && (
+            <span className="tool-preview">
+              {firstLine || "空输出"}
+              {lineCount > 1 ? ` · ${lineCount} 行` : ""}
+            </span>
+          )}
+          <time>{timeText}</time>
+          <div
+            className="msg-actions"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              className="msg-act-btn"
+              title="复制工具输出"
+              aria-label="复制工具输出"
+              onClick={() => onCopy(message.text)}
+            >
+              <CopyIcon size={12} />
+            </button>
+          </div>
+        </header>
+        {toolExpanded && <p>{message.text}</p>}
+      </article>
+    );
+  }
+
+  const blocks = useMemo(
+    () =>
+      message.role === "assistant" && message.text.includes("```")
+        ? parseCodeBlocks(message.text)
+        : [{ kind: "text" as const, content: message.text }],
+    [message.role, message.text],
+  );
+
   return (
     <article className={`message ${message.role}`}>
       <header>
         {message.role === "assistant" && agent && <Mark id={agent} />}
-        {message.role === "tool" && <TerminalIcon size={13} />}
         <strong>
           {message.role === "user"
             ? "你"
@@ -2199,13 +3001,56 @@ function MessageCard({
               ? agent
                 ? agentOf(agent).name
                 : "Agent"
-              : message.role === "tool"
-                ? "工具输出"
-                : "运行错误"}
+              : "运行错误"}
         </strong>
         <time>{timeText}</time>
+        <div className="msg-actions">
+          {onEditPrompt && (
+            <button
+              type="button"
+              className="msg-act-btn"
+              title="重新编辑到输入框"
+              aria-label="重新编辑到输入框"
+              onClick={() => onEditPrompt(message.text)}
+            >
+              <EditIcon size={12} />
+            </button>
+          )}
+          <button
+            type="button"
+            className="msg-act-btn"
+            title="复制消息内容"
+            aria-label="复制消息内容"
+            onClick={() => onCopy(message.text)}
+          >
+            <CopyIcon size={12} />
+          </button>
+        </div>
       </header>
-      <p>{message.text}</p>
+      <div className="message-body">
+        {blocks.map((block, idx) =>
+          block.kind === "code" ? (
+            <div className="msg-code-block" key={idx}>
+              <div className="msg-code-head">
+                <span>{block.lang}</span>
+                <button
+                  type="button"
+                  className="msg-code-copy"
+                  onClick={() => onCopy(block.content)}
+                >
+                  <CopyIcon size={11} />
+                  复制
+                </button>
+              </div>
+              <pre>
+                <code>{block.content}</code>
+              </pre>
+            </div>
+          ) : (
+            <p key={idx}>{block.content}</p>
+          ),
+        )}
+      </div>
     </article>
   );
 }
@@ -2214,38 +3059,33 @@ type Task = <T>(run: () => Promise<T>) => Promise<T | undefined>;
 
 function UsagePanel({ infos }: { infos: AgentInfo[] }) {
   const history = useTokenHistory();
-  const recorded = infos.filter((info) => info.observedTokens);
-  const totalInput = recorded.reduce(
-    (sum, item) => sum + (item.observedTokens?.input ?? 0),
-    0,
-  );
-  const totalOutput = recorded.reduce(
-    (sum, item) => sum + (item.observedTokens?.output ?? 0),
-    0,
-  );
-  const totalCached = recorded.reduce(
-    (sum, item) => sum + (item.observedTokens?.cached ?? 0),
-    0,
-  );
+  const usageStatus =
+    history === undefined ? "正在读取本机会话记录…"
+    : history === null ? "暂时无法读取本机用量，正在重试。"
+    : "尚未找到本机 Token 用量。";
+  const recent = sumTokens(history?.buckets ?? []);
+  const recorded =
+    recent ??
+    sumTokens(
+      infos.flatMap(({ observedTokens }) => observedTokens ? [observedTokens] : []),
+    );
+  const totalInput = recorded?.input ?? 0;
+  const totalOutput = recorded?.output ?? 0;
+  const totalCached = recorded?.cached ?? 0;
   const totalTokens = totalInput + totalOutput;
   const cacheRate =
     totalInput > 0 ? Math.round((totalCached / totalInput) * 100) : 0;
+  const totalEstimatedUsd = infos.reduce(
+    (sum, item) => sum + (estimateCostUsd(item.observedTokens, item.id) ?? 0),
+    0,
+  );
 
   return (
     <div className="settings-scroll">
       <div className="settings-container wide">
-        <div className="settings-head">
-          <div>
-            <h2>本机 Token 用量</h2>
-            <p>
-              按 Agent 查看本机工作台记录的累计用量和最近一次订阅额度快照。
-            </p>
-          </div>
-        </div>
-
-        <div className="usage-summary-row">
+        <div className="usage-summary-row is-five">
           <div className="kpi-tile">
-            <span>累计总 Token</span>
+            <span>{recent ? "近 24 小时总 Token" : "工作台累计总 Token"}</span>
             <strong title={count.format(totalTokens)}>
               {formatCompact(totalTokens)}
             </strong>
@@ -2266,15 +3106,23 @@ function UsagePanel({ infos }: { infos: AgentInfo[] }) {
             <span>缓存读取占比</span>
             <strong>{totalInput > 0 ? `${cacheRate}%` : "--"}</strong>
           </div>
+          <div className="kpi-tile">
+            <span>估算累计费用</span>
+            <strong>
+              {totalEstimatedUsd > 0 ? `$${totalEstimatedUsd.toFixed(2)}` : "--"}
+            </strong>
+          </div>
         </div>
 
-        {!recorded.length && (
-          <p className="usage-empty">尚未记录本机 Token 用量。</p>
-        )}
+        {!recorded && <p className="usage-empty">{usageStatus}</p>}
 
         <div className="usage-grid">
           {infos
-            .filter((info) => info.enabled || info.observedTokens)
+            .filter((info) =>
+              info.enabled ||
+              info.observedTokens ||
+              history?.buckets.some((bucket) => bucket.agent === info.id),
+            )
             .map((info) => {
               const agent = agentOf(info.id);
               const windows =
@@ -2316,7 +3164,12 @@ function UsagePanel({ infos }: { infos: AgentInfo[] }) {
                       </span>
                     </UsageRing>
                   </header>
-                  <AgentUsage info={info} />
+                  <AgentUsage
+                    info={info}
+                    recent={sumTokens(
+                      history?.buckets.filter((bucket) => bucket.agent === info.id) ?? [],
+                    )}
+                  />
                 </TokenActivityCard>
               );
             })}
