@@ -27,25 +27,23 @@ function Svg({
   );
 }
 
-/** CodexHUD 品牌图形标志 */
-export function BrandGlyph({ size = 18, ...props }: IconProps) {
+export function BrandLogo({
+  size,
+  className,
+  alt = "",
+}: {
+  size: number;
+  className: string;
+  alt?: string;
+}) {
   return (
-    <svg
+    <img
+      src="/codexhud-logo.png"
       width={size}
       height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      aria-hidden="true"
-      {...props}
-    >
-      <path
-        d="M12 2.75L20.25 12L12 21.25L3.75 12L12 2.75Z"
-        stroke="currentColor"
-        strokeWidth="1.9"
-        strokeLinejoin="round"
-      />
-      <circle cx="12" cy="12" r="3.25" fill="currentColor" />
-    </svg>
+      className={className}
+      alt={alt}
+    />
   );
 }
 

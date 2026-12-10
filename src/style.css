@@ -441,13 +441,7 @@ small,
 
 .brand-mark {
   flex: none;
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
-  background: var(--btn-primary-bg);
-  color: var(--btn-primary-fg);
+  display: block;
 }
 
 .brand-copy {
@@ -946,13 +940,7 @@ small,
 }
 
 .hero-logo {
-  display: grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
-  background: var(--btn-primary-bg);
-  color: var(--btn-primary-fg);
+  display: block;
 }
 
 .hero-headline h2 {

@@ -49,7 +49,7 @@ import {
   ArrowDownIcon,
   ArrowUpIcon,
   BarChartIcon,
-  BrandGlyph,
+  BrandLogo,
   CheckIcon,
   ChevronRightIcon,
   CloseIcon,
@@ -1487,9 +1487,7 @@ function WorkspaceApp() {
       <aside className={`sidebar ${sidebarCollapsed ? "is-collapsed" : ""}`}>
         <div className="sidebar-top">
           <div className="brand">
-            <div className="brand-mark">
-              <BrandGlyph size={16} />
-            </div>
+            <BrandLogo size={32} className="brand-mark" alt={sidebarCollapsed ? "CodexHUD" : ""} />
             {!sidebarCollapsed && (
               <div className="brand-copy">
                 <b>CodexHUD</b>
@@ -2056,9 +2054,7 @@ function WorkspaceApp() {
                 <div className="hero-stage">
                   <div className="hero-stack">
                     <div className="hero-headline">
-                      <span className="hero-logo">
-                        <BrandGlyph size={22} />
-                      </span>
+                      <BrandLogo size={40} className="hero-logo" />
                       <h2>今天想构建什么？</h2>
                     </div>
 
