@@ -1,0 +1,6 @@
+{
+  "identifier": "workbench",
+  "windows": ["main"],
+  "permissions": ["core:default", "dialog:allow-open",
+    {"identifier":"opener:allow-open-url","allow":[{"url":"https://accounts.google.com/**"},{"url":"https://appleid.apple.com/**"}]}]
+}
