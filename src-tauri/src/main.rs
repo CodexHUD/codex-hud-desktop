@@ -303,7 +303,13 @@ fn island_size(
         let target_h = panel_height.unwrap_or(280.0).clamp(112.0, 620.0);
         (target_w, target_h)
     } else {
-        (compact_width.max(144.0), ISLAND_COMPACT_HEIGHT)
+        let width = panel_width.unwrap_or(compact_width).clamp(144.0, 520.0);
+        let approval_width = if has_approvals && panel_width.is_some() {
+            32.0
+        } else {
+            0.0
+        };
+        (width + approval_width, ISLAND_COMPACT_HEIGHT)
     };
     position_island(&window, &tracker.bounds, width, height + inset.0, expanded)
         .map_err(|e| e.to_string())?;

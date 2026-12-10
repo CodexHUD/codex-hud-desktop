@@ -9,7 +9,12 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
-import type { AgentId, TokenCounts, TokenHistory } from "@codexhud/contracts";
+import type {
+  AgentId,
+  TokenCounts,
+  TokenHistory,
+  UsageRange,
+} from "@codexhud/contracts";
 
 const number = new Intl.NumberFormat();
 const hour = new Intl.DateTimeFormat(undefined, {
@@ -18,15 +23,15 @@ const hour = new Intl.DateTimeFormat(undefined, {
   hour: "2-digit",
   minute: "2-digit",
 });
-const fields = [
-  { id: "input", label: "输入" },
-  { id: "output", label: "输出" },
-  { id: "cached", label: "缓存读取" },
-  { id: "cacheWrite", label: "缓存写入" },
-  { id: "reasoning", label: "推理" },
+export const tokenFields = [
+  { id: "input", label: "输入", optional: false },
+  { id: "output", label: "输出", optional: false },
+  { id: "cached", label: "缓存读取", optional: false },
+  { id: "cacheWrite", label: "缓存写入", optional: true },
+  { id: "reasoning", label: "推理", optional: true },
 ] as const;
 
-export function useTokenHistory(active = true) {
+export function useTokenHistory(active = true, range: UsageRange = "24h") {
   const [history, setHistory] = useState<TokenHistory | null>();
   useEffect(() => {
     if (!active) return;
@@ -35,7 +40,10 @@ export function useTokenHistory(active = true) {
     async function refresh() {
       try {
         const data = await invoke<TokenHistory>("local", {
-          command: { method: "usage.history" },
+          command: {
+            method: "usage.history",
+            ...(range === "24h" ? {} : { range }),
+          },
         });
         if (alive) setHistory(data);
       } catch {
@@ -49,9 +57,15 @@ export function useTokenHistory(active = true) {
       alive = false;
       clearTimeout(timer);
     };
-  }, [active]);
-  return history;
+  }, [active, range]);
+  return history && (history.range ?? "24h") !== range ? undefined : history;
 }
+
+export const usageRangeLabel = {
+  "24h": "近 24 小时",
+  "7d": "近 7 天",
+  "30d": "近 30 天",
+};
 
 const total = (usage?: TokenCounts) => usage && usage.input + usage.output;
 const format = (value?: number) =>
@@ -79,16 +93,27 @@ export function sumTokens(
   );
 }
 
+export function recentAgentTokens(
+  history: TokenHistory | null | undefined,
+  agent: AgentId,
+) {
+  return sumTokens(
+    history?.buckets.filter((bucket) => bucket.agent === agent) ?? [],
+  );
+}
+
 function TokenWave({
   values,
   activeIndex,
   color,
   select,
+  rangeLabel,
 }: {
   values: number[];
   activeIndex?: number;
   color: string;
   select: (index?: number) => void;
+  rangeLabel: string;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
@@ -136,7 +161,7 @@ function TokenWave({
       height={58}
       className="token-wave"
       role="img"
-      aria-label="最近 24 小时输入与输出 Token 趋势"
+      aria-label={rangeLabel + "输入与输出 Token 趋势"}
       onPointerMove={(event) => {
         const bounds = event.currentTarget.getBoundingClientRect();
         const portion = Math.min(
@@ -193,6 +218,7 @@ export function TokenActivityCard({
     };
   }, [agent, history]);
   const recorded = agentBuckets.length > 0;
+  const rangeLabel = usageRangeLabel[history?.range ?? "24h"];
   const period =
     index !== undefined && history
       ? history.start + index * history.interval
@@ -270,12 +296,13 @@ export function TokenActivityCard({
       <div className="token-trend">
         {recorded ? (
           <>
-            <span>近 24 小时</span>
+            <span>{rangeLabel}</span>
             <TokenWave
               values={values}
               activeIndex={index}
               color={color}
               select={setIndex}
+              rangeLabel={rangeLabel}
             />
           </>
         ) : (
@@ -303,7 +330,7 @@ export function TokenActivityCard({
                   <th scope="col" aria-label="用量类型" />
                   <th scope="col">本机累计</th>
                   <th scope="col">
-                    {period === undefined ? "近 24 小时" : hour.format(period)}
+                    {period === undefined ? rangeLabel : hour.format(period)}
                   </th>
                 </tr>
               </thead>
@@ -313,10 +340,10 @@ export function TokenActivityCard({
                   <td>{format(total(totals))}</td>
                   <td>{format(total(recent))}</td>
                 </tr>
-                {fields
+                {tokenFields
                   .filter(
-                    ({ id }) =>
-                      (id !== "cacheWrite" && id !== "reasoning") ||
+                    ({ id, optional }) =>
+                      !optional ||
                       totals?.[id] !== undefined ||
                       recent?.[id] !== undefined,
                   )

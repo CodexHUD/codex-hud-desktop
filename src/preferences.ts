@@ -331,7 +331,7 @@ interface ModelPricing {
   contextWindow: number;
 }
 
-const DEFAULT_PRICING_BY_AGENT: Record<AgentId, ModelPricing> = {
+const DEFAULT_PRICING_BY_AGENT: Partial<Record<AgentId, ModelPricing>> = {
   codex: { inputPerM: 2.5, cachedPerM: 0.25, outputPerM: 10, contextWindow: 272_000 },
   claude: { inputPerM: 3.0, cachedPerM: 0.3, outputPerM: 15, contextWindow: 200_000 },
   opencode: { inputPerM: 3.0, cachedPerM: 0.3, outputPerM: 15, contextWindow: 200_000 },
@@ -346,7 +346,7 @@ const DEFAULT_PRICING_BY_AGENT: Record<AgentId, ModelPricing> = {
 export function resolveModelPricing(
   agent: AgentId,
   modelId?: string,
-): ModelPricing {
+): ModelPricing | undefined {
   const m = (modelId ?? "").toLowerCase();
   if (m.includes("opus")) {
     return { inputPerM: 15, cachedPerM: 1.5, outputPerM: 75, contextWindow: 200_000 };
@@ -375,9 +375,8 @@ export function estimateCostUsd(
   modelId?: string,
 ): number | undefined {
   if (!tokens) return undefined;
-  const total = tokens.input + tokens.output + tokens.cached;
-  if (total <= 0) return undefined;
   const pricing = resolveModelPricing(agent, modelId);
+  if (!pricing) return undefined;
   const nonCachedInput = Math.max(0, tokens.input - tokens.cached);
   const usd =
     (nonCachedInput / 1_000_000) * pricing.inputPerM +
@@ -410,7 +409,6 @@ export function estimateSessionContext(
   messages: Message[],
   agent: AgentId,
   modelId?: string,
-  observedInput?: number,
 ): ContextEstimate {
   const pricing = resolveModelPricing(agent, modelId);
   let systemTokens = messages.length > 0 ? 1_800 : 0;
@@ -422,22 +420,18 @@ export function estimateSessionContext(
     else if (msg.role === "tool") toolsTokens += t;
     else messageTokens += t;
   }
-  const rawUsed = systemTokens + toolsTokens + messageTokens;
-  // 若本地已观测到单 Agent 的真实上下文输入且本会话有消息，取较合理的参考值但不超过窗口
-  const usedTokens =
-    rawUsed === 0 && observedInput && observedInput > 0
-      ? Math.min(pricing.contextWindow, observedInput)
-      : rawUsed;
+  const usedTokens = systemTokens + toolsTokens + messageTokens;
+  const contextWindow = pricing?.contextWindow ?? 0;
   const percent =
-    pricing.contextWindow > 0
-      ? Math.min(100, Math.round((usedTokens / pricing.contextWindow) * 100))
+    contextWindow > 0
+      ? Math.min(100, Math.round((usedTokens / contextWindow) * 100))
       : 0;
   return {
     systemTokens,
     toolsTokens,
     messageTokens,
     usedTokens,
-    contextWindow: pricing.contextWindow,
+    contextWindow,
     percent,
   };
 }

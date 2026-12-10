@@ -15,7 +15,10 @@ import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
-  agents,
+  agentOf,
+  agentsFor,
+  preferredEffort,
+  isCustomAgent,
   type AgentId,
   type AgentInfo,
   type Approval,
@@ -26,6 +29,7 @@ import {
   type NativeSession,
   type OtpChannel,
   type QuotaWindow,
+  type UsageRange,
   type ReasoningEffort,
   type Session,
   type State,
@@ -33,13 +37,20 @@ import {
 } from "@codexhud/contracts";
 import "./style.css";
 import { GitPanel } from "./git-panel";
-import { sumTokens, TokenActivityCard, useTokenHistory } from "./token-activity";
+import {
+  recentAgentTokens,
+  sumTokens,
+  TokenActivityCard,
+  useTokenHistory,
+} from "./token-activity";
 import {
   HarnessSelect,
   ModelSelect,
   WorkspaceChip,
   resolveModelOption,
 } from "./components/ComposerControls";
+import { IslandAgentMetrics, IslandTokenOverview, shortTokens } from "./components/IslandUsage";
+import { AgentModels, AddAgent } from "./components/AgentCatalogSettings";
 import { ComposerUsageDock } from "./components/ComposerUsageDock";
 import {
   CommandPalette,
@@ -109,9 +120,7 @@ const zero: State = {
   approvals: [],
 };
 
-const agentOf = (id: AgentId) => agents.find((a) => a.id === id)!;
-
-const agentLogos: Record<AgentId, string> = {
+const agentLogos: Partial<Record<AgentId, string>> = {
   codex: "chatgpt.png",
   claude: "claude.png",
   opencode: "opencode-dark.png",
@@ -121,6 +130,7 @@ const agentLogos: Record<AgentId, string> = {
   pi: "pi.png",
   omp: "omp.svg",
   hermes: "hermes.png",
+  antigravity: "antigravity.png",
 };
 
 const count = new Intl.NumberFormat();
@@ -136,19 +146,6 @@ const remainingQuota = (quota?: QuotaWindow) =>
   quota && Number.isFinite(quota.usedPercent)
     ? Math.round(Math.max(0, Math.min(100, 100 - quota.usedPercent)))
     : undefined;
-
-const formatResetShort = (resetAt?: number) => {
-  if (!resetAt) return "";
-  const diffMs = resetAt - Date.now();
-  if (diffMs <= 0) return "即将重置";
-  const mins = Math.ceil(diffMs / 60_000);
-  if (mins < 60) return `${mins}m 后重置`;
-  const hours = Math.floor(mins / 60);
-  const remMins = mins % 60;
-  if (hours < 24) return remMins ? `${hours}h${remMins}m` : `${hours}h`;
-  const days = Math.floor(hours / 24);
-  return `${days}d${hours % 24}h`;
-};
 
 const errorText = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
@@ -224,15 +221,19 @@ function Mark({
       }}
     >
       <span>
-        <img
-          src={`/agent-logos/${agentLogos[id]}`}
-          alt=""
-          className={
-            id === "codex" || id === "pi" || id === "hermes"
-              ? "mark-template"
-              : undefined
-          }
-        />
+        {agentLogos[id] ? (
+          <img
+            src={`/agent-logos/${agentLogos[id]}`}
+            alt=""
+            className={
+              id === "codex" || id === "pi" || id === "hermes"
+                ? "mark-template"
+                : undefined
+            }
+          />
+        ) : (
+          agent.badge
+        )}
       </span>
     </span>
   );
@@ -461,7 +462,16 @@ function AgentUsage({
 function Island() {
   const { state } = useLocal();
   const [expanded, setExpanded] = useState(false);
-  const history = useTokenHistory(expanded);
+  const [range, setRange] = useState<UsageRange>("24h");
+  const history = useTokenHistory(expanded, range);
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 5_000);
+    return () => clearInterval(timer);
+  }, []);
+  const resets = state.quotaResets ?? [];
+  const latestReset = loadPreferences().inAppNotifications && resets.find((r) => now - r.at < 90_000);
+
   const [onlyEnabled, setOnlyEnabled] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [topInset, setTopInset] = useState(0);
@@ -479,7 +489,7 @@ function Island() {
 
   const cards = useMemo(
     () =>
-      agents.map((agent) => {
+      agentsFor(state.agents).map((agent) => {
         const info = state.agents.find((item) => item.id === agent.id);
         const sessions = state.sessions.filter(
           (session) => session.agent === agent.id,
@@ -495,20 +505,24 @@ function Island() {
     [state.agents, state.sessions],
   );
 
-  const compactCards = useMemo(
-    () => cards.filter(({ info }) => info?.enabled ?? !state.agents.length),
-    [cards, state.agents.length],
-  );
+  const eligibleCards = cards.filter(({ info, running, waiting }) =>
+    running || waiting || (info?.enabled && (info.installed || info.credits || info.quota || info.sessionCredits)));
+  const compactCards = [...eligibleCards].sort((a, b) =>
+    Number(!!(b.waiting || b.running || b.info?.quota || b.info?.credits)) -
+    Number(!!(a.waiting || a.running || a.info?.quota || a.info?.credits))).slice(0, 5);
+  const moreAgents = eligibleCards.length - compactCards.length;
 
   const visibleDashboardCards = useMemo(() => {
     const enabledOnes = cards.filter(
       ({ agent, info }) =>
-        info?.enabled ||
+        (info?.enabled && (info.installed || info.quota || info.credits || info.sessionCredits)) ||
         info?.observedTokens ||
         history?.buckets.some((bucket) => bucket.agent === agent.id),
     );
-    if (!onlyEnabled) return cards;
-    return enabledOnes.length ? enabledOnes : cards.slice(0, 2);
+    const score = (card: (typeof cards)[number]) =>
+      (card.waiting ? 8 : 0) + (card.running ? 4 : 0) +
+      (card.info?.quota || card.info?.credits || card.info?.sessionCredits ? 2 : 0);
+    return [...(onlyEnabled ? enabledOnes : cards)].sort((a, b) => score(b) - score(a));
   }, [cards, onlyEnabled, history]);
 
   const pending = state.approvals[selected] ?? state.approvals[0];
@@ -516,13 +530,10 @@ function Island() {
   const agentCount = compactCards.length;
   const totalRunning = cards.reduce((sum, c) => sum + c.running, 0);
 
-  // 根据卡片数量自动确定最紧凑美观的面板宽度
-  const panelWidth =
-    visibleDashboardCards.length <= 1
-      ? 400
-      : visibleDashboardCards.length === 2
-        ? 520
-        : 600;
+  const panelWidth = 620;
+  const stripWidth = 48 + compactCards.reduce((width, { info }) =>
+    width + (info?.quota || info?.credits?.balance ? 65 : 26), 0) +
+    (moreAgents ? 35 : 0) + (latestReset ? 44 : 0);
 
   const scheduleOpen = useCallback(() => {
     if (Date.now() < suppressUntil.current) return;
@@ -587,7 +598,7 @@ function Island() {
       expanded,
       agentCount,
       hasApprovals,
-      panelWidth: expanded ? panelWidth : null,
+      panelWidth: expanded ? panelWidth : stripWidth,
       panelHeight: expanded ? panelHeight : null,
     })
       .then((inset) => {
@@ -597,7 +608,7 @@ function Island() {
     return () => {
       active = false;
     };
-  }, [expanded, agentCount, hasApprovals, panelWidth, panelHeight]);
+  }, [expanded, agentCount, hasApprovals, panelWidth, panelHeight, stripWidth]);
 
   useEffect(() => {
     const el = wrapRef.current;
@@ -650,7 +661,7 @@ function Island() {
       <div
         ref={wrapRef}
         className={`island-notch-wrap ${
-          hasApprovals ? "is-waiting" : totalRunning > 0 ? "is-running" : ""
+          hasApprovals ? "is-waiting" : latestReset ? "is-reset" : totalRunning > 0 ? "is-running" : ""
         }`}
       >
         <svg
@@ -672,6 +683,8 @@ function Island() {
             {compactCards.map(({ agent, info, running, waiting }) => (
               <span className="island-agent" key={agent.id}>
                 <Mark id={agent.id} info={info} ring />
+                {info?.quota ? <span>{remainingQuota(info.quota)}%</span> : info?.credits?.balance &&
+                  <span>{Number.isFinite(Number(info.credits.balance)) ? shortTokens(Number(info.credits.balance)) : info.credits.balance}</span>}
                 {!!(running || waiting) && (
                   <i
                     className={`status ${waiting ? "waiting" : "running"}`}
@@ -680,6 +693,8 @@ function Island() {
                 )}
               </span>
             ))}
+            {!!moreAgents && <span className="island-strip-more" title="更多 Agent">+{moreAgents}</span>}
+            {latestReset && <span className="island-strip-reset" role="status" title={agentOf(latestReset.agent).name + " " + latestReset.label + " 额度已重置"}>已重置</span>}
             {pending && (
               <button
                 type="button"
@@ -738,150 +753,28 @@ function Island() {
                     </div>
                   )}
 
-                  <div
-                    className={`island-grid ${
-                      visibleDashboardCards.length <= 1 ? "is-single" : ""
-                    }`}
-                  >
-                    {visibleDashboardCards.map(
-                      ({ agent, info, running, waiting }) => {
-                        const windows =
-                          info?.quotaWindows ??
-                          (info?.quota ? [info.quota] : []);
-                        const ringItems = windows.length
-                          ? windows.map((w) => ({
-                              percent: remainingQuota(w),
-                            }))
-                          : [{ percent: remainingQuota(info?.quota) }];
-                        const mainRemaining = remainingQuota(
-                          windows[0] ?? info?.quota,
-                        );
-                        const recent = sumTokens(
-                          history?.buckets.filter((bucket) => bucket.agent === agent.id) ?? [],
-                        );
-                        const tokens = recent ?? info?.observedTokens;
-                        const statusText =
-                          [
-                            running ? `${running} 运行中` : "",
-                            waiting ? `${waiting} 待审批` : "",
-                          ]
-                            .filter(Boolean)
-                            .join(" · ") ||
-                          (info?.detecting || !info
-                            ? "读取中"
-                            : !info.enabled
-                              ? "已停用"
-                              : !info.installed
-                                ? "未安装 CLI"
-                                : "就绪");
-
-                        return (
-                          <TokenActivityCard
-                            key={agent.id}
-                            agent={agent.id}
-                            name={agent.name}
-                            color={agent.color}
-                            totals={info?.observedTokens}
-                            history={history}
-                            className="island-card"
-                          >
-                            <header className="island-card-head">
-                              <Mark id={agent.id} info={info} />
-                              <strong className="island-card-name">
-                                {agent.name}
-                              </strong>
-                              <span
-                                className={`island-status-tag ${
-                                  waiting
-                                    ? "is-warn"
-                                    : running
-                                      ? "is-run"
-                                      : ""
-                                }`}
-                              >
-                                {statusText}
-                              </span>
-                            </header>
-
-                            <div className="island-card-body">
-                              <UsageRing
-                                items={ringItems}
-                                size={44}
-                                strokeWidth={4}
-                                label={`${agent.name} 剩余额度`}
-                              >
-                                <span
-                                  className={`island-ring-val level-${quotaLevel(mainRemaining)}`}
-                                >
-                                  {mainRemaining === undefined
-                                    ? "--"
-                                    : `${mainRemaining}%`}
-                                </span>
-                              </UsageRing>
-
-                              <div className="island-card-details">
-                                {windows.length > 0 ? (
-                                  windows.slice(0, 2).map((q, idx) => {
-                                    const rem = remainingQuota(q);
-                                    const lvl = quotaLevel(rem);
-                                    const reset = formatResetShort(q.resetAt);
-                                    return (
-                                      <div
-                                        className="island-quota-line"
-                                        key={`${q.label}-${idx}`}
-                                      >
-                                        <div className="island-quota-meta">
-                                          <span className="island-quota-label">
-                                            {q.label}
-                                          </span>
-                                          <strong className={`level-${lvl}`}>
-                                            {rem === undefined
-                                              ? "--"
-                                              : `${rem}%`}
-                                          </strong>
-                                          {reset && (
-                                            <span className="island-quota-reset">
-                                              {reset}
-                                            </span>
-                                          )}
-                                        </div>
-                                        {rem !== undefined && (
-                                          <QuotaBar
-                                            remaining={rem}
-                                            ariaLabel={`${q.label} 额度`}
-                                          />
-                                        )}
-                                      </div>
-                                    );
-                                  })
-                                ) : (
-                                  <span className="island-empty-note">
-                                    暂无订阅额度数据
-                                  </span>
-                                )}
-                                {tokens && (
-                                  <div
-                                    className="island-token-strip"
-                                    title={recent ? "近 24 小时用量" : "工作台累计用量"}
-                                  >
-                                    <span>
-                                      入 {formatCompact(tokens.input)}
-                                    </span>
-                                    <span>
-                                      出 {formatCompact(tokens.output)}
-                                    </span>
-                                    <span>
-                                      缓 {formatCompact(tokens.cached)}
-                                    </span>
-                                  </div>
-                                )}
-                              </div>
-                            </div>
-                          </TokenActivityCard>
-                        );
-                      },
-                    )}
-                  </div>
+                    {!!resets.length && <details className="island-card island-reset-log" open={latestReset ? true : undefined}>
+                      <summary>额度重置记录 <span>{resets.length}</span></summary>
+                      <ul>{resets.slice(0, 8).map((r) => <li key={r.id}>
+                        <strong>{agentOf(r.agent).name}</strong> <span>{r.label} · 剩余 {r.remaining}%</span>
+                        <time dateTime={new Date(r.at).toISOString()}>{new Date(r.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</time>
+                      </li>)}</ul>
+                    </details>}
+                    <IslandTokenOverview history={history} range={range} changeRange={setRange} />
+                    <div className="island-grid">
+                      {visibleDashboardCards.map(({ agent, info, running, waiting }) => {
+                        if (!info) return null;
+                        const activity = [running ? `${running} 运行中` : "", waiting ? `${waiting} 待审批` : ""].filter(Boolean).join(" · ");
+                        return <TokenActivityCard key={agent.id} agent={agent.id} name={agent.name} color={agent.color}
+                          totals={info.observedTokens} history={history} className="island-card">
+                          <IslandAgentMetrics info={info} history={history} now={now} header={<>
+                            <Mark id={agent.id} info={info} />
+                            <strong className="island-card-name">{agent.name}</strong>
+                            {activity && <span className={`island-status-tag ${waiting ? "is-warn" : "is-run"}`}>{activity}</span>}
+                          </>} />
+                        </TokenActivityCard>;
+                      })}
+                    </div>
                   </div>
                 </div>
 
@@ -897,17 +790,6 @@ function Island() {
                     >
                       <SettingsIcon size={13} />
                     </button>
-                    <button
-                      type="button"
-                      className="island-foot-icon"
-                      title="打开主工作台"
-                      aria-label="打开主工作台"
-                      onClick={() =>
-                        handoffToWorkbench(pending?.session ?? null, "chat")
-                      }
-                    >
-                      <ExternalWindowIcon size={13} />
-                    </button>
                   </div>
 
                   <div className="island-footer-center">
@@ -917,7 +799,7 @@ function Island() {
                       onClick={() => setOnlyEnabled((v) => !v)}
                     >
                       {onlyEnabled
-                        ? `已启用 (${visibleDashboardCards.length})`
+                        ? `本机 (${visibleDashboardCards.length})`
                         : `全部 (${cards.length})`}
                     </button>
                     <button
@@ -1170,6 +1052,21 @@ function WorkspaceApp() {
     prevStatusesRef.current = next;
   }, [state.sessions, selected, notify, prefs.desktopNotifications]);
 
+  const seenQuotaResets = useRef(new Set<string>());
+  useEffect(() => {
+    for (const reset of state.quotaResets ?? []) {
+      if (seenQuotaResets.current.has(reset.id)) continue;
+      seenQuotaResets.current.add(reset.id);
+      if (Date.now() - reset.at > 90_000) continue;
+      const message = `${agentOf(reset.agent).name} · ${reset.label} 额度已重置，剩余 ${reset.remaining}%`;
+      notify(message, "success");
+      if (prefs.desktopNotifications && document.hidden &&
+        typeof Notification !== "undefined" && Notification.permission === "granted") {
+        try { new Notification("订阅额度已重置", { body: message, tag: reset.id }); } catch { /* The HUD also shows the reset. */ }
+      }
+    }
+  }, [state.quotaResets, notify, prefs.desktopNotifications]);
+
   const rememberSelection = useCallback(
     (id: AgentId, model: string, effort?: ReasoningEffort) => {
       setRemembered((prev) => {
@@ -1242,12 +1139,7 @@ function WorkspaceApp() {
   const currentModelId = active ? active.model : resolvedDraftOption.id;
   const currentEffort: ReasoningEffort | undefined = active
     ? active.effort
-    : resolvedDraftOption.efforts?.length
-      ? draftMem?.effort &&
-        resolvedDraftOption.efforts.includes(draftMem.effort)
-        ? draftMem.effort
-        : "medium"
-      : undefined;
+    : preferredEffort(resolvedDraftOption.efforts, draftMem?.effort);
 
   const requests = state.approvals.filter((a) =>
     activeGroup && streamScope === "room"
@@ -1660,11 +1552,7 @@ function WorkspaceApp() {
   ) {
     const mem = remembered[targetAgent];
     const opt = resolveModelOption(state.agents, targetAgent, mem?.model);
-    const effort = opt.efforts?.length
-      ? mem?.effort && opt.efforts.includes(mem.effort)
-        ? mem.effort
-        : "medium"
-      : undefined;
+    const effort = preferredEffort(opt.efforts, mem?.effort);
     rememberSelection(targetAgent, opt.id, effort);
     if (!active) {
       setDraftAgent(targetAgent);
@@ -2050,10 +1938,10 @@ function WorkspaceApp() {
                 setView("settings");
               }}
               onRefreshQuota={async () => {
-                await task(() =>
+                const refreshed = await task(() =>
                   local({ method: "agent.refresh", agent: currentAgent }),
                 );
-                notify("已刷新额度与余额快照", "info");
+                if (refreshed) notify("已重新检查账号额度", "info");
               }}
             />
           )}
@@ -2641,7 +2529,7 @@ function WorkspaceApp() {
                     />
                   </label>
                   <div className="choices">
-                    {agents.map((a) => (
+                    {agentsFor(state.agents).map((a) => (
                       <label className="checkbox" key={a.id}>
                         <input
                           type="checkbox"
@@ -3166,9 +3054,7 @@ function UsagePanel({ infos }: { infos: AgentInfo[] }) {
                   </header>
                   <AgentUsage
                     info={info}
-                    recent={sumTokens(
-                      history?.buckets.filter((bucket) => bucket.agent === info.id) ?? [],
-                    )}
+                    recent={recentAgentTokens(history, info.id)}
                   />
                 </TokenActivityCard>
               );
@@ -3265,7 +3151,9 @@ function AgentPanel({ state, task }: { state: State; task: Task }) {
         <div className="settings-head">
           <div>
             <h2>已接入的 Agent</h2>
-            <p>检测本机 CLI 版本、授权状态并控制是否在工作台与灵动岛启用。</p>
+            <p>
+              查看本机 CLI、授权状态和可用模型，管理工作台与灵动岛中的 Agent。
+            </p>
           </div>
           <button
             type="button"
@@ -3277,6 +3165,24 @@ function AgentPanel({ state, task }: { state: State; task: Task }) {
           </button>
         </div>
 
+        <AddAgent
+          busy={!!pending}
+          add={async (values) => {
+            setPending("add");
+            try {
+              return !!(
+                await task(() =>
+                  local<{ accepted: boolean }>({
+                    method: "agent.add",
+                    ...values,
+                  }),
+                )
+              )?.accepted;
+            } finally {
+              setPending(undefined);
+            }
+          }}
+        />
         <div className="settings-list">
           {state.agents.map((info) => {
             const a = agentOf(info.id);
@@ -3298,98 +3204,125 @@ function AgentPanel({ state, task }: { state: State; task: Task }) {
             const busy = !!pending;
             const shownEnabled = enableChanges[info.id] ?? info.enabled;
             return (
-              <div className="setting-row" key={info.id}>
-                <Mark id={info.id} info={info} ring />
-                <div className="setting-name">
-                  <b>{a.name}</b>
-                  <small>
-                    {info.detecting
-                      ? "正在检测…"
-                      : info.installed
-                        ? (info.version ?? "已安装")
-                        : "未检测到 CLI"}{" "}
-                    {authLabel && (
-                      <span
-                        className={`agent-auth ${
-                          ready && !info.loginPending ? "ready" : ""
-                        }`}
-                      >
-                        {authLabel}
-                      </span>
-                    )}
-                    {remaining !== undefined && ` · 剩余 ${remaining}%`}
-                  </small>
-                  {info.loginPending && (
-                    <small role="status">
-                      {info.id === "pi" || info.id === "omp"
-                        ? "在终端输入 /login，完成后自动检测。"
-                        : "在打开的窗口完成授权，状态会自动刷新。"}
-                    </small>
-                  )}
-                  {info.observedTokens && (
+              <div className="agent-entry" key={info.id}>
+                <div className="setting-row">
+                  <Mark id={info.id} info={info} ring />
+                  <div className="setting-name">
+                    <b>{a.name}</b>
                     <small>
-                      工作台记录 · 输入{" "}
-                      {info.observedTokens.input.toLocaleString()} · 输出{" "}
-                      {info.observedTokens.output.toLocaleString()}
+                      {info.detecting && !info.version
+                        ? "正在检测…"
+                        : info.installed
+                          ? (info.version ?? "已安装")
+                          : "未检测到 CLI"}{" "}
+                      {authLabel && (
+                        <span
+                          className={`agent-auth ${
+                            ready && !info.loginPending ? "ready" : ""
+                          }`}
+                        >
+                          {authLabel}
+                        </span>
+                      )}
+                      {remaining !== undefined && ` · 剩余 ${remaining}%`}
                     </small>
-                  )}
+                    {info.detail && <small>{info.detail}</small>}
+                    {info.loginPending && (
+                      <small role="status">
+                        {info.id === "pi" || info.id === "omp"
+                          ? "在终端输入 /login，完成后自动检测。"
+                          : "在打开的窗口完成授权，状态会自动刷新。"}
+                      </small>
+                    )}
+                    {info.observedTokens && (
+                      <small>
+                        工作台记录 · 输入{" "}
+                        {info.observedTokens.input.toLocaleString()} · 输出{" "}
+                        {info.observedTokens.output.toLocaleString()}
+                      </small>
+                    )}
+                  </div>
+                  <div className="actions">
+                    {info.login && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          void run(info.id, {
+                            method: "agent.action",
+                            agent: info.id,
+                            action: "login",
+                          })
+                        }
+                      >
+                        {info.loginPending
+                          ? "重新打开"
+                          : ready
+                            ? "管理授权"
+                            : "登录 / 授权"}
+                      </button>
+                    )}
+                    {info.update && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          void run(info.id, {
+                            method: "agent.action",
+                            agent: info.id,
+                            action: "update",
+                          })
+                        }
+                      >
+                        更新
+                      </button>
+                    )}
+                    {info.loginPending && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          void run(info.id, {
+                            method: "agent.refresh",
+                            agent: info.id,
+                          })
+                        }
+                      >
+                        检查状态
+                      </button>
+                    )}
+                    {isCustomAgent(info.id) && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          void run(info.id, {
+                            method: "agent.remove",
+                            agent: info.id,
+                          })
+                        }
+                      >
+                        移除
+                      </button>
+                    )}
+                    <AgentSwitch
+                      name={a.name}
+                      enabled={shownEnabled}
+                      pending={enableChanges[info.id] !== undefined}
+                      change={(value) => void changeEnabled(info.id, value)}
+                    />
+                  </div>
                 </div>
-                <div className="actions">
-                  {info.login && (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() =>
-                        void run(info.id, {
-                          method: "agent.action",
-                          agent: info.id,
-                          action: "login",
-                        })
-                      }
-                    >
-                      {info.loginPending
-                        ? "重新打开"
-                        : ready
-                          ? "管理授权"
-                          : "登录 / 授权"}
-                    </button>
-                  )}
-                  {info.update && (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() =>
-                        void run(info.id, {
-                          method: "agent.action",
-                          agent: info.id,
-                          action: "update",
-                        })
-                      }
-                    >
-                      更新
-                    </button>
-                  )}
-                  {info.loginPending && (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() =>
-                        void run(info.id, {
-                          method: "agent.refresh",
-                          agent: info.id,
-                        })
-                      }
-                    >
-                      检查状态
-                    </button>
-                  )}
-                  <AgentSwitch
-                    name={a.name}
-                    enabled={shownEnabled}
-                    pending={enableChanges[info.id] !== undefined}
-                    change={(value) => void changeEnabled(info.id, value)}
-                  />
-                </div>
+                <AgentModels
+                  info={info}
+                  busy={busy}
+                  refresh={() =>
+                    void run(info.id, {
+                      method: "agent.refresh",
+                      agent: info.id,
+                    })
+                  }
+                />
               </div>
             );
           })}

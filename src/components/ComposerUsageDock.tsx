@@ -1,6 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  agents,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import {
+  agentOf,
   type AgentId,
   type AgentInfo,
   type Message,
@@ -9,6 +16,11 @@ import {
 import { BarChartIcon, RefreshIcon } from "../icons";
 import { QuotaBar, quotaLevel } from "./UsageRing";
 import { estimateCostUsd, estimateSessionContext } from "../preferences";
+import {
+  recentAgentTokens,
+  tokenFields,
+  useTokenHistory,
+} from "../token-activity";
 
 type PopoverKind = "quota" | "usage" | "context" | null;
 
@@ -116,7 +128,7 @@ function MiniSparkBars({
       aria-hidden="true"
     >
       {bars.map((ratio, idx) => {
-        const h = Math.max(2.5, Math.min(11.5, Math.round(ratio * 11.5 * 10) / 10));
+        const h = ratio > 0 ? Math.max(2.5, Math.min(11.5, ratio * 11.5)) : 1;
         const x = 1 + idx * 3.6;
         const y = 13 - h;
         return (
@@ -128,7 +140,15 @@ function MiniSparkBars({
             height={h}
             rx={1.1}
             fill="currentColor"
-            opacity={idx === 1 ? 0.95 : idx === 3 && active ? 1 : 0.72}
+            opacity={
+              ratio === 0
+                ? 0.3
+                : idx === 1
+                  ? 0.95
+                  : idx === 3 && active
+                    ? 1
+                    : 0.72
+            }
           />
         );
       })}
@@ -171,6 +191,29 @@ export function ComposerUsageDock({
   const closeTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   const activePopover = pinned ?? openKind;
+
+  useLayoutEffect(() => {
+    const tray = rootRef.current;
+    if (!activePopover || !tray) return;
+    const viewport = tray.closest(".hero-stage, .chat-column");
+    const fit = () => {
+      const top = Math.max(0, viewport?.getBoundingClientRect().top ?? 0);
+      // Leave room for the 10px gap above the tray and an 8px top margin.
+      const room = tray.getBoundingClientRect().top - top - 18;
+      tray.style.setProperty("--composer-popover-room", `${Math.max(0, room)}px`);
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    if (viewport) observer.observe(viewport);
+    observer.observe(tray.closest("form") ?? tray);
+    viewport?.addEventListener("scroll", fit);
+    window.addEventListener("resize", fit);
+    return () => {
+      observer.disconnect();
+      viewport?.removeEventListener("scroll", fit);
+      window.removeEventListener("resize", fit);
+    };
+  }, [activePopover]);
 
   const cancelClose = useCallback(() => {
     clearTimeout(closeTimerRef.current);
@@ -216,7 +259,7 @@ export function ComposerUsageDock({
   }, [activePopover]);
 
   const agentMeta = useMemo(
-    () => agents.find((a) => a.id === agentId),
+    () => agentOf(agentId),
     [agentId],
   );
 
@@ -241,8 +284,25 @@ export function ComposerUsageDock({
           ? "var(--level-critical)"
           : "var(--level-idle)";
 
-  const tokens = agentInfo?.observedTokens;
-  const totalTokens = tokens ? tokens.input + tokens.output : 0;
+  const credits = agentInfo?.credits;
+  const creditLabel = credits?.unlimited
+    ? "不限额"
+    : credits?.balance !== undefined
+      ? `${credits.balance} 点`
+      : credits
+        ? credits.hasCredits
+          ? "有可用点数"
+          : "无可用点数"
+        : undefined;
+  const checkedAt = primaryWindow?.checkedAt ?? credits?.checkedAt;
+  const history = useTokenHistory();
+  const recent = useMemo(
+    () => recentAgentTokens(history, agentId),
+    [history, agentId],
+  );
+  const tokens = recent ?? agentInfo?.observedTokens;
+  const period = recent ? "近 24 小时" : "工作台累计";
+  const totalTokens = tokens && tokens.input + tokens.output;
   const cacheHitRate =
     tokens && tokens.input > 0
       ? Math.min(100, (tokens.cached / tokens.input) * 100)
@@ -254,8 +314,8 @@ export function ComposerUsageDock({
   const displayTps = liveTps && liveTps > 0 ? liveTps : lastTps;
 
   const contextInfo = useMemo(
-    () => estimateSessionContext(messages, agentId, modelId, tokens?.input),
-    [messages, agentId, modelId, tokens?.input],
+    () => estimateSessionContext(messages, agentId, modelId),
+    [messages, agentId, modelId],
   );
 
   const contextColor =
@@ -269,13 +329,12 @@ export function ComposerUsageDock({
   const sparkBars = useMemo<[number, number, number, number]>(() => {
     const b1 = tokens?.input
       ? Math.min(1, Math.log10(tokens.input + 10) / 6.5)
-      : 0.25;
-    const b2 =
-      cacheHitRate !== undefined ? Math.max(0.22, cacheHitRate / 100) : 0.35;
+      : 0;
+    const b2 = (cacheHitRate ?? 0) / 100;
     const b3 = tokens?.output
       ? Math.min(1, Math.log10(tokens.output + 10) / 5.5)
-      : 0.28;
-    const b4 = displayTps ? Math.min(1, displayTps / 75) : 0.22;
+      : 0;
+    const b4 = displayTps ? Math.min(1, displayTps / 75) : 0;
     return [b1, b2, b3, b4];
   }, [tokens, cacheHitRate, displayTps]);
 
@@ -285,7 +344,7 @@ export function ComposerUsageDock({
     try {
       await onRefreshQuota();
     } finally {
-      setTimeout(() => setRefreshing(false), 450);
+      setRefreshing(false);
     }
   };
 
@@ -295,7 +354,7 @@ export function ComposerUsageDock({
   };
 
   // 上下文三段占比
-  const ctxDenom = Math.max(1, contextInfo.contextWindow);
+  const ctxDenom = contextInfo.contextWindow || Infinity;
   const sysPct = Math.min(100, (contextInfo.systemTokens / ctxDenom) * 100);
   const toolPct = Math.min(
     100 - sysPct,
@@ -324,9 +383,16 @@ export function ComposerUsageDock({
         onMouseEnter={() => handleEnter("quota")}
         onClick={() => togglePin("quota")}
       >
-        <MiniRing percent={remaining} size={15} strokeWidth={2.2} color={quotaColor} />
+        <MiniRing
+          percent={remaining}
+          size={15}
+          strokeWidth={2.2}
+          color={quotaColor}
+        />
         <span className={`composer-metric-val level-${qLevel}`}>
-          {remaining === undefined ? "--" : `${remaining}%`}
+          {remaining !== undefined
+            ? `${remaining}%`
+            : (creditLabel ?? (agentInfo?.detecting ? "读取中" : "未提供"))}
         </span>
       </button>
 
@@ -341,12 +407,22 @@ export function ComposerUsageDock({
         onMouseEnter={() => handleEnter("usage")}
         onClick={() => togglePin("usage")}
       >
-        <MiniSparkBars bars={sparkBars} active={Boolean(liveTps && liveTps > 0)} />
-        <span className="composer-metric-val">
-          {costUsd !== undefined
-            ? formatUsd(costUsd)
-            : totalTokens > 0
-              ? formatCompact(totalTokens)
+        <MiniSparkBars
+          bars={sparkBars}
+          active={Boolean(liveTps && liveTps > 0)}
+        />
+        <span
+          className="composer-metric-val"
+          title={
+            totalTokens !== undefined
+              ? `${period} · ${numFmt.format(totalTokens)} Token`
+              : undefined
+          }
+        >
+          {totalTokens !== undefined
+            ? formatCompact(totalTokens)
+            : history === undefined
+              ? "读取中"
               : "--"}
         </span>
       </button>
@@ -363,17 +439,20 @@ export function ComposerUsageDock({
         onClick={() => togglePin("context")}
       >
         <MiniRing
-          percent={contextInfo.percent}
+          percent={contextInfo.contextWindow ? contextInfo.percent : undefined}
           size={15}
           strokeWidth={2.2}
           color={contextColor}
         />
-        <span className="composer-metric-val">{contextInfo.percent}%</span>
+        <span className="composer-metric-val">
+          {contextInfo.contextWindow ? `${contextInfo.percent}%` : "—"}
+        </span>
       </button>
 
       {/* 悬停自动弹出详情卡片 */}
       {activePopover && (
         <div
+          key={`${agentId}-${activePopover}`}
           className={`composer-metric-popover is-${activePopover}`}
           role="dialog"
           aria-label={
@@ -390,13 +469,17 @@ export function ComposerUsageDock({
             <>
               <div className="cmp-head">
                 <div>
-                  <strong>{agentMeta?.name ?? agentId} · 订阅余额</strong>
+                  <strong>{agentMeta?.name ?? agentId} · 额度与余额</strong>
                   <small>
-                    {agentInfo?.auth === "signed-in"
-                      ? agentInfo.authMethod === "api-key"
-                        ? "API Key 计费模式"
-                        : "订阅账号已连接"
-                      : "未检测到登录授权"}
+                    {agentInfo?.detecting
+                      ? "正在检测账号"
+                      : agentInfo?.auth === "signed-in"
+                        ? agentInfo.authMethod === "api-key"
+                          ? "API Key 计费模式"
+                          : "账号已连接"
+                        : agentInfo?.auth === "sign-in-required"
+                          ? "需要登录授权"
+                          : "登录状态未知"}
                   </small>
                 </div>
                 <button
@@ -438,15 +521,25 @@ export function ComposerUsageDock({
                   })}
                 </div>
               ) : (
-                <p className="cmp-empty">
-                  当前 Agent 暂无可读取的订阅额度窗口，可点击右上角刷新或前往设置检查授权。
-                </p>
+                !credits && (
+                  <p className="cmp-empty">
+                    {refreshing || agentInfo?.detecting
+                      ? "正在读取账号额度…"
+                      : "当前 Agent 未提供账户额度或余额快照。"}
+                  </p>
+                )
+              )}
+              {creditLabel && (
+                <div className="cmp-kv-row">
+                  <span>账户点数余额</span>
+                  <strong>{creditLabel}</strong>
+                </div>
               )}
 
               <div className="cmp-foot">
                 <span>
-                  {primaryWindow?.checkedAt
-                    ? `快照 ${new Date(primaryWindow.checkedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
+                  {checkedAt
+                    ? `快照 ${new Date(checkedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
                     : "按本机 CLI 快照读取"}
                 </span>
                 <button
@@ -472,10 +565,14 @@ export function ComposerUsageDock({
                   <strong>Token 消耗与性能</strong>
                   <small>
                     {agentMeta?.name ?? agentId}
-                    {modelId ? ` · ${modelId}` : ""}
+                    {tokens ? ` · ${period}` : ""}
                   </small>
                 </div>
-                <span className="cmp-cost-badge">{formatUsd(costUsd)}</span>
+                {costUsd !== undefined && (
+                  <span className="cmp-cost-badge">
+                    估算 {formatUsd(costUsd)}
+                  </span>
+                )}
               </div>
 
               {/* 顶部摘要条（对标 codex-host: CH · tok/s · $） */}
@@ -490,40 +587,42 @@ export function ComposerUsageDock({
                 </span>
                 <i>·</i>
                 <span>
-                  <b>
-                    {displayTps ? `${displayTps.toFixed(1)}` : "--"}
-                  </b>{" "}
-                  tok/s
+                  <b>{displayTps ? `${displayTps.toFixed(1)}` : "--"}</b> tok/s
                 </span>
                 <i>·</i>
                 <span>
-                  <b>{formatUsd(costUsd)}</b>
+                  <b>
+                    {totalTokens !== undefined
+                      ? formatCompact(totalTokens)
+                      : "--"}
+                  </b>{" "}
+                  Token
                 </span>
               </div>
 
               <div className="cmp-kv-grid">
-                <div className="cmp-kv-row">
-                  <span>累计输入 Token</span>
-                  <strong title={tokens ? numFmt.format(tokens.input) : undefined}>
-                    {tokens ? formatCompact(tokens.input) : "--"}
-                  </strong>
-                </div>
-                <div className="cmp-kv-row">
-                  <span>缓存读取 (Cached)</span>
-                  <strong title={tokens ? numFmt.format(tokens.cached) : undefined}>
-                    {tokens ? formatCompact(tokens.cached) : "--"}
-                  </strong>
-                </div>
-                <div className="cmp-kv-row">
-                  <span>累计输出 Token</span>
-                  <strong title={tokens ? numFmt.format(tokens.output) : undefined}>
-                    {tokens ? formatCompact(tokens.output) : "--"}
-                  </strong>
-                </div>
+                {tokenFields.map(({ id, label, optional }) => {
+                  const value = tokens?.[id];
+                  if (optional && value === undefined) return null;
+                  return (
+                    <div className="cmp-kv-row" key={id}>
+                      <span>{label} Token</span>
+                      <strong
+                        title={
+                          value === undefined ? undefined : numFmt.format(value)
+                        }
+                      >
+                        {value === undefined ? "--" : formatCompact(value)}
+                      </strong>
+                    </div>
+                  );
+                })}
                 <div className="cmp-kv-row">
                   <span>{liveTps ? "实时生成速率" : "最近输出速率"}</span>
                   <strong>
-                    {displayTps ? `${displayTps.toFixed(1)} tok/s` : "待本轮输出"}
+                    {displayTps
+                      ? `${displayTps.toFixed(1)} tok/s`
+                      : "待本轮输出"}
                   </strong>
                 </div>
               </div>
@@ -544,7 +643,15 @@ export function ComposerUsageDock({
               )}
 
               <div className="cmp-foot">
-                <span>费用按模型公开单价估算</span>
+                <span>
+                  {tokens
+                    ? `按 ${modelId || "默认模型"} 单价估算`
+                    : history === undefined
+                      ? "正在读取用量…"
+                      : history === null
+                        ? "用量读取失败，正在重试"
+                        : "此 Agent 暂无用量记录"}
+                </span>
                 <button
                   type="button"
                   className="cmp-link-btn"
@@ -568,10 +675,15 @@ export function ComposerUsageDock({
                   <strong>上下文窗口占用</strong>
                   <small>
                     {formatCompact(contextInfo.usedTokens)} /{" "}
-                    {formatCompact(contextInfo.contextWindow)} tokens
+                    {contextInfo.contextWindow
+                      ? formatCompact(contextInfo.contextWindow)
+                      : "未知"}{" "}
+                    tokens
                   </small>
                 </div>
-                <strong className="cmp-ctx-pct">{contextInfo.percent}%</strong>
+                <strong className="cmp-ctx-pct">
+                  {contextInfo.contextWindow ? `${contextInfo.percent}%` : "—"}
+                </strong>
               </div>
 
               {/* 三色分段占比条：系统 / 工具输出 / 对话消息 */}

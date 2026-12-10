@@ -6,8 +6,10 @@ import {
   type ReactNode,
 } from "react";
 import {
-  agents,
-  defaultAgentModels,
+  agentOf,
+  agentsFor,
+  preferredEffort,
+  fallbackModels,
   type AgentId,
   type AgentInfo,
   type ModelOption,
@@ -31,24 +33,29 @@ export function effortLabel(effort: ReasoningEffort) {
   return { low: "低", medium: "中", high: "高" }[effort];
 }
 
-export function modelsForAgent(
-  infos: AgentInfo[],
-  id: AgentId,
-): ModelOption[] {
+export function modelsForAgent(infos: AgentInfo[], id: AgentId): ModelOption[] {
   const found = infos.find((a) => a.id === id)?.models;
-  return found?.length ? found : defaultAgentModels[id];
+  return found ?? fallbackModels(id);
 }
 
 export function resolveModelOption(
   infos: AgentInfo[],
   id: AgentId,
   modelId?: string,
+  preserveUnknown = false,
 ): ModelOption {
   const list = modelsForAgent(infos, id);
   return (
     (modelId ? list.find((m) => m.id === modelId) : undefined) ??
-    list.find((m) => m.isDefault) ??
-    list[0] ?? { id: modelId ?? "default", label: modelId ?? "默认模型" }
+    (modelId === "default"
+      ? { id: "default", label: "Agent 默认模型" }
+      : undefined) ??
+    (modelId && preserveUnknown
+      ? { id: modelId, label: modelId }
+      : undefined) ??
+    (infos.find((a) => a.id === id)?.modelSource !== "builtin"
+      ? list.find((m) => m.isDefault)
+      : undefined) ?? { id: "default", label: "Agent 默认模型" }
   );
 }
 
@@ -201,13 +208,13 @@ export function HarnessSelect({
     setShowUnavailable(false);
   });
 
-  const currentAgent = agents.find((a) => a.id === agentId) ?? agents[0];
+  const currentAgent = agentOf(agentId);
   const currentInfo = infos.find((x) => x.id === agentId);
 
   const { primaryList, secondaryList } = useMemo(() => {
-    const primary: typeof agents[number][] = [];
-    const secondary: typeof agents[number][] = [];
-    for (const a of agents) {
+    const primary: ReturnType<typeof agentOf>[] = [];
+    const secondary: ReturnType<typeof agentOf>[] = [];
+    for (const a of agentsFor(infos)) {
       const info = infos.find((x) => x.id === a.id);
       if (!info || (info.enabled && info.installed)) {
         primary.push(a);
@@ -229,7 +236,7 @@ export function HarnessSelect({
     }
   }
 
-  const renderRow = (item: (typeof agents)[number]) => {
+  const renderRow = (item: ReturnType<typeof agentOf>) => {
     const info = infos.find((x) => x.id === item.id);
     const isCurrent = item.id === agentId;
     const isDisabled = info?.enabled === false;
@@ -384,7 +391,7 @@ export function HarnessSelect({
                     infos.find((x) => x.id === handoffTarget),
                   )}
                   <span>
-                    {agents.find((a) => a.id === handoffTarget)?.name}
+                    {agentOf(handoffTarget).name}
                   </span>
                 </span>
               </div>
@@ -400,7 +407,7 @@ export function HarnessSelect({
             </div>
             <p className="handoff-modal-desc">
               将当前会话切换为{" "}
-              <strong>{agents.find((a) => a.id === handoffTarget)?.name}</strong>{" "}
+              <strong>{agentOf(handoffTarget).name}</strong>{" "}
               继续执行。
             </p>
             <label className="handoff-check-row">
@@ -476,17 +483,12 @@ export function ModelSelect({
 
   const models = useMemo(() => modelsForAgent(infos, agentId), [infos, agentId]);
   const activeOption = useMemo(
-    () => resolveModelOption(infos, agentId, modelId),
+    () => resolveModelOption(infos, agentId, modelId, true),
     [infos, agentId, modelId],
   );
   const efforts = activeOption.efforts ?? [];
   const hasEfforts = efforts.length > 0;
-  const effectiveEffort =
-    hasEfforts && effort && efforts.includes(effort)
-      ? effort
-      : hasEfforts
-        ? "medium"
-        : undefined;
+  const effectiveEffort = preferredEffort(efforts, effort);
 
   const starredSet = useMemo(() => new Set(starredModels), [starredModels]);
 
@@ -669,7 +671,7 @@ export function ModelSelect({
               <div className="composer-menu-scroll">
                 {!filteredModels.length && (
                   <div className="composer-menu-empty">
-                    {onlyStarred ? "暂无收藏模型" : "没有匹配的模型"}
+                    {onlyStarred ? "暂无收藏模型" : models.length ? "没有匹配的模型" : "当前没有可用模型"}
                   </div>
                 )}
                 {filteredModels.map((m) => {
@@ -685,13 +687,12 @@ export function ModelSelect({
                       <button
                         type="button"
                         className="composer-menu-row model-option-btn"
+                        title={m.id}
                         onClick={() => {
-                          const nextEffort = m.efforts?.length
-                            ? effectiveEffort &&
-                              m.efforts.includes(effectiveEffort)
-                              ? effectiveEffort
-                              : "medium"
-                            : undefined;
+                          const nextEffort = preferredEffort(
+                            m.efforts,
+                            effectiveEffort,
+                          );
                           closeAll();
                           void onSelectModel(m.id, nextEffort);
                         }}
@@ -719,6 +720,12 @@ export function ModelSelect({
                   );
                 })}
               </div>
+              {!models.some((m) => m.id === "default") && (
+                <button type="button" className="composer-menu-link" onClick={() => {
+                  closeAll();
+                  void onSelectModel("default");
+                }}>使用 Agent 默认模型</button>
+              )}
             </div>
           )}
         </div>

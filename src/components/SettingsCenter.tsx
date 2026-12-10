@@ -427,7 +427,7 @@ export function SettingsCenter({
                     <div className="setting-name">
                       <b>应用内状态提示 (Toast)</b>
                       <small>
-                        复制、切换设置、后台会话完成或等待授权时在右下角显示轻提示。
+                        显示会话、授权和订阅额度重置等应用内提示。
                       </small>
                     </div>
                     {renderSwitch({
@@ -441,7 +441,7 @@ export function SettingsCenter({
                     <div className="setting-name">
                       <b>系统桌面通知</b>
                       <small>
-                        窗口不在前台时，当 Agent 需要授权或任务出错时发送系统通知。
+                        后台收到授权请求、任务错误或确认订阅额度重置时发送系统通知。
                       </small>
                     </div>
                     {renderSwitch({
