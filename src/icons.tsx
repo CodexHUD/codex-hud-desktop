@@ -437,6 +437,14 @@ export function CopyIcon(props: IconProps) {
   );
 }
 
+export function QuoteIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M5 12V9a4 4 0 0 1 4-4m-4 7h5v6H5zm9 0V9a4 4 0 0 1 4-4m-4 7h5v6h-5z" />
+    </Svg>
+  );
+}
+
 export function RotateCcwIcon(props: IconProps) {
   return (
     <Svg {...props}>

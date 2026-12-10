@@ -12,17 +12,14 @@ import { agentOf, type AgentId, type Message } from "@codexhud/contracts";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
-  ChevronRightIcon,
   CopyIcon,
   EditIcon,
+  QuoteIcon,
+  RotateCcwIcon,
   SwapIcon,
-  TerminalIcon,
 } from "../icons";
-import {
-  formatTimeByPreference,
-  type TimeFormatPreset,
-  type ToolCallVisibility,
-} from "../preferences";
+import { formatTimeByPreference, type TimeFormatPreset } from "../preferences";
+import { copyChatText } from "./chat-clipboard";
 
 const markdownPlugins = [remarkGfm];
 const isWebLink = (href?: string) =>
@@ -32,26 +29,25 @@ export default function MessageCard({
   message,
   agent,
   timestampFormat,
-  toolVisibility,
   mark,
   loadText,
   onResend,
+  onQuote,
+  onReplay,
   resendDisabled,
   notify,
 }: {
   message: Message;
   agent?: AgentId;
   timestampFormat: TimeFormatPreset;
-  toolVisibility: ToolCallVisibility;
   mark?: ReactNode;
   loadText: (id: string) => Promise<{ text: string }>;
   onResend?: (text: string) => Promise<boolean>;
+  onQuote?: (text: string) => void;
+  onReplay?: () => Promise<boolean>;
   resendDisabled: boolean;
   notify: (message: string, tone: "success" | "error") => void;
 }) {
-  const [toolExpanded, setToolExpanded] = useState(
-    toolVisibility === "expanded",
-  );
   const [fullText, setFullText] = useState<string>();
   const [editing, setEditing] = useState<string>();
   const [loading, setLoading] = useState(false);
@@ -62,10 +58,6 @@ export default function MessageCard({
   const dateTime = new Date(message.createdAt).toISOString();
   const text = fullText ?? message.text;
 
-  useEffect(
-    () => setToolExpanded(toolVisibility === "expanded"),
-    [toolVisibility],
-  );
   useEffect(() => {
     if (isEditing) editor.current?.focus();
   }, [isEditing]);
@@ -83,9 +75,9 @@ export default function MessageCard({
     }
   }
 
-  async function copy(value: string) {
+  async function copy(value: string | (() => Promise<string>)) {
     try {
-      await navigator.clipboard.writeText(value);
+      await copyChatText(value);
       notify("已复制到剪贴板", "success");
     } catch {
       notify("复制失败", "error");
@@ -93,27 +85,27 @@ export default function MessageCard({
   }
 
   async function copyMessage() {
-    if (
-      !message.truncated ||
-      typeof ClipboardItem === "undefined" ||
-      !navigator.clipboard?.write
-    ) {
-      await withMessage(copy);
-      return;
-    }
     setLoading(true);
     try {
-      const content = loadText(message.id).then(
-        ({ text }) => new Blob([text], { type: "text/plain" }),
+      await copy(
+        message.truncated
+          ? async () => (await loadText(message.id)).text
+          : message.text,
       );
-      await navigator.clipboard.write([
-        new ClipboardItem({ "text/plain": content }),
-      ]);
-      notify("已复制到剪贴板", "success");
-    } catch {
-      notify("复制失败", "error");
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function replay() {
+    if (sending || resendDisabled || !onReplay) return;
+    setSending(true);
+    try {
+      await onReplay();
+    } catch (error) {
+      notify(error instanceof Error ? error.message : String(error), "error");
+    } finally {
+      setSending(false);
     }
   }
 
@@ -178,40 +170,6 @@ export default function MessageCard({
       {fullText === undefined ? "展开完整消息" : "收起长消息"}
     </button>
   );
-
-  if (message.role === "tool") {
-    const firstLine = text.split("\n", 1)[0];
-    return (
-      <article className="message tool" aria-label="工具输出">
-        <div className="message-tool-bar">
-          <button
-            type="button"
-            className="tool-toggle-head"
-            aria-expanded={toolExpanded}
-            onClick={() => setToolExpanded((value) => !value)}
-          >
-            <ChevronRightIcon
-              size={12}
-              className={`ws-chevron ${toolExpanded ? "is-open" : ""}`}
-            />
-            <TerminalIcon size={13} />
-            <strong>工具输出</strong>
-            {!toolExpanded && (
-              <span className="tool-preview">{firstLine || "空输出"}</span>
-            )}
-          </button>
-          <time dateTime={dateTime}>{timeText}</time>
-          {copyButton("复制工具输出")}
-        </div>
-        {toolExpanded && (
-          <>
-            <pre className="message-tool-output">{text}</pre>
-            {more}
-          </>
-        )}
-      </article>
-    );
-  }
 
   const role = message.role;
   const name =
@@ -371,6 +329,30 @@ export default function MessageCard({
           </button>
         )}
         {copyButton("复制消息内容")}
+        {onQuote && !isEditing && (
+          <button
+            type="button"
+            className="msg-act-btn"
+            title="引用到输入框"
+            aria-label="引用消息"
+            disabled={loading}
+            onClick={() => onQuote(message.text)}
+          >
+            <QuoteIcon size={13} />
+          </button>
+        )}
+        {onReplay && !isEditing && (
+          <button
+            type="button"
+            className="msg-act-btn"
+            title={role === "user" ? "重新发送消息" : "重发本轮提问"}
+            aria-label={role === "user" ? "重新发送消息" : "重发本轮提问"}
+            disabled={sending || resendDisabled}
+            onClick={() => void replay()}
+          >
+            <RotateCcwIcon size={13} />
+          </button>
+        )}
       </footer>
     </article>
   );

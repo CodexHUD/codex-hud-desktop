@@ -60,6 +60,7 @@ import {
 import { IslandAgentMetrics, IslandTokenOverview, islandStripQuota, shortTokens } from "./components/IslandUsage";
 import { AgentModels, AddAgent } from "./components/AgentCatalogSettings";
 import { ComposerUsageDock } from "./components/ComposerUsageDock";
+import { ToolActivityGroup } from "./components/ToolActivityGroup";
 import { WorkbenchPanelHandle, useWorkbenchPanelWidth } from "./components/WorkbenchPanelHandle";
 import {
   SidebarContextMenu,
@@ -172,6 +173,8 @@ const errorText = (error: unknown) =>
 function local<T>(command: Command) {
   return invoke<T>("local", { command });
 }
+
+const loadChatText = (id: string) => local<{ text: string }>({ method: "chat.message", id });
 
 function useLocal(session?: string) {
   const [state, setState] = useState<State>(zero);
@@ -1506,6 +1509,48 @@ function WorkspaceApp() {
           ? state.selected?.groupMessages
           : state.selected?.messages) ?? [])
       : [];
+  const conversationRows = useMemo(() => {
+    const rows: Array<
+      { kind: "tools"; messages: GroupMessage[] } |
+      { kind: "message"; message: GroupMessage; prompt?: GroupMessage }
+    > = [];
+    let precedingPrompt: GroupMessage | undefined;
+    for (const message of messages) {
+      if (message.role === "tool") {
+        if (prefs.toolCallVisibility === "hidden") continue;
+        const tail = rows.at(-1);
+        if (tail?.kind === "tools" && tail.messages[0].agent === message.agent) {
+          tail.messages.push(message);
+        } else rows.push({ kind: "tools", messages: [message] });
+        continue;
+      }
+      if (message.role === "user") precedingPrompt = message;
+      const prompt = message.role === "user" ? message :
+        !activeGroup && (message.role === "assistant" || message.role === "error") ? precedingPrompt : undefined;
+      rows.push({ kind: "message", message, prompt });
+    }
+    return rows;
+  }, [activeGroup, messages, prefs.toolCallVisibility]);
+
+  function quoteMessage(text: string) {
+    const clean = text.trim();
+    const excerpt = clean.slice(0, 800);
+    if (!excerpt) return;
+    const quote = (excerpt + (excerpt.length < clean.length ? "…" : ""))
+      .split("\n").map((line) => `> ${line}`).join("\n");
+    const next = [draft.trimEnd(), quote].filter(Boolean).join("\n\n") + "\n\n";
+    updateDraft(next);
+    requestAnimationFrame(() => {
+      const input = composerInput.current;
+      input?.focus();
+      input?.setSelectionRange(next.length, next.length);
+    });
+  }
+
+  async function replayPrompt(message: GroupMessage) {
+    const text = message.truncated ? (await loadChatText(message.id)).text : message.text;
+    return submitMessage(text.trim());
+  }
 
   // 实时监测当前会话流式 assistant 输出速率 (tok/s)
   const lastAssistantMsg = useMemo(() => {
@@ -3098,33 +3143,39 @@ function WorkspaceApp() {
                       }}
                     >
                       <Suspense fallback={null}>
-                        {messages
-                          .filter(
-                            (m) => !(prefs.toolCallVisibility === "hidden" && m.role === "tool"),
-                          )
-                          .map((m) => (
+                        {conversationRows.map((row) => {
+                          if (row.kind === "tools") {
+                            return (
+                              <ToolActivityGroup
+                                key={row.messages[0].id}
+                                messages={row.messages}
+                                visibility={prefs.toolCallVisibility}
+                                timestampFormat={prefs.timestampFormat}
+                                loadText={loadChatText}
+                                notify={notify}
+                              />
+                            );
+                          }
+                          const { message: m, prompt } = row;
+                          return (
                             <MessageCard
                               key={m.id}
                               message={m}
                               agent={m.agent ?? active?.agent}
                               timestampFormat={prefs.timestampFormat}
-                              toolVisibility={prefs.toolCallVisibility}
                               mark={
                                 m.role === "assistant" &&
-                                (m.agent ? (
-                                  <Mark id={m.agent} />
-                                ) : (
-                                  active && <Mark id={active.agent} />
-                                ))
+                                (m.agent ? <Mark id={m.agent} /> : active && <Mark id={active.agent} />)
                               }
-                              loadText={(id) =>
-                                local<{ text: string }>({ method: "chat.message", id })
-                              }
+                              loadText={loadChatText}
                               onResend={m.role === "user" ? submitMessage : undefined}
+                              onQuote={(m.role === "user" || m.role === "assistant") && m.text.trim() ? quoteMessage : undefined}
+                              onReplay={prompt ? () => replayPrompt(prompt) : undefined}
                               resendDisabled={messageSendingLocked}
                               notify={notify}
                             />
-                          ))}
+                          );
+                        })}
                       </Suspense>
 
                       {requests.map((request) => (
