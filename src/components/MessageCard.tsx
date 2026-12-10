@@ -1,7 +1,9 @@
 import {
   Children,
   isValidElement,
+  memo,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type FormEvent,
@@ -9,7 +11,7 @@ import {
 } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { agentOf, type AgentId, type Message } from "@codexhud/contracts";
-import Markdown from "react-markdown";
+import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
   CopyIcon,
@@ -24,6 +26,17 @@ import { copyChatText } from "./chat-clipboard";
 const markdownPlugins = [remarkGfm];
 const isWebLink = (href?: string) =>
   Boolean(href && /^https?:\/\//i.test(href));
+
+type Notify = (message: string, tone: "success" | "error") => void;
+
+async function copyText(value: string | (() => Promise<string>), notify: Notify) {
+  try {
+    await copyChatText(value);
+    notify("已复制到剪贴板", "success");
+  } catch {
+    notify("复制失败", "error");
+  }
+}
 
 export default function MessageCard({
   message,
@@ -46,7 +59,7 @@ export default function MessageCard({
   onQuote?: (text: string) => void;
   onReplay?: () => Promise<boolean>;
   resendDisabled: boolean;
-  notify: (message: string, tone: "success" | "error") => void;
+  notify: Notify;
 }) {
   const [fullText, setFullText] = useState<string>();
   const [editing, setEditing] = useState<string>();
@@ -75,22 +88,14 @@ export default function MessageCard({
     }
   }
 
-  async function copy(value: string | (() => Promise<string>)) {
-    try {
-      await copyChatText(value);
-      notify("已复制到剪贴板", "success");
-    } catch {
-      notify("复制失败", "error");
-    }
-  }
-
   async function copyMessage() {
     setLoading(true);
     try {
-      await copy(
+      await copyText(
         message.truncated
           ? async () => (await loadText(message.id)).text
           : message.text,
+        notify,
       );
     } finally {
       setLoading(false);
@@ -117,14 +122,6 @@ export default function MessageCard({
       if (await onResend(editing.trim())) setEditing(undefined);
     } finally {
       setSending(false);
-    }
-  }
-
-  async function openLink(href: string) {
-    try {
-      await invoke("open_chat_link", { url: href });
-    } catch {
-      notify("无法打开链接", "error");
     }
   }
 
@@ -232,80 +229,7 @@ export default function MessageCard({
         </form>
       ) : role === "assistant" ? (
         <div className="message-body message-markdown">
-          <Markdown
-            skipHtml
-            remarkPlugins={markdownPlugins}
-            components={{
-              a: ({ href, children }) =>
-                isWebLink(href) && href ? (
-                  <button
-                    type="button"
-                    role="link"
-                    className="message-link"
-                    title={href}
-                    onClick={() => void openLink(href)}
-                  >
-                    {children}
-                  </button>
-                ) : (
-                  <span title={href}>{children}</span>
-                ),
-              img: ({ alt, src }) =>
-                typeof src === "string" && isWebLink(src) ? (
-                  <button
-                    type="button"
-                    className="ghost"
-                    onClick={() => void openLink(src)}
-                  >
-                    {alt || "打开图片"}
-                  </button>
-                ) : (
-                  <span>{alt}</span>
-                ),
-              table: ({ children }) => (
-                <div className="message-table">
-                  <table>{children}</table>
-                </div>
-              ),
-              pre: ({ children }) => {
-                const code = Children.toArray(children)[0];
-                const props = isValidElement<{
-                  className?: string;
-                  children?: ReactNode;
-                }>(code)
-                  ? code.props
-                  : undefined;
-                const source =
-                  typeof props?.children === "string"
-                    ? props.children.replace(/\n$/, "")
-                    : undefined;
-                return (
-                  <div className="msg-code-block">
-                    <div className="msg-code-head">
-                      <span>
-                        {props?.className?.match(
-                          /(?:^|\s)language-([^\s]+)/,
-                        )?.[1] ?? "代码"}
-                      </span>
-                      {source !== undefined && (
-                        <button
-                          type="button"
-                          className="msg-code-copy"
-                          onClick={() => void copy(source)}
-                        >
-                          <CopyIcon size={12} />
-                          复制代码
-                        </button>
-                      )}
-                    </div>
-                    <pre>{children}</pre>
-                  </div>
-                );
-              },
-            }}
-          >
-            {text}
-          </Markdown>
+          <AssistantMarkdown text={text} notify={notify} />
           {more}
         </div>
       ) : (
@@ -357,3 +281,97 @@ export default function MessageCard({
     </article>
   );
 }
+
+
+const AssistantMarkdown = memo(function AssistantMarkdown({
+  text,
+  notify,
+}: {
+  text: string;
+  notify: Notify;
+}) {
+  const components = useMemo<Components>(() => {
+    async function openLink(href: string) {
+      try {
+        await invoke("open_chat_link", { url: href });
+      } catch {
+        notify("无法打开链接", "error");
+      }
+    }
+
+    return {
+      a: ({ href, children }) =>
+        isWebLink(href) && href ? (
+          <button
+            type="button"
+            role="link"
+            className="message-link"
+            title={href}
+            onClick={() => void openLink(href)}
+          >
+            {children}
+          </button>
+        ) : (
+          <span title={href}>{children}</span>
+        ),
+      img: ({ alt, src }) =>
+        typeof src === "string" && isWebLink(src) ? (
+          <button
+            type="button"
+            className="ghost"
+            onClick={() => void openLink(src)}
+          >
+            {alt || "打开图片"}
+          </button>
+        ) : (
+          <span>{alt}</span>
+        ),
+      table: ({ children }) => (
+        <div className="message-table">
+          <table>{children}</table>
+        </div>
+      ),
+      pre: ({ children }) => {
+        const code = Children.toArray(children)[0];
+        const props = isValidElement<{
+          className?: string;
+          children?: ReactNode;
+        }>(code)
+          ? code.props
+          : undefined;
+        const source =
+          typeof props?.children === "string"
+            ? props.children.replace(/\n$/, "")
+            : undefined;
+        return (
+          <div className="msg-code-block">
+            <div className="msg-code-head">
+              <span>
+                {props?.className?.match(
+                  /(?:^|\s)language-([^\s]+)/,
+                )?.[1] ?? "代码"}
+              </span>
+              {source !== undefined && (
+                <button
+                  type="button"
+                  className="msg-code-copy"
+                  onClick={() => void copyText(source, notify)}
+                >
+                  <CopyIcon size={12} />
+                  复制代码
+                </button>
+              )}
+            </div>
+            <pre>{children}</pre>
+          </div>
+        );
+      },
+    };
+  }, [notify]);
+
+  return (
+    <Markdown skipHtml remarkPlugins={markdownPlugins} components={components}>
+      {text}
+    </Markdown>
+  );
+});

@@ -1083,7 +1083,12 @@ small,
 
 .compose-dock {
   flex: none;
-  padding: 6px max(20px, calc((100% - var(--chat-max-width) - 20px) / 2)) 16px;
+  padding: 6px 24px 16px;
+}
+
+.compose-dock .compose {
+  max-width: var(--chat-max-width);
+  margin-inline: auto;
 }
 
 .compose {
@@ -1093,6 +1098,7 @@ small,
   gap: 8px;
   padding: 12px 13px 10px;
   background: var(--surface-composer);
+  border: 1px solid var(--border-l2);
   border-radius: var(--radius-composer);
   box-shadow: var(--shadow-composer);
   transition: box-shadow 140ms ease;
@@ -1102,18 +1108,44 @@ small,
   box-shadow: 0 0 0 1.5px var(--accent-border);
 }
 
-.compose textarea {
+.compose-input {
+  position: relative;
+  min-height: 46px;
+  max-height: min(232px, 30vh);
+  max-height: min(232px, 30dvh);
+}
+
+.compose-input::after,
+.compose-input textarea {
+  display: block;
+  padding: 3px 5px;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+
+.compose-input::after {
+  /* Keep the final blank line measurable when the draft ends with a newline. */
+  content: attr(data-value) "\200b";
+  max-height: inherit;
+  overflow: hidden;
+  visibility: hidden;
+}
+
+.compose-input textarea {
+  position: absolute;
+  inset: 0;
   width: 100%;
-  min-height: 44px;
-  max-height: 220px;
+  height: 100%;
   border: 0;
   border-radius: 0;
   background: transparent;
-  padding: 2px 5px;
-  font-size: 14px;
-  line-height: 1.55;
   resize: none;
   outline: none;
+  overflow: auto;
+  overscroll-behavior: contain;
 }
 
 .compose-actions {
@@ -1941,23 +1973,36 @@ small,
   width: 100%;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: 20px max(24px, calc((100% - var(--chat-max-width)) / 2)) 24px;
+  overscroll-behavior-y: contain;
+  scrollbar-gutter: stable both-edges;
+  padding-inline: 24px;
+}
+
+.timeline[data-following="true"] {
+  overflow-anchor: none;
+}
+
+.timeline-content {
+  max-width: var(--chat-max-width);
+  margin-inline: auto;
+  padding-block: 28px 20px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 20px;
 }
 
 .to-bottom-btn {
   position: absolute;
-  right: max(24px, calc((100% - var(--chat-max-width)) / 2));
-  bottom: 14px;
+  inset-inline-start: 50%;
+  bottom: 10px;
+  translate: -50% 0;
   z-index: 12;
   width: 34px;
   height: 34px;
   min-height: 34px;
   padding: 0;
   border-radius: 999px;
-  border: 0;
+  border: 1px solid var(--border-l3);
   background: var(--surface-elevated);
   color: var(--text-primary);
   box-shadow: var(--shadow-panel);
@@ -1969,25 +2014,27 @@ small,
 
 .message.user {
   align-self: flex-end;
-  max-width: min(76%, 560px);
+  max-width: min(82%, 570px);
   color: var(--text-primary);
 }
 
 .message.user > .message-body {
-  border-radius: 17px 17px 6px 17px;
+  border: 1px solid var(--border-l2);
+  border-radius: 18px 18px 6px 18px;
   background: var(--surface-bubble);
-  padding: 11px 14px;
+  padding: 10px 15px;
 }
 
-.message.user:has(.message-editor) { width: min(76%, 560px); }
+.message.user:has(.message-editor) { width: min(82%, 570px); }
 
 .message.assistant {
-  padding: 4px 2px;
+  padding: 2px 0;
 }
 
 .message.tool {
   padding: 5px 8px;
   border-radius: var(--radius-md);
+  border: 1px solid var(--border-l1);
   background: var(--surface-recessed);
   color: var(--text-secondary);
 }
@@ -2019,9 +2066,9 @@ small,
 .message header {
   display: flex;
   align-items: center;
-  gap: 7px;
-  margin-bottom: 6px;
-  font-size: 12.5px;
+  gap: 8px;
+  margin-bottom: 10px;
+  font-size: 13px;
 }
 
 .message header strong {
@@ -2030,8 +2077,8 @@ small,
 }
 
 .message header .mark {
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
 }
 
 .message time {
@@ -2041,12 +2088,12 @@ small,
   font-variant-numeric: tabular-nums;
 }
 
-.message p,
+.message-body > p,
 .approval-summary {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  line-height: 1.62;
-  font-size: 13.5px;
+  line-height: 1.65;
+  font-size: 14px;
 }
 
 .message-body p { margin: 0; }
@@ -2082,6 +2129,8 @@ small,
 .handoff-pill-inline p {
   font-size: 12px;
   line-height: 1.4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .handoff-pill-inline time {
@@ -4379,11 +4428,12 @@ button.agent-switch[aria-checked="true"] > span {
 .msg-actions {
   display: flex;
   align-items: center;
-  gap: 3px;
-  margin-top: 4px;
+  gap: 2px;
+  margin-top: 7px;
 }
 .msg-actions time {
-  margin: 0 4px 0 0;
+  margin: 0 5px 0 0;
+  color: var(--text-secondary);
 }
 .message.user .msg-actions { justify-content: flex-end; }
 
@@ -4395,7 +4445,7 @@ button.agent-switch[aria-checked="true"] > span {
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: var(--text-tertiary);
+  color: var(--text-secondary);
 }
 
 .msg-act-btn:hover {
@@ -4478,18 +4528,27 @@ button.agent-switch[aria-checked="true"] > span {
 }
 
 .message-markdown {
-  gap: 10px;
+  gap: 12px;
   font-size: 14px;
-  line-height: 1.65;
+  line-height: 1.72;
   overflow-wrap: anywhere;
 }
-.message-markdown :is(p, li) { white-space: normal; font-size: inherit; }
+.message-markdown :is(p, li) { white-space: normal; font: inherit; }
 .message-markdown :is(h1, h2, h3, h4, h5, h6, ul, ol, blockquote, hr) { margin: 0; }
-.message-markdown :is(h1, h2) { font-size: 1.28em; line-height: 1.4; }
-.message-markdown :is(h3, h4, h5, h6) { font-size: 1.09em; line-height: 1.45; }
+.message-markdown :is(h1, h2, h3, h4, h5, h6) { font-weight: 650; }
+.message-markdown h1 { font-size: 1.4em; line-height: 1.35; }
+.message-markdown h2 { font-size: 1.25em; line-height: 1.4; }
+.message-markdown :is(h3, h4, h5, h6) { font-size: 1.1em; line-height: 1.45; }
+.message-markdown > * + :is(h1, h2, h3) { margin-top: 5px; }
 .message-markdown :is(ul, ol) { padding-left: 1.45em; }
 .message-markdown li + li { margin-top: 4px; }
-.message-markdown blockquote { border-left: 2px solid var(--border-l3); padding: 2px 12px; color: var(--text-secondary); }
+.message-markdown blockquote {
+  border-inline-start: 2px solid var(--border-l3);
+  border-radius: 0 var(--radius-xs) var(--radius-xs) 0;
+  background: var(--surface-recessed);
+  padding: 6px 12px;
+  color: var(--text-secondary);
+}
 .message-markdown hr { border: 0; border-top: 1px solid var(--border-l2); }
 .message-markdown .message-link {
   display: inline;
@@ -4503,9 +4562,18 @@ button.agent-switch[aria-checked="true"] > span {
   text-underline-offset: 3px;
 }
 .message-markdown code:not(pre code) { padding: 0.12em 0.32em; background: var(--surface-elevated); border-radius: 4px; font-family: var(--font-mono); font-size: 0.9em; }
-.message-table { max-width: 100%; overflow-x: auto; }
-.message-table table { border-collapse: collapse; font-size: 0.94em; }
-.message-table :is(th, td) { padding: 5px 10px; border: 1px solid var(--border-l2); }
+.message-table {
+  align-self: flex-start;
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--border-l2);
+  border-radius: var(--radius-sm);
+}
+.message-table table { border-collapse: collapse; width: max-content; max-width: 100%; font-size: 0.94em; }
+.message-table :is(th, td) { padding: 7px 12px; text-align: start; }
+.message-table :is(th, td) + :is(th, td) { border-inline-start: 1px solid var(--border-l2); }
+.message-table tbody td { border-top: 1px solid var(--border-l2); }
+.message-table tbody tr:nth-child(even) { background: var(--surface-recessed); }
 .message-table th { background: var(--surface-elevated); }
 .message-read-more { align-self: flex-start; }
 
@@ -4558,6 +4626,7 @@ button.agent-switch[aria-checked="true"] > span {
 .project-terminal-pane button.terminal-restart { position: absolute; top: 4px; right: 7px; color: #e1e5ea; background: #242a33; }
 
 .msg-code-block {
+  border: 1px solid var(--border-l2);
   border-radius: var(--radius-md);
   background: var(--surface-recessed);
   overflow: hidden;
@@ -4568,6 +4637,7 @@ button.agent-switch[aria-checked="true"] > span {
   align-items: center;
   justify-content: space-between;
   padding: 6px 10px;
+  border-bottom: 1px solid var(--border-l2);
   background: color-mix(in srgb, var(--surface-panel) 72%, var(--surface-recessed));
   font-family: var(--font-mono);
   font-size: 11px;

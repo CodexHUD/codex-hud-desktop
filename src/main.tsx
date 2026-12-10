@@ -61,6 +61,7 @@ import { IslandAgentMetrics, IslandTokenOverview, islandStripQuota, shortTokens 
 import { AgentModels, AddAgent } from "./components/AgentCatalogSettings";
 import { ComposerUsageDock } from "./components/ComposerUsageDock";
 import { ToolActivityGroup } from "./components/ToolActivityGroup";
+import { useTimelineFollow } from "./components/useTimelineFollow";
 import { WorkbenchPanelHandle, useWorkbenchPanelWidth } from "./components/WorkbenchPanelHandle";
 import {
   SidebarContextMenu,
@@ -1255,7 +1256,6 @@ function WorkspaceApp() {
   const showFiles = rightPanel === "files";
   const [terminalProject, setTerminalProject] = useState<Workspace>();
   const [terminalVisible, setTerminalVisible] = useState(false);
-  const [showScrollBottom, setShowScrollBottom] = useState(false);
   const [selected, setSelected] = useState<string>();
   const [group, setGroup] = useState<Group>();
   const [streamScope, setStreamScope] = useState<"room" | "member">("room");
@@ -1601,23 +1601,10 @@ function WorkspaceApp() {
   }, [active?.id, active?.status, lastAssistantMsg?.id, lastAssistantMsg?.text]);
 
   const isHero = !active || (!activeGroup && messages.length === 0 && !requests.length);
-
-  const end = useRef<HTMLDivElement>(null);
-  const scroll = useRef<HTMLDivElement>(null);
-  const lastSelected = useRef<string | undefined>(undefined);
-
-  useEffect(() => {
-    const el = scroll.current;
-    if (!el) return;
-    if (
-      lastSelected.current !== selected ||
-      el.scrollHeight - el.scrollTop - el.clientHeight < 260
-    ) {
-      end.current?.scrollIntoView({ block: "end" });
-      setShowScrollBottom(false);
-    }
-    lastSelected.current = selected;
-  }, [view, selected, messages.length, messages.at(-1)?.text]);
+  const timelineKey = view === "chat" && !isHero
+    ? JSON.stringify([activeGroup?.id, streamScope, selected])
+    : undefined;
+  const timeline = useTimelineFollow(timelineKey);
 
   const display = useCallback((id: string, g?: Group) => {
     setSelected(id);
@@ -2407,74 +2394,76 @@ function WorkspaceApp() {
         </div>
       )}
 
-      <textarea
-        ref={composerInput}
-        rows={isHero ? 3 : 2}
-        aria-label="消息"
-        placeholder={
-          activeGroup
-            ? `发给所有成员，或用 @codex、@claude 指定成员（${sendHint}）`
-            : chosenWorkspaceObj
-              ? `在 ${chosenWorkspaceObj.name} 中向 ${agentOf(currentAgent).name} 提问，输入 / 调出指令…（${sendHint}）`
-              : `输入任务内容，输入 / 调出指令，发送时提示选择项目目录…（${sendHint}）`
-        }
-        value={draft}
-        onChange={(e) => {
-          updateDraft(e.target.value);
-          setSlashIndex(0);
-        }}
-        onCompositionStart={() => {
-          composingMessage.current = true;
-        }}
-        onCompositionEnd={() => {
-          composingMessage.current = false;
-        }}
-        onBlur={() => {
-          composingMessage.current = false;
-        }}
-        onKeyDown={(e) => {
-          if (
-            composingMessage.current ||
-            e.nativeEvent.isComposing ||
-            e.keyCode === 229
-          ) return;
-          if (slashMatches.length > 0) {
-            if (e.key === "ArrowDown") {
-              e.preventDefault();
-              setSlashIndex((i) => (i + 1) % slashMatches.length);
-              return;
-            }
-            if (e.key === "ArrowUp") {
-              e.preventDefault();
-              setSlashIndex(
-                (i) => (i - 1 + slashMatches.length) % slashMatches.length,
-              );
-              return;
-            }
-            if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) {
-              e.preventDefault();
-              if (e.repeat) return;
-              const chosen = slashMatches[slashIndex] ?? slashMatches[0];
-              if (chosen) runSlashCommand(chosen.cmd);
-              return;
-            }
-            if (e.key === "Escape") {
-              e.preventDefault();
-              updateDraft("");
-              return;
-            }
+      <div className="compose-input" data-value={draft}>
+        <textarea
+          ref={composerInput}
+          rows={2}
+          aria-label="消息"
+          placeholder={
+            activeGroup
+              ? `发给所有成员，或用 @codex、@claude 指定成员（${sendHint}）`
+              : chosenWorkspaceObj
+                ? `在 ${chosenWorkspaceObj.name} 中向 ${agentOf(currentAgent).name} 提问，输入 / 调出指令…（${sendHint}）`
+                : `输入任务内容，输入 / 调出指令，发送时提示选择项目目录…（${sendHint}）`
           }
-          if (
-            e.key === "Enter" &&
-            !e.shiftKey &&
-            !e.altKey &&
-            (prefs.sendShortcut === "enter" || e.metaKey || e.ctrlKey)
-          ) {
-            e.preventDefault();
-            if (canSend && !e.repeat) e.currentTarget.form?.requestSubmit();
-          }
-        }}
-      />
+          value={draft}
+          onChange={(e) => {
+            updateDraft(e.target.value);
+            setSlashIndex(0);
+          }}
+          onCompositionStart={() => {
+            composingMessage.current = true;
+          }}
+          onCompositionEnd={() => {
+            composingMessage.current = false;
+          }}
+          onBlur={() => {
+            composingMessage.current = false;
+          }}
+          onKeyDown={(e) => {
+            if (
+              composingMessage.current ||
+              e.nativeEvent.isComposing ||
+              e.keyCode === 229
+            ) return;
+            if (slashMatches.length > 0) {
+              if (e.key === "ArrowDown") {
+                e.preventDefault();
+                setSlashIndex((i) => (i + 1) % slashMatches.length);
+                return;
+              }
+              if (e.key === "ArrowUp") {
+                e.preventDefault();
+                setSlashIndex(
+                  (i) => (i - 1 + slashMatches.length) % slashMatches.length,
+                );
+                return;
+              }
+              if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) {
+                e.preventDefault();
+                if (e.repeat) return;
+                const chosen = slashMatches[slashIndex] ?? slashMatches[0];
+                if (chosen) runSlashCommand(chosen.cmd);
+                return;
+              }
+              if (e.key === "Escape") {
+                e.preventDefault();
+                updateDraft("");
+                return;
+              }
+            }
+            if (
+              e.key === "Enter" &&
+              !e.shiftKey &&
+              !e.altKey &&
+              (prefs.sendShortcut === "enter" || e.metaKey || e.ctrlKey)
+            ) {
+              e.preventDefault();
+              if (canSend && !e.repeat) e.currentTarget.form?.requestSubmit();
+            }
+          }}
+        />
+      </div>
       <div className="compose-actions">
         <div className="compose-meta">
           <ModelSelect
@@ -2679,18 +2668,6 @@ function WorkspaceApp() {
             </kbd>
           </button>
 
-          <button
-            type="button"
-            className="nav"
-            title={`命令面板 (${formatShortcut(prefs.keybindings.commandPalette)})`}
-            onClick={() => setPaletteOpen(true)}
-          >
-            <CommandIcon size={15} />
-            <span className="nav-label">命令面板</span>
-            <kbd className="nav-kbd">
-              {formatShortcut(prefs.keybindings.commandPalette)}
-            </kbd>
-          </button>
           <button
             type="button"
             className={`nav ${newGroup ? "active" : ""}`}
@@ -3132,80 +3109,73 @@ function WorkspaceApp() {
                 <>
                   <div className="timeline-wrap">
                     <div
-                      ref={scroll}
+                      ref={timeline.viewport}
                       className="timeline"
-                      onScroll={() => {
-                        const el = scroll.current;
-                        if (!el) return;
-                        const dist =
-                          el.scrollHeight - el.scrollTop - el.clientHeight;
-                        setShowScrollBottom(dist > 180);
-                      }}
+                      role="region"
+                      aria-label="聊天记录"
+                      data-following={!timeline.showScrollBottom}
+                      onScroll={timeline.onScroll}
                     >
-                      <Suspense fallback={null}>
-                        {conversationRows.map((row) => {
-                          if (row.kind === "tools") {
+                      <div ref={timeline.content} className="timeline-content">
+                        <Suspense fallback={null}>
+                          {conversationRows.map((row) => {
+                            if (row.kind === "tools") {
+                              return (
+                                <ToolActivityGroup
+                                  key={row.messages[0].id}
+                                  messages={row.messages}
+                                  visibility={prefs.toolCallVisibility}
+                                  timestampFormat={prefs.timestampFormat}
+                                  loadText={loadChatText}
+                                  notify={notify}
+                                />
+                              );
+                            }
+                            const { message: m, prompt } = row;
                             return (
-                              <ToolActivityGroup
-                                key={row.messages[0].id}
-                                messages={row.messages}
-                                visibility={prefs.toolCallVisibility}
+                              <MessageCard
+                                key={m.id}
+                                message={m}
+                                agent={m.agent ?? active?.agent}
                                 timestampFormat={prefs.timestampFormat}
+                                mark={
+                                  m.role === "assistant" &&
+                                  (m.agent ? <Mark id={m.agent} /> : active && <Mark id={active.agent} />)
+                                }
                                 loadText={loadChatText}
+                                onResend={m.role === "user" ? submitMessage : undefined}
+                                onQuote={(m.role === "user" || m.role === "assistant") && m.text.trim() ? quoteMessage : undefined}
+                                onReplay={prompt ? () => replayPrompt(prompt) : undefined}
+                                resendDisabled={messageSendingLocked}
                                 notify={notify}
                               />
                             );
-                          }
-                          const { message: m, prompt } = row;
-                          return (
-                            <MessageCard
-                              key={m.id}
-                              message={m}
-                              agent={m.agent ?? active?.agent}
-                              timestampFormat={prefs.timestampFormat}
-                              mark={
-                                m.role === "assistant" &&
-                                (m.agent ? <Mark id={m.agent} /> : active && <Mark id={active.agent} />)
-                              }
-                              loadText={loadChatText}
-                              onResend={m.role === "user" ? submitMessage : undefined}
-                              onQuote={(m.role === "user" || m.role === "assistant") && m.text.trim() ? quoteMessage : undefined}
-                              onReplay={prompt ? () => replayPrompt(prompt) : undefined}
-                              resendDisabled={messageSendingLocked}
-                              notify={notify}
-                            />
-                          );
-                        })}
-                      </Suspense>
+                          })}
+                        </Suspense>
 
-                      {requests.map((request) => (
-                        <ApprovalCard
-                          key={request.id}
-                          request={request}
-                          decide={async (decision) => {
-                            await local({
-                              method: "decide",
-                              approval: request.id,
-                              decision,
-                            });
-                          }}
-                        />
-                      ))}
-                      <div ref={end} />
+                        {requests.map((request) => (
+                          <ApprovalCard
+                            key={request.id}
+                            request={request}
+                            decide={async (decision) => {
+                              await local({
+                                method: "decide",
+                                approval: request.id,
+                                decision,
+                              });
+                            }}
+                          />
+                        ))}
+                      </div>
                     </div>
 
-                    {showScrollBottom && (
+                    {timeline.showScrollBottom && (
                       <button
                         type="button"
                         className="to-bottom-btn"
                         title="回到底部"
                         aria-label="回到底部"
-                        onClick={() =>
-                          end.current?.scrollIntoView({
-                            behavior: "smooth",
-                            block: "end",
-                          })
-                        }
+                        onClick={timeline.jumpToBottom}
                       >
                         <ArrowDownIcon size={15} />
                       </button>
