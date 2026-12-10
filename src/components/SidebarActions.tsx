@@ -14,6 +14,7 @@ export type SidebarEntry = {
   id: string;
   title: string;
   path?: string;
+  remote?: boolean;
   pinned?: boolean;
   archived?: boolean;
 };
@@ -53,7 +54,7 @@ export function SidebarContextMenu({
     entry.kind === "workspace"
       ? [
           { id: "new", label: "新建会话", Icon: PlusIcon },
-          { id: "open", label: "打开项目目录", Icon: ExternalWindowIcon },
+          ...(!entry.remote ? [{ id: "open", label: "打开项目目录", Icon: ExternalWindowIcon } as const] : []),
           { id: "copy", label: "复制项目路径", Icon: CopyIcon },
         ]
       : [

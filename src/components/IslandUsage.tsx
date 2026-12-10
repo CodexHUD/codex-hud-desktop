@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useId, useMemo, useState, type ReactNode } from "react";
 import {
   agentOf,
   type AgentInfo,
@@ -220,19 +220,97 @@ export function IslandAgentMetrics({
   );
 }
 
+interface CurvePoint {
+  x: number;
+  y: number;
+}
+
+/**
+ * Fritsch-Carlson 单调三次样条路径生成：
+ * 平滑连接各时间桶，同时严格保证不会在 0 值谷底或尖峰处产生过冲穿底。
+ */
+function buildMonotonePath(points: CurvePoint[]): string {
+  const n = points.length;
+  if (n === 0) return "";
+  if (n === 1) return `M ${points[0].x.toFixed(2)} ${points[0].y.toFixed(2)}`;
+  if (n === 2) {
+    return `M ${points[0].x.toFixed(2)} ${points[0].y.toFixed(2)} L ${points[1].x.toFixed(2)} ${points[1].y.toFixed(2)}`;
+  }
+
+  const dx: number[] = [];
+  const dy: number[] = [];
+  const slopes: number[] = [];
+  for (let i = 0; i < n - 1; i++) {
+    const dxi = points[i + 1].x - points[i].x;
+    const dyi = points[i + 1].y - points[i].y;
+    dx.push(dxi);
+    dy.push(dyi);
+    slopes.push(dxi === 0 ? 0 : dyi / dxi);
+  }
+
+  const tangents = new Array<number>(n).fill(0);
+  tangents[0] = slopes[0];
+  tangents[n - 1] = slopes[n - 2];
+  for (let i = 1; i < n - 1; i++) {
+    if (slopes[i - 1] * slopes[i] <= 0) {
+      tangents[i] = 0;
+    } else {
+      tangents[i] = (slopes[i - 1] + slopes[i]) / 2;
+    }
+  }
+
+  for (let i = 0; i < n - 1; i++) {
+    if (slopes[i] === 0) {
+      tangents[i] = 0;
+      tangents[i + 1] = 0;
+    } else {
+      const a = tangents[i] / slopes[i];
+      const b = tangents[i + 1] / slopes[i];
+      const h = Math.hypot(a, b);
+      if (h > 3) {
+        const s = 3 / h;
+        tangents[i] = s * a * slopes[i];
+        tangents[i + 1] = s * b * slopes[i];
+      }
+    }
+  }
+
+  let d = `M ${points[0].x.toFixed(2)} ${points[0].y.toFixed(2)}`;
+  for (let i = 0; i < n - 1; i++) {
+    const p0 = points[i];
+    const p1 = points[i + 1];
+    const seg = dx[i] / 3;
+    const cp1x = p0.x + seg;
+    const cp1y = p0.y + tangents[i] * seg;
+    const cp2x = p1.x - seg;
+    const cp2y = p1.y - tangents[i + 1] * seg;
+    d += ` C ${cp1x.toFixed(2)} ${cp1y.toFixed(2)}, ${cp2x.toFixed(2)} ${cp2y.toFixed(2)}, ${p1.x.toFixed(2)} ${p1.y.toFixed(2)}`;
+  }
+  return d;
+}
+
 export function IslandTokenOverview({
   history,
   range,
   changeRange,
+  variant = "island",
 }: {
   history?: TokenHistory | null;
   range: UsageRange;
   changeRange: (range: UsageRange) => void;
+  variant?: "island" | "panel";
 }) {
+  const uid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const [selected, setSelected] = useState<number>();
-  const { bars, maximum, total, byAgent } = useMemo(() => {
-    const bars = Array.from(
-      { length: history?.count ?? 0 },
+  const [hoveredAgent, setHoveredAgent] = useState<AgentInfo["id"]>();
+  const [pinnedAgent, setPinnedAgent] = useState<AgentInfo["id"]>();
+
+  const focusedAgent = pinnedAgent ?? hoveredAgent;
+
+  const { buckets, series, maxPoint, total, byAgent } = useMemo(() => {
+    const count = history?.count ?? 0;
+    const buckets = Array.from(
+      { length: count },
       () => new Map<AgentInfo["id"], number>(),
     );
     const byAgent = new Map<AgentInfo["id"], number>();
@@ -241,35 +319,121 @@ export function IslandTokenOverview({
       const index = Math.floor(
         (bucket.start - history!.start) / history!.interval,
       );
-      if (!bars[index] || !n) continue;
-      bars[index].set(bucket.agent, (bars[index].get(bucket.agent) ?? 0) + n);
+      if (!buckets[index] || !n) continue;
+      buckets[index].set(
+        bucket.agent,
+        (buckets[index].get(bucket.agent) ?? 0) + n,
+      );
       byAgent.set(bucket.agent, (byAgent.get(bucket.agent) ?? 0) + n);
     }
+
+    const sortedAgents = [...byAgent].sort((a, b) => b[1] - a[1]);
+    let maxPoint = 1;
+    const series = sortedAgents.map(([id, sum]) => {
+      const values = buckets.map((map) => {
+        const val = map.get(id) ?? 0;
+        if (val > maxPoint) maxPoint = val;
+        return val;
+      });
+      return {
+        id,
+        name: agentOf(id).name,
+        color: agentOf(id).color,
+        total: sum,
+        values,
+      };
+    });
+
     return {
-      bars,
-      maximum: Math.max(
-        1,
-        ...bars.map((bar) => [...bar.values()].reduce((a, b) => a + b, 0)),
-      ),
+      buckets,
+      series,
+      maxPoint,
       total: [...byAgent.values()].reduce((a, b) => a + b, 0),
-      byAgent: [...byAgent].sort((a, b) => b[1] - a[1]),
+      byAgent: sortedAgents,
     };
   }, [history]);
-  const current = selected === undefined ? undefined : bars[selected];
+
+  const count = buckets.length;
+  const vbWidth = variant === "panel" ? 680 : 360;
+  const vbHeight = variant === "panel" ? 136 : 74;
+  const padLeft = 4;
+  const padRight = 4;
+  const padTop = 8;
+  const padBottom = 6;
+  const plotW = vbWidth - padLeft - padRight;
+  const plotH = vbHeight - padTop - padBottom;
+  const floorY = padTop + plotH;
+
+  const xOf = (index: number) =>
+    count <= 1
+      ? padLeft + plotW / 2
+      : padLeft + (index * plotW) / (count - 1);
+  const yOf = (value: number) =>
+    floorY - (Math.max(0, value) / maxPoint) * plotH;
+
+  const plotted = useMemo(
+    () =>
+      series.map((item) => {
+        const pts: CurvePoint[] = item.values.map((v, idx) => ({
+          x: xOf(idx),
+          y: yOf(v),
+        }));
+        const linePath = buildMonotonePath(pts);
+        const areaPath =
+          pts.length >= 2
+            ? `${linePath} L ${pts[pts.length - 1].x.toFixed(2)} ${floorY.toFixed(2)} L ${pts[0].x.toFixed(2)} ${floorY.toFixed(2)} Z`
+            : "";
+        return { ...item, pts, linePath, areaPath };
+      }),
+    [series, count, maxPoint, plotW, plotH, floorY],
+  );
+
+  // 被聚焦的曲线渲染到最上层
+  const orderedLines = useMemo(() => {
+    if (!focusedAgent) return plotted;
+    return [
+      ...plotted.filter((item) => item.id !== focusedAgent),
+      ...plotted.filter((item) => item.id === focusedAgent),
+    ];
+  }, [plotted, focusedAgent]);
+
+  const current = selected === undefined ? undefined : buckets[selected];
+  const legendEntries = useMemo(() => {
+    if (!current) return byAgent;
+    return byAgent
+      .map(([id]) => [id, current.get(id) ?? 0] as [AgentInfo["id"], number])
+      .sort((a, b) => b[1] - a[1]);
+  }, [current, byAgent]);
+
+  const handlePointer = (clientX: number, rect: DOMRect) => {
+    if (count < 1 || rect.width <= 0) return;
+    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    const idx = Math.round(ratio * (count - 1));
+    setSelected(idx);
+  };
+
   return (
     <section
-      className="island-card island-overview"
-      aria-label="Token 趋势总览"
+      className={
+        variant === "panel"
+          ? "settings-card usage-overview-card"
+          : "island-card island-overview"
+      }
+      aria-label="多模型 Token 用量曲线对比"
     >
       <header className="island-card-head">
-        <strong className="island-card-name">Token 用量</strong>
+        <strong className="island-card-name">
+          {variant === "panel" ? "多模型用量曲线对比" : "Token 用量"}
+        </strong>
         {!!total && (
           <span className="island-metric-source">
             {shortTokens(total)} Token
           </span>
         )}
         <div
-          className="island-segments"
+          className={
+            variant === "panel" ? "segmented-group" : "island-segments"
+          }
           role="group"
           aria-label="Token 统计时段"
         >
@@ -277,6 +441,11 @@ export function IslandTokenOverview({
             <button
               type="button"
               key={value}
+              className={
+                variant === "panel"
+                  ? `segmented-btn ${range === value ? "chosen" : ""}`
+                  : undefined
+              }
               aria-pressed={range === value}
               onClick={() => {
                 setSelected(undefined);
@@ -288,45 +457,167 @@ export function IslandTokenOverview({
           ))}
         </div>
       </header>
-      {total > 0 && history ? (
+
+      {total > 0 && history && count > 0 ? (
         <>
           <div
-            className="island-bars"
+            className={`token-curve-wrap ${
+              variant === "panel" ? "is-panel" : "is-island"
+            }`}
             role="img"
-            aria-label={usageRangeLabel[range] + " 各 Agent Token 趋势"}
+            aria-label={usageRangeLabel[range] + " 各 Agent Token 多线曲线对比"}
+            onPointerMove={(e) =>
+              handlePointer(e.clientX, e.currentTarget.getBoundingClientRect())
+            }
             onPointerLeave={() => setSelected(undefined)}
           >
-            {bars.map((bar, i) => (
-              <div
-                key={i}
-                className={i === selected ? "is-active" : ""}
-                onPointerEnter={() => setSelected(i)}
-              >
-                {[...bar].map(([id, n]) => (
-                  <i
-                    key={id}
-                    style={{
-                      height: `${(n / maximum) * 100}%`,
-                      background: agentOf(id).color,
-                    }}
+            <span className="token-curve-scale is-top" aria-hidden="true">
+              {shortTokens(maxPoint)}
+            </span>
+            <span className="token-curve-scale is-mid" aria-hidden="true">
+              {shortTokens(Math.round(maxPoint / 2))}
+            </span>
+
+            <svg
+              className="token-curve-svg"
+              viewBox={`0 0 ${vbWidth} ${vbHeight}`}
+              preserveAspectRatio="none"
+            >
+              <defs>
+                {plotted.map((item) => {
+                  const gradId = `${uid}-grad-${item.id.replace(/[^a-zA-Z0-9_-]/g, "_")}`;
+                  return (
+                    <linearGradient
+                      key={gradId}
+                      id={gradId}
+                      x1="0"
+                      y1="0"
+                      x2="0"
+                      y2="1"
+                    >
+                      <stop
+                        offset="0%"
+                        stopColor={item.color}
+                        stopOpacity={variant === "panel" ? 0.2 : 0.18}
+                      />
+                      <stop
+                        offset="100%"
+                        stopColor={item.color}
+                        stopOpacity={0}
+                      />
+                    </linearGradient>
+                  );
+                })}
+              </defs>
+
+              {/* 水平参考网格线 */}
+              {[0, 0.5, 1].map((frac) => {
+                const y = padTop + plotH * frac;
+                return (
+                  <line
+                    key={frac}
+                    x1={padLeft}
+                    y1={y}
+                    x2={vbWidth - padRight}
+                    y2={y}
+                    className="token-curve-grid"
                   />
-                ))}
-              </div>
-            ))}
+                );
+              })}
+
+              {/* 悬停竖向准星线 */}
+              {selected !== undefined && (
+                <line
+                  x1={xOf(selected)}
+                  y1={padTop}
+                  x2={xOf(selected)}
+                  y2={floorY}
+                  className="token-curve-cursor"
+                />
+              )}
+
+              {/* 多模型平滑面积与曲线 */}
+              {orderedLines.map((item) => {
+                const isFocused = focusedAgent === item.id;
+                const isDimmed = Boolean(focusedAgent && !isFocused);
+                const gradId = `${uid}-grad-${item.id.replace(/[^a-zA-Z0-9_-]/g, "_")}`;
+                return (
+                  <g
+                    key={item.id}
+                    className={`token-curve-series ${
+                      isDimmed ? "is-dimmed" : isFocused ? "is-focused" : ""
+                    }`}
+                  >
+                    {item.areaPath && (
+                      <path
+                        d={item.areaPath}
+                        fill={`url(#${gradId})`}
+                        opacity={isDimmed ? 0.12 : isFocused ? 1 : 0.72}
+                      />
+                    )}
+                    <path
+                      d={item.linePath}
+                      fill="none"
+                      stroke={item.color}
+                      strokeWidth={isFocused ? 2.4 : 1.75}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      vectorEffect="non-scaling-stroke"
+                    />
+                    {selected !== undefined && item.pts[selected] && (
+                      <circle
+                        cx={item.pts[selected].x}
+                        cy={item.pts[selected].y}
+                        r={isFocused ? 3.8 : 3.1}
+                        fill={item.color}
+                        stroke={
+                          variant === "island" ? "#000000" : "var(--surface-panel)"
+                        }
+                        strokeWidth={1.5}
+                      />
+                    )}
+                  </g>
+                );
+              })}
+            </svg>
           </div>
-          <div className="island-chart-legend">
+
+          <div
+            className={
+              variant === "panel"
+                ? "island-chart-legend is-panel-legend"
+                : "island-chart-legend"
+            }
+          >
             {current && selected !== undefined && (
               <time>
                 {dates.format(history.start + selected * history.interval)}
               </time>
             )}
-            {(current ? [...current] : byAgent).map(([id, n]) => (
-              <span key={id} title={numbers.format(n)}>
-                <i style={{ background: agentOf(id).color }} />
-                {agentOf(id).name} <b>{shortTokens(n)}</b>
-              </span>
-            ))}
-            {current?.size === 0 && <span>该时段暂无记录</span>}
+            {legendEntries.map(([id, n]) => {
+              const isPinned = pinnedAgent === id;
+              const isDimmed = Boolean(focusedAgent && focusedAgent !== id);
+              return (
+                <button
+                  type="button"
+                  key={id}
+                  className={`legend-chip ${isPinned ? "is-pinned" : ""} ${
+                    isDimmed ? "is-dimmed" : ""
+                  }`}
+                  title={`${agentOf(id).name}：${numbers.format(n)} Token（点击聚焦/取消）`}
+                  onMouseEnter={() => setHoveredAgent(id)}
+                  onMouseLeave={() => setHoveredAgent(undefined)}
+                  onClick={() =>
+                    setPinnedAgent((prev) => (prev === id ? undefined : id))
+                  }
+                >
+                  <i style={{ background: agentOf(id).color }} />
+                  <span>{agentOf(id).name}</span>
+                  <b>{shortTokens(n)}</b>
+                </button>
+              );
+            })}
+            {current && current.size === 0 && <span>该时段暂无记录</span>}
           </div>
         </>
       ) : (

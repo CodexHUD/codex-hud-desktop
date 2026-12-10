@@ -29,6 +29,7 @@ import {
   PlusIcon,
   SearchIcon,
   StarIcon,
+  TerminalIcon,
 } from "../icons";
 
 import { ModelPickerAgentRail } from "./ModelPickerAgentRail";
@@ -140,15 +141,45 @@ export function WorkspaceChip({
   onAdd: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [menuSpace, setMenuSpace] = useState({ above: false, width: 340, height: 280 });
   const rootRef = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
   useDismiss(open, rootRef, () => setOpen(false));
   const current = workspaces.find((w) => w.id === selectedId);
+
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    const stage = root?.closest(".hero-stage");
+    if (!open || !root || !stage) return;
+    const place = () => {
+      const chip = root.getBoundingClientRect();
+      const bounds = stage.getBoundingClientRect();
+      const above = chip.top - bounds.top;
+      const below = bounds.bottom - chip.bottom;
+      const preferAbove = below < 240 && above > below;
+      setMenuSpace({ above: preferAbove, width: Math.min(350, bounds.right - chip.left - 16),
+        height: Math.min(320, Math.max(110, (preferAbove ? above : below) - 12)) });
+    };
+    place();
+    const observer = new ResizeObserver(place);
+    observer.observe(stage);
+    observer.observe(root);
+    stage.addEventListener("scroll", place, { passive: true });
+    menu.current?.querySelector<HTMLElement>('[aria-checked="true"], [role="menuitem"]')?.focus({ preventScroll: true });
+    return () => {
+      observer.disconnect();
+      stage.removeEventListener("scroll", place);
+    };
+  }, [open]);
 
   return (
     <div className="workspace-chip-wrap" ref={rootRef}>
       <button
+        ref={trigger}
         type="button"
         className={`workspace-chip ${open ? "is-open" : ""}`}
+        aria-haspopup={workspaces.length ? "menu" : undefined}
         aria-expanded={open}
         onClick={() => {
           if (!workspaces.length) {
@@ -158,7 +189,8 @@ export function WorkspaceChip({
           setOpen((v) => !v);
         }}
       >
-        <FolderIcon size={14} className="workspace-chip-icon" />
+        {current?.ssh ? <TerminalIcon size={14} className="workspace-chip-icon" />
+          : <FolderIcon size={14} className="workspace-chip-icon" />}
         <span className="workspace-chip-label">
           {current ? current.name : "添加项目目录…"}
         </span>
@@ -166,7 +198,25 @@ export function WorkspaceChip({
       </button>
 
       {open && (
-        <div className="composer-menu workspace-menu" role="menu">
+        <div ref={menu} className="composer-menu workspace-menu" role="menu" aria-label="项目工作目录"
+          data-placement={menuSpace.above ? "above" : "below"}
+          style={{ width: menuSpace.width, maxHeight: menuSpace.height }}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              event.preventDefault();
+              setOpen(false);
+              trigger.current?.focus();
+              return;
+            }
+            if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+            const items = [...event.currentTarget.querySelectorAll<HTMLButtonElement>("button")];
+            const index = items.indexOf(document.activeElement as HTMLButtonElement);
+            const last = items.length - 1;
+            const next = event.key === "Home" ? 0 : event.key === "End" ? last :
+              event.key === "ArrowDown" ? (index === last ? 0 : index + 1) : (index <= 0 ? last : index - 1);
+            event.preventDefault();
+            items[next]?.focus();
+          }}>
           <div className="composer-menu-title">项目工作目录</div>
           <div className="composer-menu-scroll">
             {workspaces.map((w) => {
@@ -182,12 +232,14 @@ export function WorkspaceChip({
                   onClick={() => {
                     onSelect(w.id);
                     setOpen(false);
+                    trigger.current?.focus();
                   }}
                 >
-                  <FolderIcon size={14} className="composer-menu-icon" />
+                  {w.ssh ? <TerminalIcon size={14} className="composer-menu-icon" />
+                    : <FolderIcon size={14} className="composer-menu-icon" />}
                   <div className="composer-menu-copy">
                     <span className="composer-menu-name">{w.name}</span>
-                    <small className="composer-menu-sub">{w.path}</small>
+                    <small className="composer-menu-sub">{w.ssh ? `${w.ssh.target}${w.ssh.port ? `:${w.ssh.port}` : ""} · ${w.ssh.directory}` : w.path}</small>
                   </div>
                   <span className="composer-menu-check">
                     {chosen ? <CheckIcon size={13} /> : null}
@@ -199,6 +251,7 @@ export function WorkspaceChip({
           <div className="composer-menu-sep" />
           <button
             type="button"
+            role="menuitem"
             className="composer-menu-row composer-menu-action"
             onClick={() => {
               setOpen(false);

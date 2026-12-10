@@ -38,6 +38,7 @@ import {
   type UsageRange,
   type ReasoningEffort,
   type Session,
+  type SshWorkspaceTarget,
   type State,
   type TokenCounts,
   type Workspace,
@@ -60,6 +61,7 @@ import {
 import { IslandAgentMetrics, IslandTokenOverview, islandStripQuota, shortTokens } from "./components/IslandUsage";
 import { AgentModels, AddAgent } from "./components/AgentCatalogSettings";
 import { ComposerUsageDock } from "./components/ComposerUsageDock";
+import { SshWorkspaceDialog } from "./components/SshWorkspaceDialog";
 import { ToolActivityGroup } from "./components/ToolActivityGroup";
 import { useTimelineFollow } from "./components/useTimelineFollow";
 import { WorkbenchPanelHandle, useWorkbenchPanelWidth } from "./components/WorkbenchPanelHandle";
@@ -176,6 +178,7 @@ function local<T>(command: Command) {
 }
 
 const loadChatText = (id: string) => local<{ text: string }>({ method: "chat.message", id });
+const listSshHosts = () => local<string[]>({ method: "ssh.hosts" });
 
 function useLocal(session?: string) {
   const [state, setState] = useState<State>(zero);
@@ -1342,6 +1345,9 @@ function WorkspaceApp() {
   const [group, setGroup] = useState<Group>();
   const [streamScope, setStreamScope] = useState<"room" | "member">("room");
   const [workspace, setWorkspace] = useState("");
+  const [sshDialogOpen, setSshDialogOpen] = useState(false);
+  const [connectingWorkspace, setConnectingWorkspace] = useState<Workspace>();
+  const [sshModelChoices, setSshModelChoices] = useState<Record<string, RememberedModel>>({});
 
   // Hero / 草稿态的 Agent、模型与推理强度选择（记忆每个 Agent 上次使用的配置）
   const [draftAgent, setDraftAgent] = useState<AgentId>("codex");
@@ -1513,16 +1519,29 @@ function WorkspaceApp() {
 
   const active = state.sessions.find((s) => s.id === selected);
   const activeGroup = state.groups.find((g) => g.id === group?.id);
-  const chosenWorkspace = state.workspaces.some((w) => w.id === workspace)
+  const workspaceChoices = useMemo(() =>
+    connectingWorkspace && !state.workspaces.some((w) => w.id === connectingWorkspace.id)
+      ? [...state.workspaces, connectingWorkspace]
+      : state.workspaces,
+  [state.workspaces, connectingWorkspace]);
+  useEffect(() => {
+    if (connectingWorkspace && state.workspaces.some((w) => w.id === connectingWorkspace.id))
+      setConnectingWorkspace(undefined);
+  }, [state.workspaces, connectingWorkspace]);
+
+  const chosenWorkspace = workspaceChoices.some((w) => w.id === workspace)
     ? workspace
-    : (active?.workspace ?? state.workspaces[0]?.id ?? "");
-  const chosenWorkspaceObj = state.workspaces.find(
+    : (active?.workspace ?? workspaceChoices[0]?.id ?? "");
+  const chosenWorkspaceObj = workspaceChoices.find(
     (w) => w.id === chosenWorkspace,
   );
-  const terminalWorkspace = state.workspaces.find(
+  const workbenchWorkspace = workspaceChoices.find(
     (w) =>
       w.id === (activeGroup?.workspace ?? active?.workspace ?? chosenWorkspace),
   );
+  const sshWorkspace = workbenchWorkspace?.ssh;
+  const terminalWorkspace = sshWorkspace ? undefined : workbenchWorkspace;
+  const gitWorkspace = !sshWorkspace && !chosenWorkspaceObj?.ssh ? chosenWorkspace : "";
 
   function toggleProjectTerminal() {
     if (terminalProject) {
@@ -1567,9 +1586,19 @@ function WorkspaceApp() {
   }, []);
 
   // 当前对话有效的 Agent / Model / Effort（有活跃会话跟会话，Hero 态跟草稿）
-  const currentAgent: AgentId = active ? active.agent : draftAgent;
-  const currentAgentInfo = state.agents.find((a) => a.id === currentAgent);
-  const draftSelection = resolveModelSelection(state.agents, draftAgent, remembered[draftAgent]).choice;
+  const draftChatAgent = sshWorkspace ? "codex" : draftAgent;
+  const currentAgent: AgentId = active ? active.agent : draftChatAgent;
+  const chatAgents: AgentInfo[] = sshWorkspace ? [{
+    id: "codex", enabled: true, installed: true, supported: true, approval: true,
+    auth: "unknown", login: false, update: false,
+    models: sshWorkspace.models,
+    modelSource: sshWorkspace.models?.length ? "native" : "builtin",
+  }] : state.agents;
+  const currentAgentInfo = chatAgents.find((a) => a.id === currentAgent);
+  const chatRemembered = sshWorkspace && workbenchWorkspace
+    ? { codex: sshModelChoices[workbenchWorkspace.id] }
+    : remembered;
+  const draftSelection = resolveModelSelection(chatAgents, draftChatAgent, chatRemembered[draftChatAgent]).choice;
   const currentModelId = active ? active.model : draftSelection.model;
   const currentEffort = active ? active.effort : draftSelection.effort;
 
@@ -1710,6 +1739,17 @@ function WorkspaceApp() {
     setError("");
     requestAnimationFrame(() => composerInput.current?.focus());
   }, []);
+
+  async function connectSshWorkspace(target: SshWorkspaceTarget) {
+    const connected = await local<Workspace>({ method: "workspace.connectSsh", ...target });
+    setConnectingWorkspace(connected);
+    setCollapsedDirs((prev) => ({ ...prev, [connected.id]: false }));
+    setShowArchived(false);
+    setRightPanel(undefined);
+    setSshDialogOpen(false);
+    startFreshChat(connected.id);
+    notify(`已连接 ${target.target}`, "success");
+  }
 
   const task = useCallback(async <T,>(run: () => Promise<T>) => {
     setError("");
@@ -1930,6 +1970,7 @@ function WorkspaceApp() {
     function onKeyDown(event: KeyboardEvent) {
       if (
         renameEntry ||
+        sshDialogOpen ||
         event.defaultPrevented ||
         event.isComposing ||
         event.keyCode === 229 ||
@@ -1952,7 +1993,7 @@ function WorkspaceApp() {
         setSidebarCollapsed((v) => !v);
       } else if (matchesShortcut(event, kb.toggleGitPanel)) {
         event.preventDefault();
-        if (chosenWorkspace) {
+        if (gitWorkspace) {
           setView("chat");
           setRightPanel((panel) => panel === "git" ? undefined : "git");
         }
@@ -1969,8 +2010,9 @@ function WorkspaceApp() {
   }, [
     prefs.keybindings,
     renameEntry,
+    sshDialogOpen,
     sidebarCollapsed,
-    chosenWorkspace,
+    gitWorkspace,
     resolvedTheme,
     startFreshChat,
     updatePrefs,
@@ -2127,7 +2169,7 @@ function WorkspaceApp() {
           const created = await local<{ id: string }>({
             method: "session.create",
             workspace: ws,
-            agent: draftAgent,
+            agent: draftChatAgent,
             model: draftSelection.model,
             effort: currentEffort,
           });
@@ -2162,8 +2204,10 @@ function WorkspaceApp() {
         }),
       );
       if (!result?.accepted) return false;
-    } else setDraftAgent(next.agent);
-    rememberSelection(next.agent, next.model, next.effort);
+    } else if (!sshWorkspace) setDraftAgent(next.agent);
+    if (sshWorkspace && workbenchWorkspace) {
+      setSshModelChoices((prev) => ({ ...prev, [workbenchWorkspace.id]: { model: next.model, effort: next.effort } }));
+    } else rememberSelection(next.agent, next.model, next.effort);
     return true;
   }
 
@@ -2230,7 +2274,7 @@ function WorkspaceApp() {
   }, [search, showArchived, state.groups, state.sessions]);
 
   const sortedWorkspaces = useMemo(() => {
-    const list = [...state.workspaces];
+    const list = [...workspaceChoices];
     if (prefs.projectSortOrder === "name") {
       return list.sort(
         (a, b) => pinnedFirst(a, b) || a.name.localeCompare(b.name),
@@ -2246,7 +2290,7 @@ function WorkspaceApp() {
         pinnedFirst(a, b) ||
         (latestMap.get(b.id) ?? 0) - (latestMap.get(a.id) ?? 0),
     );
-  }, [state.workspaces, state.sessions, prefs.projectSortOrder]);
+  }, [workspaceChoices, state.sessions, prefs.projectSortOrder]);
 
   const workingSessions = state.sessions.filter(
     (s) =>
@@ -2354,7 +2398,7 @@ function WorkspaceApp() {
         shortcut: prefs.keybindings.toggleGitPanel,
         icon: <GitBranchIcon size={14} />,
         run: () => {
-          if (chosenWorkspace) {
+          if (gitWorkspace) {
             setView("chat");
             setRightPanel((panel) => panel === "git" ? undefined : "git");
           } else {
@@ -2441,13 +2485,15 @@ function WorkspaceApp() {
     updatePrefs,
     sidebarCollapsed,
     sortedWorkspaces,
+    gitWorkspace,
     state.sessions,
     display,
   ]);
 
   const composerLocked =
     !!active && (active.status === "running" || active.status === "waiting");
-  const messageSendingLocked = busy || (!activeGroup && composerLocked);
+  const stopSession = composerLocked ? active : undefined;
+  const messageSendingLocked = busy || !!stopSession;
   const canSend = !!draft.trim() && !messageSendingLocked;
   const sendHint = prefs.sendShortcut === "enter" ? "↵ 发送" : "⌘/Ctrl+↵ 发送";
 
@@ -2549,14 +2595,14 @@ function WorkspaceApp() {
       <div className="compose-actions">
         <div className="compose-meta">
           <ModelSelect
-            key={selected ?? "draft"}
+            key={selected ?? `draft:${sshWorkspace ? workbenchWorkspace?.id : "local"}`}
             agentId={currentAgent}
-            infos={state.agents}
+            infos={chatAgents}
             modelId={currentModelId}
             effort={currentEffort}
             effortDisplay={prefs.effortDisplay}
             starredModels={state.starredModels ?? []}
-            remembered={remembered}
+            remembered={chatRemembered}
             disabled={composerLocked || !!activeGroup || (!!selected && state.selected?.id !== selected)}
             bound={!!active && messages.length > 0}
             defaultHandoffContext={prefs.autoHandoffContext}
@@ -2596,7 +2642,7 @@ function WorkspaceApp() {
 
         <div className="actions compose-right-tools">
           {/* 发送按钮左侧的紧凑小图表组：鼠标经过自动弹窗显示额度、CH、tok/s、费用与上下文详情 */}
-          {prefs.showUsageDock && (
+          {prefs.showUsageDock && !sshWorkspace && (
             <ComposerUsageDock
               agentId={currentAgent}
               agentInfo={currentAgentInfo}
@@ -2617,28 +2663,29 @@ function WorkspaceApp() {
             />
           )}
 
-          {composerLocked && active && (
+          {stopSession ? (
             <button
               type="button"
               className="compose-stop-btn"
               title="停止当前运行"
               aria-label="停止"
               onClick={() =>
-                void task(() => local({ method: "stop", session: active.id }))
+                void task(() => local({ method: "stop", session: stopSession.id }))
               }
             >
               <StopIcon size={13} />
             </button>
+          ) : (
+            <button
+              type="submit"
+              className="compose-send-btn"
+              title={`发送消息 (${sendHint})`}
+              aria-label="发送"
+              disabled={!canSend}
+            >
+              <ArrowUpIcon size={15} />
+            </button>
           )}
-          <button
-            type="submit"
-            className="compose-send-btn"
-            title={`发送消息 (${sendHint})`}
-            aria-label="发送"
-            disabled={!canSend}
-          >
-            <ArrowUpIcon size={15} />
-          </button>
         </div>
       </div>
     </form>
@@ -2672,11 +2719,11 @@ function WorkspaceApp() {
         )}
       </div>
       <div className="topbar-title" data-tauri-drag-region="deep">
-        {view === "chat" && terminalWorkspace && (
+        {view === "chat" && workbenchWorkspace && (
           <>
-            <span className="topbar-project" title={terminalWorkspace.path}>
-              <FolderIcon size={14} />
-              <span>{terminalWorkspace.name}</span>
+            <span className="topbar-project" title={workbenchWorkspace.path}>
+              {sshWorkspace ? <TerminalIcon size={14} /> : <FolderIcon size={14} />}
+              <span>{workbenchWorkspace.name}</span>
             </span>
             <span className="topbar-divider" aria-hidden="true">
               /
@@ -2712,9 +2759,9 @@ function WorkspaceApp() {
           className="icon-btn"
           title={terminalVisible ? "隐藏底部终端" : "打开底部终端"}
           aria-label="项目终端"
-          aria-pressed={terminalVisible && view === "chat"}
+          aria-pressed={!sshWorkspace && terminalVisible && view === "chat"}
           aria-controls={terminalProject ? "project-terminal" : undefined}
-          disabled={!terminalProject && !terminalWorkspace}
+          disabled={!!sshWorkspace || (!terminalProject && !terminalWorkspace)}
           onClick={() => {
             setView("chat");
             if (view === "settings" && terminalProject)
@@ -2763,6 +2810,7 @@ function WorkspaceApp() {
           <button
             type="button"
             className={`nav ${newGroup ? "active" : ""}`}
+            disabled={!!chosenWorkspaceObj?.ssh}
             onClick={() => {
               setView("chat");
               setHistory(undefined);
@@ -2775,7 +2823,7 @@ function WorkspaceApp() {
           <button
             type="button"
             className={`nav ${history ? "active" : ""}`}
-            disabled={busy}
+            disabled={busy || !!chosenWorkspaceObj?.ssh}
             onClick={() =>
               void openHistory(
                 currentAgent === "claude" ? "claude" : "codex",
@@ -2847,7 +2895,7 @@ function WorkspaceApp() {
         </div>
 
         <div className="workspace-tree">
-          {!showArchived && !state.workspaces.length && (
+          {!showArchived && !workspaceChoices.length && (
             <button
               type="button"
               className="workspace-tree-empty"
@@ -2873,6 +2921,7 @@ function WorkspaceApp() {
                   id: w.id,
                   title: w.name,
                   path: w.path,
+                  remote: !!w.ssh,
                   pinned: w.pinned,
                 };
                 return (
@@ -2896,7 +2945,8 @@ function WorkspaceApp() {
                           size={12}
                           className={`ws-chevron ${isCollapsed ? "" : "is-open"}`}
                         />
-                        <FolderIcon size={13} className="ws-folder-icon" />
+                        {w.ssh ? <TerminalIcon size={13} className="ws-folder-icon" />
+                          : <FolderIcon size={13} className="ws-folder-icon" />}
                         <span className="ws-name">{w.name}</span>
                         {w.pinned && <PinIcon className="sidebar-pin" size={12} />}
                         {rows.length > 0 && <span className="ws-count">{rows.length}</span>}
@@ -2941,9 +2991,9 @@ function WorkspaceApp() {
               className={`icon-btn ${showChanges && view === "chat" ? "is-selected" : ""}`}
               title={`Git 变更 (${formatShortcut(prefs.keybindings.toggleGitPanel)})`}
               aria-label="Git 变更"
-              aria-expanded={showChanges && view === "chat" && !!chosenWorkspace}
+              aria-expanded={showChanges && view === "chat" && !!gitWorkspace}
               aria-controls={view === "chat" ? "workbench-right-panel" : undefined}
-              disabled={!chosenWorkspace}
+              disabled={!gitWorkspace}
               onClick={() => {
                 setView("chat");
                 setRightPanel((panel) =>
@@ -3182,11 +3232,20 @@ function WorkspaceApp() {
 
                     <div className="hero-workspace-row">
                       <WorkspaceChip
-                        workspaces={state.workspaces}
-                        selectedId={chosenWorkspace}
-                        onSelect={(id) => setWorkspace(id)}
+                        workspaces={workspaceChoices}
+                        selectedId={workbenchWorkspace?.id ?? chosenWorkspace}
+                        onSelect={(id) => {
+                          if (id !== workbenchWorkspace?.id) startFreshChat(id);
+                        }}
                         onAdd={() => void addDirectory()}
                       />
+                      <button type="button" className={`workspace-chip ssh-workspace-chip${sshWorkspace ? " is-remote" : ""}`}
+                        aria-label="连接 SSH 项目" aria-haspopup="dialog"
+                        title={sshWorkspace ? `SSH · ${sshWorkspace.target}` : "连接 SSH 项目"}
+                        onClick={() => setSshDialogOpen(true)}>
+                        <TerminalIcon size={14} />
+                        <span className="workspace-chip-label">{sshWorkspace ? `SSH · ${sshWorkspace.target}` : "SSH 远程"}</span>
+                      </button>
                       {!chosenWorkspaceObj && (
                         <span className="hero-workspace-tip">
                           尚未选择目录，点击左侧添加或直接发送时选择
@@ -3283,7 +3342,7 @@ function WorkspaceApp() {
               id="workbench-right-panel"
               className="workbench-right"
               aria-label="右侧栏"
-              hidden={showFiles ? !terminalWorkspace : !showChanges || !chosenWorkspace}
+              hidden={showFiles ? !terminalWorkspace : !showChanges || !gitWorkspace}
             >
               <WorkbenchPanelHandle
                 side="right"
@@ -3303,11 +3362,11 @@ function WorkspaceApp() {
                   notify={notify}
                 />
               )}
-              {!!chosenWorkspace && (
+              {!!gitWorkspace && (
                 <div className="git-panel-slot" hidden={!showChanges}>
                   <GitPanel
-                    key={chosenWorkspace}
-                    workspace={chosenWorkspace}
+                    key={gitWorkspace}
+                    workspace={gitWorkspace}
                     visible={showChanges}
                     workspaceName={chosenWorkspaceObj?.name ?? ""}
                     load={local}
@@ -3333,7 +3392,7 @@ function WorkspaceApp() {
               path={terminalProject.path}
               name={terminalProject.name}
               currentProject={terminalWorkspace}
-              visible={view === "chat" && terminalVisible}
+              visible={view === "chat" && terminalVisible && !sshWorkspace}
               onHide={() => {
                 setTerminalVisible(false);
                 composerInput.current?.focus();
@@ -3348,6 +3407,10 @@ function WorkspaceApp() {
         )}
       </section>
 
+      {sshDialogOpen && (
+        <SshWorkspaceDialog initial={sshWorkspace} listHosts={listSshHosts} connect={connectSshWorkspace}
+          onClose={() => setSshDialogOpen(false)} />
+      )}
       {sidebarMenu && (
         <SidebarContextMenu
           menu={sidebarMenu}
@@ -3402,7 +3465,8 @@ function statusLabel(status: Session["status"]) {
 type Task = <T>(run: () => Promise<T>) => Promise<T | undefined>;
 
 function UsagePanel({ infos }: { infos: AgentInfo[] }) {
-  const history = useTokenHistory();
+  const [usageRange, setUsageRange] = useState<UsageRange>("24h");
+  const history = useTokenHistory(true, usageRange);
   const usageStatus =
     history === undefined ? "正在读取本机会话记录…"
     : history === null ? "暂时无法读取本机用量，正在重试。"
@@ -3423,13 +3487,19 @@ function UsagePanel({ infos }: { infos: AgentInfo[] }) {
     (sum, item) => sum + (estimateCostUsd(item.observedTokens, item.id) ?? 0),
     0,
   );
+  const rangeName =
+    usageRange === "24h"
+      ? "近 24 小时"
+      : usageRange === "7d"
+        ? "近 7 天"
+        : "近 30 天";
 
   return (
     <div className="settings-scroll">
       <div className="settings-container wide">
         <div className="usage-summary-row is-five">
           <div className="kpi-tile">
-            <span>{recent ? "近 24 小时总 Token" : "工作台累计总 Token"}</span>
+            <span>{recent ? `${rangeName}总 Token` : "工作台累计总 Token"}</span>
             <strong title={count.format(totalTokens)}>
               {formatCompact(totalTokens)}
             </strong>
@@ -3457,6 +3527,13 @@ function UsagePanel({ infos }: { infos: AgentInfo[] }) {
             </strong>
           </div>
         </div>
+
+        <IslandTokenOverview
+          history={history}
+          range={usageRange}
+          changeRange={setUsageRange}
+          variant="panel"
+        />
 
         {!recorded && <p className="usage-empty">{usageStatus}</p>}
 
