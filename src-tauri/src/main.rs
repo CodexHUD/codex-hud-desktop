@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use fs2::FileExt;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
     fs::{self, File, OpenOptions},
@@ -14,9 +15,10 @@ use std::{
     time::Duration,
 };
 use tauri::{
-    AppHandle, Emitter, Manager, PhysicalPosition, RunEvent, State, WebviewUrl, WebviewWindow,
-    WebviewWindowBuilder, WindowEvent,
+    AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, RunEvent, State, WebviewUrl,
+    WebviewWindow, WebviewWindowBuilder, WindowEvent,
 };
+use tauri_plugin_opener::OpenerExt;
 
 struct Host {
     child: Mutex<Child>,
@@ -44,21 +46,21 @@ fn resources(app: &AppHandle) -> Result<PathBuf, Box<dyn std::error::Error>> {
     Ok(bundled)
 }
 
-fn start_host(app: &AppHandle) -> Result<Host, Box<dyn std::error::Error>> {
-    let data = if cfg!(debug_assertions) {
-        match std::env::var_os("CODEXHUD_DESKTOP_DATA_DIR") {
-            Some(path) => {
-                let path = PathBuf::from(path);
-                if !path.is_absolute() {
-                    return Err("Desktop data directory must be absolute".into());
-                }
-                path
+fn data_dir(app: &AppHandle) -> Result<PathBuf, Box<dyn std::error::Error>> {
+    if cfg!(debug_assertions) {
+        if let Some(path) = std::env::var_os("CODEXHUD_DESKTOP_DATA_DIR") {
+            let path = PathBuf::from(path);
+            if !path.is_absolute() {
+                return Err("Desktop data directory must be absolute".into());
             }
-            None => app.path().app_local_data_dir()?,
+            return Ok(path);
         }
-    } else {
-        app.path().app_local_data_dir()?
-    };
+    }
+    Ok(app.path().app_local_data_dir()?)
+}
+
+fn start_host(app: &AppHandle) -> Result<Host, Box<dyn std::error::Error>> {
+    let data = data_dir(app)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::DirBuilderExt;
@@ -131,6 +133,76 @@ fn start_host(app: &AppHandle) -> Result<Host, Box<dyn std::error::Error>> {
             .timeout(Duration::from_secs(130))
             .build()?,
     })
+}
+
+#[derive(Clone, Copy, Deserialize, Serialize)]
+struct WorkbenchSize {
+    width: f64,
+    height: f64,
+}
+
+struct WorkbenchGeometry {
+    file: PathBuf,
+    size: Mutex<Option<WorkbenchSize>>,
+}
+
+impl WorkbenchGeometry {
+    fn load(file: PathBuf) -> Self {
+        let saved = fs::read(&file)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<WorkbenchSize>(&bytes).ok())
+            .filter(|s| {
+                s.width.is_finite() && s.height.is_finite() && s.width > 0.0 && s.height > 0.0
+            });
+        Self {
+            file,
+            size: Mutex::new(saved),
+        }
+    }
+
+    fn restore(&self, window: &WebviewWindow) {
+        let saved = self.size.lock().ok().and_then(|size| *size);
+        if let Some(saved) = saved {
+            let mut size = LogicalSize::new(saved.width, saved.height);
+            if let Ok(Some(monitor)) = window.current_monitor().and_then(|m| {
+                if m.is_some() {
+                    Ok(m)
+                } else {
+                    window.primary_monitor()
+                }
+            }) {
+                let area = monitor
+                    .work_area()
+                    .size
+                    .to_logical::<f64>(monitor.scale_factor());
+                size.width = size.width.min(area.width);
+                size.height = size.height.min(area.height);
+            }
+            let _ = window.set_size(size).and_then(|_| window.center());
+        }
+    }
+
+    fn save(&self) -> std::io::Result<()> {
+        if let Ok(saved) = self.size.lock() {
+            if let Some(size) = *saved {
+                let temporary = self.file.with_extension("tmp");
+                fs::write(&temporary, serde_json::to_vec(&size)?)?;
+                fs::rename(temporary, &self.file)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+#[tauri::command]
+fn open_workspace_folder(window: WebviewWindow, path: PathBuf) -> Result<(), String> {
+    if window.label() != "main" || !path.is_absolute() || !path.is_dir() {
+        return Err("项目目录不可用".into());
+    }
+    window
+        .opener()
+        .open_path(path.to_string_lossy(), None::<&str>)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -340,7 +412,10 @@ fn open_workbench(
         }
     }
     if let Some(tab) = tab {
-        if matches!(tab.as_str(), "chat" | "general" | "agents" | "devices" | "usage") {
+        if matches!(
+            tab.as_str(),
+            "chat" | "general" | "agents" | "devices" | "usage"
+        ) {
             window.emit("open-view", tab).map_err(|e| e.to_string())?;
         }
     }
@@ -412,11 +487,40 @@ fn main() {
             local,
             island_size,
             open_workbench,
+            open_workspace_folder,
             island_visibility
         ])
         .on_window_event(|window, event| {
-            if let WindowEvent::CloseRequested { api, .. } = event {
-                if window.label() == "main" {
+            if window.label() != "main" {
+                return;
+            }
+            match event {
+                WindowEvent::Resized(size) => {
+                    if window.is_minimized().unwrap_or(false)
+                        || window.is_maximized().unwrap_or(false)
+                        || window.is_fullscreen().unwrap_or(false)
+                    {
+                        return;
+                    }
+                    if let (Some(geometry), Ok(scale)) = (
+                        window.app_handle().try_state::<WorkbenchGeometry>(),
+                        window.scale_factor(),
+                    ) {
+                        let size = size.to_logical::<f64>(scale);
+                        if size.width > 0.0 && size.height > 0.0 {
+                            if let Ok(mut saved) = geometry.size.lock() {
+                                *saved = Some(WorkbenchSize {
+                                    width: size.width,
+                                    height: size.height,
+                                });
+                            }
+                        }
+                    }
+                }
+                WindowEvent::CloseRequested { api, .. } => {
+                    if let Some(geometry) = window.app_handle().try_state::<WorkbenchGeometry>() {
+                        let _ = geometry.save();
+                    }
                     if let Some(island) = window.app_handle().get_webview_window("island") {
                         if island.is_visible().unwrap_or(false) {
                             api.prevent_close();
@@ -429,10 +533,17 @@ fn main() {
                         }
                     }
                 }
+                _ => {}
             }
         })
         .setup(|app| {
             app.manage(start_host(app.handle())?);
+            let geometry =
+                WorkbenchGeometry::load(data_dir(app.handle())?.join("window-size.json"));
+            if let Some(window) = app.get_webview_window("main") {
+                geometry.restore(&window);
+            }
+            app.manage(geometry);
             let bounds = Arc::new(Mutex::new(IslandBounds::default()));
             let stop = Arc::new(AtomicBool::new(false));
             let island = WebviewWindowBuilder::new(
@@ -463,8 +574,15 @@ fn main() {
                 false,
             )?;
             island.show()?;
-            spawn_island_hover_tracker(app.handle().clone(), Arc::clone(&bounds), Arc::clone(&stop));
+            spawn_island_hover_tracker(
+                app.handle().clone(),
+                Arc::clone(&bounds),
+                Arc::clone(&stop),
+            );
             app.manage(IslandTracker { bounds, stop });
+            if let Some(window) = app.get_webview_window("main") {
+                window.show()?;
+            }
             Ok(())
         })
         .build(tauri::generate_context!())
@@ -475,6 +593,9 @@ fn main() {
             let _ = open_workbench(handle.clone(), None, None);
         }
         if let RunEvent::Exit = event {
+            if let Some(geometry) = handle.try_state::<WorkbenchGeometry>() {
+                let _ = geometry.save();
+            }
             if let Some(tracker) = handle.try_state::<IslandTracker>() {
                 tracker.stop.store(true, Ordering::Relaxed);
             }
@@ -493,4 +614,27 @@ fn main() {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn workbench_size_survives_restart_and_invalid_settings_use_default() {
+        let dir = std::env::temp_dir().join(format!("codexhud-window-{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&dir).unwrap();
+        let path = dir.join("window-size.json");
+        fs::write(&path, br#"{"width":-20,"height":760}"#).unwrap();
+        let geometry = WorkbenchGeometry::load(path.clone());
+        assert!(geometry.size.lock().unwrap().is_none());
+        for (width, height) in [(1080.0, 630.0), (972.0, 684.0)] {
+            *geometry.size.lock().unwrap() = Some(WorkbenchSize { width, height });
+            geometry.save().unwrap();
+            let restarted = WorkbenchGeometry::load(path.clone());
+            let saved = restarted.size.lock().unwrap().unwrap();
+            assert_eq!((saved.width, saved.height), (width, height));
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
 }

@@ -92,7 +92,6 @@ export function IslandAgentMetrics({
           (a, b) => Number(isWeekly(b)) - Number(isWeekly(a)),
         )
       : allWindows;
-  const [showWindows, setShowWindows] = useState(false);
   const showAccountDetails = info.id !== "codex";
   const credits = showAccountDetails ? info.credits : undefined;
   const sessionCredits = showAccountDetails ? info.sessionCredits : undefined;
@@ -101,11 +100,6 @@ export function IslandAgentMetrics({
   const mode = view ?? (hasQuota ? "quota" : "tokens");
   const recent = recentAgentTokens(history, info.id);
   const tokens = recent ?? info.observedTokens;
-  const checked = Math.max(
-    0,
-    ...windows.map((w) => w.checkedAt),
-    credits?.checkedAt ?? 0,
-  );
   return (
     <>
       <header className="island-card-head">
@@ -135,52 +129,40 @@ export function IslandAgentMetrics({
       </header>
       {!showAccountDetails || (mode === "quota" && hasQuota) ? (
         <>
-          {windows
-            .slice(0, showWindows ? undefined : 2)
-            .map((window, index) => {
-              const remaining = Math.round(
-                Math.max(0, Math.min(100, 100 - window.usedPercent)),
-              );
-              return (
-                <div
-                  className="island-window"
-                  key={window.id ?? window.label + index}
+          {windows.slice(0, 2).map((window, index) => {
+            const remaining = Math.round(
+              Math.max(0, Math.min(100, 100 - window.usedPercent)),
+            );
+            return (
+              <div
+                className="island-window"
+                key={window.id ?? window.label + index}
+              >
+                <span title={window.label}>
+                  {compactQuotaLabel(window, info.id)}
+                </span>
+                <QuotaBar
+                  remaining={remaining}
+                  ariaLabel={window.label + " 剩余"}
+                />
+                <strong
+                  className={`level-${quotaLevel(remaining)}`}
+                  aria-label={`剩余 ${remaining}%`}
                 >
-                  <span title={window.label}>
-                    {compactQuotaLabel(window, info.id)}
-                  </span>
-                  <QuotaBar
-                    remaining={remaining}
-                    ariaLabel={window.label + " 剩余"}
-                  />
-                  <strong
-                    className={`level-${quotaLevel(remaining)}`}
-                    aria-label={`剩余 ${remaining}%`}
-                  >
-                    {remaining}%
-                  </strong>
-                  <time
-                    title={
-                      window.resetAt
-                        ? "重置于 " + dates.format(window.resetAt)
-                        : undefined
-                    }
-                  >
-                    {window.resetAt ? resetTime(window.resetAt, now) : "—"}
-                  </time>
-                </div>
-              );
-            })}
-          {windows.length > 2 && (
-            <button
-              className="island-quota-more"
-              type="button"
-              aria-expanded={showWindows}
-              onClick={() => setShowWindows((open) => !open)}
-            >
-              {showWindows ? "收起额度" : `更多额度 · ${windows.length - 2}`}
-            </button>
-          )}
+                  {remaining}%
+                </strong>
+                <time
+                  title={
+                    window.resetAt
+                      ? "重置于 " + dates.format(window.resetAt)
+                      : undefined
+                  }
+                >
+                  {window.resetAt ? resetTime(window.resetAt, now) : "—"}
+                </time>
+              </div>
+            );
+          })}
           {credits && (
             <div className="island-balance">
               <span>点数余额</span>
@@ -201,24 +183,16 @@ export function IslandAgentMetrics({
               </small>
             </div>
           )}
-          {showAccountDetails &&
-            (info.accountPlan ||
-              (checked > 0 && now - checked > 5 * 60_000)) && (
-              <small className="island-metric-source">
-                {info.accountPlan && (
-                  <span className="island-account-plan">
-                    {info.accountPlan}
-                  </span>
-                )}
-                {checked > 0 &&
-                  `${now - checked > 5 * 60_000 ? "上次读取 · " : "更新于 "}${dates.format(checked)}`}
-              </small>
-            )}
+          {showAccountDetails && info.accountPlan && (
+            <small className="island-metric-source island-account-plan">
+              {info.accountPlan}
+            </small>
+          )}
         </>
       ) : (
         <>
           {tokens ? (
-            <dl className="island-token-metrics">
+            <dl className="island-token-metrics" title={origins[info.id]}>
               {tokenFields
                 .filter(
                   ({ id, optional }) => !optional || tokens[id] !== undefined,
@@ -237,10 +211,8 @@ export function IslandAgentMetrics({
               {history === undefined ? "正在读取 Token…" : "暂无 Token 记录"}
             </small>
           )}
-          {tokens && (
-            <small className="island-metric-source" title={origins[info.id]}>
-              {recent ? usageRangeLabel[history?.range ?? "24h"] : "工作台累计"}
-            </small>
+          {tokens && !recent && (
+            <small className="island-metric-source">工作台累计</small>
           )}
         </>
       )}

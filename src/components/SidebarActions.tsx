@@ -1,0 +1,247 @@
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  ArchiveIcon,
+  CopyIcon,
+  EditIcon,
+  ExternalWindowIcon,
+  PinIcon,
+  PlusIcon,
+  TrashIcon,
+} from "../icons";
+
+export type SidebarEntry = {
+  kind: "workspace" | "group" | "session";
+  id: string;
+  title: string;
+  path?: string;
+  pinned?: boolean;
+  archived?: boolean;
+};
+
+export type SidebarMenuPosition = {
+  entry: SidebarEntry;
+  x: number;
+  y: number;
+  trigger: HTMLButtonElement;
+};
+
+export const sidebarDeleteLabels = {
+  workspace: "移除项目",
+  group: "删除群聊",
+  session: "删除会话",
+};
+
+type MenuItem = {
+  id: "new" | "open" | "copy" | "rename" | "pin" | "archive" | "delete";
+  label: string;
+  Icon: typeof CopyIcon;
+};
+export type SidebarAction = MenuItem["id"];
+
+export function SidebarContextMenu({
+  menu,
+  onAction,
+  onClose,
+}: {
+  menu: SidebarMenuPosition;
+  onAction: (id: SidebarAction) => void;
+  onClose: () => void;
+}) {
+  const root = useRef<HTMLDivElement>(null);
+  const { entry, x, y, trigger } = menu;
+  const items: MenuItem[] =
+    entry.kind === "workspace"
+      ? [
+          { id: "new", label: "新建会话", Icon: PlusIcon },
+          { id: "open", label: "打开项目目录", Icon: ExternalWindowIcon },
+          { id: "copy", label: "复制项目路径", Icon: CopyIcon },
+        ]
+      : [
+          {
+            id: "copy",
+            label: entry.kind === "group" ? "复制群聊 ID" : "复制会话 ID",
+            Icon: CopyIcon,
+          },
+        ];
+  items.push({ id: "rename", label: "重命名", Icon: EditIcon });
+  if (!entry.archived)
+    items.push({
+      id: "pin",
+      label: entry.pinned ? "取消置顶" : "置顶",
+      Icon: PinIcon,
+    });
+  if (entry.kind !== "workspace") {
+    items.push({
+      id: "archive",
+      label: entry.archived ? "取消归档" : "归档",
+      Icon: ArchiveIcon,
+    });
+  }
+  items.push({
+    id: "delete",
+    label: sidebarDeleteLabels[entry.kind],
+    Icon: TrashIcon,
+  });
+
+  useLayoutEffect(() => {
+    const el = root.current;
+    if (!el) return;
+    el.style.left = `${Math.max(6, Math.min(x, window.innerWidth - el.offsetWidth - 6))}px`;
+    el.style.top = `${Math.max(6, Math.min(y, window.innerHeight - el.offsetHeight - 6))}px`;
+    el.querySelector("button")?.focus({ preventScroll: true });
+  }, [menu, x, y]);
+
+  useEffect(() => {
+    function outside(event: PointerEvent) {
+      if (event.target instanceof Node && !root.current?.contains(event.target))
+        onClose();
+    }
+    window.addEventListener("pointerdown", outside);
+    window.addEventListener("scroll", onClose, true);
+    window.addEventListener("resize", onClose);
+    window.addEventListener("blur", onClose);
+    return () => {
+      window.removeEventListener("pointerdown", outside);
+      window.removeEventListener("scroll", onClose, true);
+      window.removeEventListener("resize", onClose);
+      window.removeEventListener("blur", onClose);
+    };
+  }, [onClose]);
+
+  return (
+    <div
+      className="sidebar-context-menu"
+      role="menu"
+      aria-label={entry.title}
+      ref={root}
+      onKeyDown={(event) => {
+        if (event.key === "Escape" || event.key === "Tab") {
+          if (event.key === "Escape") event.preventDefault();
+          event.stopPropagation();
+          trigger.focus({ preventScroll: true });
+          onClose();
+          return;
+        }
+        if (!["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key))
+          return;
+        event.preventDefault();
+        event.stopPropagation();
+        const buttons = [...(root.current?.querySelectorAll("button") ?? [])];
+        const index = buttons.findIndex(
+          (button) => button === document.activeElement,
+        );
+        const next =
+          event.key === "Home"
+            ? 0
+            : event.key === "End"
+              ? buttons.length - 1
+              : (index +
+                  buttons.length +
+                  (event.key === "ArrowDown" ? 1 : -1)) %
+                buttons.length;
+        buttons[next]?.focus({ preventScroll: true });
+      }}
+    >
+      {items.map(({ id, label, Icon }) => (
+        <button
+          className={id === "delete" ? "is-danger" : undefined}
+          type="button"
+          role="menuitem"
+          key={id}
+          tabIndex={-1}
+          onClick={() => {
+            trigger.focus({ preventScroll: true });
+            onAction(id);
+          }}
+        >
+          <Icon size={14} />
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function SidebarRenameDialog({
+  entry,
+  onSave,
+  onClose,
+}: {
+  entry: SidebarEntry;
+  onSave: (title: string) => Promise<unknown>;
+  onClose: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const [title, setTitle] = useState(entry.title);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  useLayoutEffect(() => {
+    const el = dialog.current;
+    if (!el) return;
+    el.showModal();
+    input.current?.focus();
+    input.current?.select();
+    return () => el.close();
+  }, []);
+
+  return (
+    <dialog
+      className="sidebar-rename-dialog"
+      aria-labelledby="sidebar-rename-title"
+      ref={dialog}
+      onCancel={(event) => {
+        event.preventDefault();
+        if (!saving) onClose();
+      }}
+    >
+      <form
+        onSubmit={async (event) => {
+          event.preventDefault();
+          const name = title.trim();
+          if (!name || saving) return;
+          setSaving(true);
+          setError("");
+          try {
+            if (name !== entry.title) await onSave(name);
+            onClose();
+          } catch (cause) {
+            setError(cause instanceof Error ? cause.message : String(cause));
+            setSaving(false);
+          }
+        }}
+      >
+        <h2 id="sidebar-rename-title">
+          {entry.kind === "workspace"
+            ? "重命名项目"
+            : entry.kind === "group"
+              ? "重命名群聊"
+              : "重命名会话"}
+        </h2>
+        <label htmlFor="sidebar-rename-input">名称</label>
+        <input
+          id="sidebar-rename-input"
+          ref={input}
+          maxLength={100}
+          value={title}
+          onChange={(event) => setTitle(event.target.value)}
+          disabled={saving}
+        />
+        {error && <p role="alert">{error}</p>}
+        <div className="sidebar-rename-actions">
+          <button type="button" onClick={onClose} disabled={saving}>
+            取消
+          </button>
+          <button
+            type="submit"
+            className="primary"
+            disabled={saving || !title.trim()}
+          >
+            保存
+          </button>
+        </div>
+      </form>
+    </dialog>
+  );
+}

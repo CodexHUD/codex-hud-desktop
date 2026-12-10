@@ -6,13 +6,15 @@ import {
   useRef,
   useState,
   type FormEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from "react";
 import { createRoot } from "react-dom/client";
 import { QRCodeSVG } from "qrcode.react";
 import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
-import { open } from "@tauri-apps/plugin-dialog";
+import { confirm, open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   agentOf,
@@ -54,6 +56,14 @@ import { IslandAgentMetrics, IslandTokenOverview, islandStripQuota, shortTokens 
 import { AgentModels, AddAgent } from "./components/AgentCatalogSettings";
 import { ComposerUsageDock } from "./components/ComposerUsageDock";
 import {
+  SidebarContextMenu,
+  SidebarRenameDialog,
+  sidebarDeleteLabels,
+  type SidebarAction,
+  type SidebarEntry,
+  type SidebarMenuPosition,
+} from "./components/SidebarActions";
+import {
   CommandPalette,
   type PaletteAction,
 } from "./components/CommandPalette";
@@ -85,6 +95,7 @@ import {
   type ToolCallVisibility,
 } from "./preferences";
 import {
+  ArchiveIcon,
   ArrowDownIcon,
   ArrowUpIcon,
   BarChartIcon,
@@ -100,6 +111,8 @@ import {
   GitBranchIcon,
   HistoryIcon,
   MoonIcon,
+  MoreIcon,
+  PinIcon,
   PlusIcon,
   RefreshIcon,
   SearchIcon,
@@ -911,6 +924,7 @@ function Island() {
                             totals={info.observedTokens}
                             history={history}
                             className="island-card"
+                            showRangeLabel={false}
                           >
                             <IslandAgentMetrics
                               info={info}
@@ -1033,6 +1047,10 @@ function Island() {
    ========================================================================== */
 
 type View = "chat" | "settings";
+
+const pinnedFirst = (a: { pinned?: boolean }, b: { pinned?: boolean }) =>
+  Number(Boolean(b.pinned)) - Number(Boolean(a.pinned));
+
 type ToastItem = {
   id: number;
   message: string;
@@ -1106,6 +1124,10 @@ function WorkspaceApp() {
   const toastSeq = useRef(0);
   const [sessionSearch, setSessionSearch] = useState("");
   const searchInput = useRef<HTMLInputElement>(null);
+  const [sidebarMenu, setSidebarMenu] = useState<SidebarMenuPosition>();
+  const [renameEntry, setRenameEntry] = useState<SidebarEntry>();
+  const [showArchived, setShowArchived] = useState(false);
+  const deletingEntry = useRef(false);
   const composerInput = useRef<HTMLTextAreaElement>(null);
   const [collapsedDirs, setCollapsedDirs] = useState<Record<string, boolean>>(
     {},
@@ -1452,6 +1474,160 @@ function WorkspaceApp() {
     }
   }, []);
 
+  const closeSidebarMenu = useCallback(() => setSidebarMenu(undefined), []);
+
+  function openSidebarMenu(
+    entry: SidebarEntry,
+    trigger: HTMLButtonElement,
+    x: number,
+    y: number,
+  ) {
+    if (!deletingEntry.current) setSidebarMenu({ entry, trigger, x, y });
+  }
+
+  function sidebarEntryMenu(entry: SidebarEntry) {
+    return {
+      onContextMenu(event: ReactMouseEvent<HTMLButtonElement>) {
+        event.preventDefault();
+        openSidebarMenu(
+          entry,
+          event.currentTarget,
+          event.clientX,
+          event.clientY,
+        );
+      },
+      onKeyDown(event: ReactKeyboardEvent<HTMLButtonElement>) {
+        if (
+          event.key !== "ContextMenu" &&
+          !(event.shiftKey && event.key === "F10")
+        )
+          return;
+        event.preventDefault();
+        event.stopPropagation();
+        const rect = event.currentTarget.getBoundingClientRect();
+        openSidebarMenu(entry, event.currentTarget, rect.left, rect.bottom);
+      },
+    };
+  }
+
+  function sidebarMore(entry: SidebarEntry) {
+    return (
+      <button
+        type="button"
+        className="ws-new-btn sidebar-more-btn"
+        title="更多操作"
+        aria-label={`${entry.title}的更多操作`}
+        aria-haspopup="menu"
+        {...sidebarEntryMenu(entry)}
+        onClick={(event) => {
+          const rect = event.currentTarget.getBoundingClientRect();
+          openSidebarMenu(entry, event.currentTarget, rect.left, rect.bottom);
+        }}
+      >
+        <MoreIcon size={15} />
+      </button>
+    );
+  }
+
+  async function runSidebarAction(entry: SidebarEntry, action: SidebarAction) {
+    closeSidebarMenu();
+    const { kind, id, path } = entry;
+    switch (action) {
+      case "new":
+        startFreshChat(id);
+        return;
+      case "rename":
+        setRenameEntry(entry);
+        return;
+      case "delete":
+        await deleteSidebarEntry(entry);
+        return;
+    }
+    try {
+      switch (action) {
+        case "open":
+          await invoke("open_workspace_folder", { path });
+          break;
+        case "copy":
+          await navigator.clipboard.writeText(path ?? id);
+          notify(path ? "已复制项目路径" : "已复制 ID", "success");
+          break;
+        case "pin":
+          await local({ method: "entry.pin", kind, id, pinned: !entry.pinned });
+          notify(entry.pinned ? "已取消置顶" : "已置顶", "success");
+          break;
+        case "archive":
+          if (kind === "workspace") return;
+          await local({
+            method: "entry.archive",
+            kind,
+            id,
+            archived: !entry.archived,
+          });
+          notify(entry.archived ? "已取消归档" : "已移至归档会话", "success");
+          break;
+      }
+    } catch (e) {
+      notify(errorText(e), "error");
+    }
+  }
+  async function deleteSidebarEntry(entry: SidebarEntry) {
+    if (deletingEntry.current) return;
+    deletingEntry.current = true;
+    const { kind, id, title } = entry;
+    const action = sidebarDeleteLabels[kind];
+    try {
+      const details =
+        kind === "workspace"
+          ? "该项目在 CodexHUD 中的所有会话和群聊记录都会被删除。本地项目文件和 Agent 原生历史会保留。"
+          : "此操作会删除 CodexHUD 中的聊天记录，且无法撤销。";
+      const accepted = await confirm(`确定${action}「${title}」？\n\n${details}`, {
+        title: action,
+        kind: "warning",
+        okLabel: kind === "workspace" ? "移除" : "删除",
+        cancelLabel: "取消",
+      });
+      if (!accepted) return;
+
+      const { sessionIds, groupIds } = await local<{
+        sessionIds: string[];
+        groupIds: string[];
+      }>({
+        method: "entry.delete",
+        kind,
+        id,
+      });
+      const removedSessions = new Set(sessionIds);
+      const removedGroups = new Set(groupIds);
+      setSelected((previous) =>
+        previous && removedSessions.has(previous) ? undefined : previous,
+      );
+      setGroup((previous) =>
+        previous && removedGroups.has(previous.id) ? undefined : previous,
+      );
+      if (kind === "workspace") {
+        setWorkspace((previous) => (previous === id ? "" : previous));
+        setHistory((previous) =>
+          previous?.workspace === id ? undefined : previous,
+        );
+        setCollapsedDirs(({ [id]: removed, ...rest }) => rest);
+      }
+      setDraftMap((previous) => {
+        const next = { ...previous };
+        for (const session of sessionIds) delete next[`session:${session}`];
+        for (const group of groupIds) delete next[`group:${group}`];
+        if (kind === "workspace") delete next[`hero:${id}`];
+        saveDraftMap(next);
+        return next;
+      });
+      notify(`${action}成功`, "success");
+    } catch (e) {
+      notify(errorText(e), "error");
+    } finally {
+      deletingEntry.current = false;
+    }
+  }
+
   const addDirectory = useCallback(async (): Promise<string | undefined> => {
     return task(async () => {
       const path = await open({
@@ -1505,6 +1681,7 @@ function WorkspaceApp() {
   // 绑定用户可自定义的全部全局快捷键
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
+      if (renameEntry) return;
       const kb = prefs.keybindings;
       if (matchesShortcut(event, kb.commandPalette)) {
         event.preventDefault();
@@ -1537,6 +1714,7 @@ function WorkspaceApp() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
     prefs.keybindings,
+    renameEntry,
     sidebarCollapsed,
     chosenWorkspace,
     resolvedTheme,
@@ -1754,11 +1932,40 @@ function WorkspaceApp() {
     };
   }, []);
 
-  // 按偏好排序项目目录
+  const archivedCount =
+    state.sessions.filter((s) => s.archived && !s.group).length +
+    state.groups.filter((g) => g.archived).length;
+  const { listedEntries, flatEntries } = useMemo(() => {
+    const listedSessions = state.sessions.filter(
+      (s) =>
+        !s.group &&
+        Boolean(s.archived) === showArchived &&
+        `${s.title} ${agentOf(s.agent).name}`.toLocaleLowerCase().includes(search),
+    );
+    const listedGroups = state.groups.filter(
+      (g) =>
+        Boolean(g.archived) === showArchived && g.title.toLocaleLowerCase().includes(search),
+    );
+    const listedEntries = [...listedGroups, ...listedSessions].sort(pinnedFirst);
+    const activity = new Map<string, number>();
+    for (const session of state.sessions) {
+      const id = session.group ?? session.id;
+      activity.set(id, Math.max(activity.get(id) ?? 0, session.updatedAt));
+    }
+    const flatEntries = [...listedEntries].sort(
+      (a, b) =>
+        pinnedFirst(a, b) ||
+        (activity.get(b.id) ?? 0) - (activity.get(a.id) ?? 0),
+    );
+    return { listedEntries, flatEntries };
+  }, [search, showArchived, state.groups, state.sessions]);
+
   const sortedWorkspaces = useMemo(() => {
     const list = [...state.workspaces];
     if (prefs.projectSortOrder === "name") {
-      return list.sort((a, b) => a.name.localeCompare(b.name));
+      return list.sort(
+        (a, b) => pinnedFirst(a, b) || a.name.localeCompare(b.name),
+      );
     }
     const latestMap = new Map<string, number>();
     for (const s of state.sessions) {
@@ -1766,33 +1973,69 @@ function WorkspaceApp() {
       if (s.updatedAt > prev) latestMap.set(s.workspace, s.updatedAt);
     }
     return list.sort(
-      (a, b) => (latestMap.get(b.id) ?? 0) - (latestMap.get(a.id) ?? 0),
+      (a, b) =>
+        pinnedFirst(a, b) ||
+        (latestMap.get(b.id) ?? 0) - (latestMap.get(a.id) ?? 0),
     );
   }, [state.workspaces, state.sessions, prefs.projectSortOrder]);
 
-  // 进行中置顶区（Working Shelf）：所有 running / waiting 会话
-  const workingSessions = useMemo(
-    () =>
-      state.sessions.filter(
-        (s) => !s.group && (s.status === "running" || s.status === "waiting"),
-      ),
-    [state.sessions],
+  const workingSessions = state.sessions.filter(
+    (s) =>
+      !s.group &&
+      !s.archived &&
+      (s.status === "running" || s.status === "waiting"),
   );
 
-  // 平铺列表模式下的会话排序
-  const flatSessions = useMemo(() => {
-    return state.sessions
-      .filter(
-        (s) =>
-          !s.group &&
-          (!search ||
-            `${s.title} ${agentOf(s.agent).name}`
-              .toLocaleLowerCase()
-              .includes(search)),
-      )
-      .sort((a, b) => b.updatedAt - a.updatedAt);
-  }, [state.sessions, search]);
-
+  function renderSidebarRow(
+    item: Session | Group,
+    layout: "tree" | "flat" | "working",
+  ) {
+    const isGroup = "members" in item;
+    const entry: SidebarEntry = {
+      kind: isGroup ? "group" : "session",
+      id: item.id,
+      title: item.title,
+      pinned: item.pinned,
+      archived: item.archived,
+    };
+    const isSelected = isGroup
+      ? item.id === activeGroup?.id
+      : item.id === selected;
+    const workspaceName =
+      layout !== "tree"
+        ? state.workspaces.find((w) => w.id === item.workspace)?.name
+        : undefined;
+    return (
+      <div className="sidebar-entry-row" key={item.id}>
+        <button
+          type="button"
+          title={item.title}
+          className={`side-item ${layout === "tree" ? "tree-item" : layout === "working" ? "working-item" : ""} ${isSelected ? "selected" : ""}`}
+          {...sidebarEntryMenu(entry)}
+          onClick={() => {
+            setWorkspace(item.workspace);
+            if (isGroup) display(item.members[0], item);
+            else display(item.id);
+          }}
+        >
+          {isGroup ? (
+            <UsersIcon size={13} className="side-item-icon" />
+          ) : (
+            <Mark id={item.agent} />
+          )}
+          <span className="working-item-copy">
+            <span className="side-item-label">{item.title}</span>
+            {workspaceName && <small>{workspaceName}</small>}
+          </span>
+          {item.pinned && <PinIcon className="sidebar-pin" size={12} />}
+          {!isGroup && item.status !== "idle" && (
+            <i className={`status ${item.status}`} aria-hidden="true" />
+          )}
+        </button>
+        {sidebarMore(entry)}
+      </div>
+    );
+  }
   // 命令面板动作集
   const paletteActions = useMemo<PaletteAction[]>(() => {
     const list: PaletteAction[] = [
@@ -2216,63 +2459,49 @@ function WorkspaceApp() {
               )}
             </div>
 
-            {/* 进行中置顶区（Working Shelf，参考 t3code） */}
-            {prefs.sidebarWorkingShelf && workingSessions.length > 0 && (
+            {!showArchived && prefs.sidebarWorkingShelf && workingSessions.length > 0 && (
               <div className="working-shelf">
                 <div className="side-title">
                   <span>进行中 · {workingSessions.length}</span>
                 </div>
                 <div className="working-shelf-list">
-                  {workingSessions.map((s) => {
-                    const wsName = state.workspaces.find(
-                      (w) => w.id === s.workspace,
-                    )?.name;
-                    return (
-                      <button
-                        type="button"
-                        key={s.id}
-                        className={`side-item working-item ${
-                          s.id === selected ? "selected" : ""
-                        }`}
-                        onClick={() => {
-                          setWorkspace(s.workspace);
-                          display(s.id);
-                        }}
-                      >
-                        <Mark id={s.agent} />
-                        <span className="working-item-copy">
-                          <span className="side-item-label">{s.title}</span>
-                          {wsName && <small>{wsName}</small>}
-                        </span>
-                        <i
-                          className={`status ${s.status}`}
-                          aria-hidden="true"
-                        />
-                      </button>
-                    );
-                  })}
+                  {workingSessions.map((session) => renderSidebarRow(session, "working"))}
                 </div>
               </div>
             )}
 
             <div className="side-title">
               <span>
-                {prefs.sidebarGrouping === "flat" ? "全部会话" : "项目与会话"}
+                {showArchived ? "归档会话" : prefs.sidebarGrouping === "flat" ? "全部会话" : "项目与会话"}
               </span>
-              <button
-                type="button"
-                className="icon-btn"
-                title="添加项目目录"
-                aria-label="添加项目目录"
-                onClick={() => void addDirectory()}
-              >
-                <PlusIcon size={14} />
-              </button>
+              <div className="sidebar-list-actions">
+                <button
+                  type="button"
+                  className="icon-btn"
+                  title={showArchived ? "返回项目与会话" : `查看归档会话（${archivedCount}）`}
+                  aria-label={showArchived ? "返回项目与会话" : "查看归档会话"}
+                  aria-pressed={showArchived}
+                  onClick={() => setShowArchived((value) => !value)}
+                >
+                  <ArchiveIcon size={14} />
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  title="添加项目目录"
+                  aria-label="添加项目目录"
+                  onClick={() => {
+                    setShowArchived(false);
+                    void addDirectory();
+                  }}
+                >
+                  <PlusIcon size={14} />
+                </button>
+              </div>
             </div>
 
-            {/* 工作目录嵌套会话树 或 平铺列表 */}
             <div className="workspace-tree">
-              {!state.workspaces.length && (
+              {!showArchived && !state.workspaces.length && (
                 <button
                   type="button"
                   className="workspace-tree-empty"
@@ -2282,73 +2511,33 @@ function WorkspaceApp() {
                   <span>添加第一个项目目录</span>
                 </button>
               )}
+              {(showArchived || search) && listedEntries.length === 0 && (
+                <span className="ws-branch-none">{search ? "没有匹配的会话" : "暂无归档会话"}</span>
+              )}
 
-              {prefs.sidebarGrouping === "flat"
-                ? flatSessions.map((s) => {
-                    const wsName = state.workspaces.find(
-                      (w) => w.id === s.workspace,
-                    )?.name;
-                    return (
-                      <button
-                        type="button"
-                        key={s.id}
-                        title={s.title}
-                        className={`side-item ${
-                          s.id === selected ? "selected" : ""
-                        }`}
-                        onClick={() => {
-                          setWorkspace(s.workspace);
-                          display(s.id);
-                        }}
-                      >
-                        <Mark id={s.agent} />
-                        <span className="working-item-copy">
-                          <span className="side-item-label">{s.title}</span>
-                          {wsName && <small>{wsName}</small>}
-                        </span>
-                        {s.status !== "idle" && (
-                          <i
-                            className={`status ${s.status}`}
-                            aria-hidden="true"
-                          />
-                        )}
-                      </button>
-                    );
-                  })
+              {showArchived || prefs.sidebarGrouping === "flat"
+                ? flatEntries.map((entry) => renderSidebarRow(entry, "flat"))
                 : sortedWorkspaces.map((w) => {
-                    const wsGroups = state.groups.filter(
-                      (g) =>
-                        g.workspace === w.id &&
-                        (!search ||
-                          g.title.toLocaleLowerCase().includes(search)),
-                    );
-                    const wsSessions = state.sessions.filter(
-                      (s) =>
-                        !s.group &&
-                        s.workspace === w.id &&
-                        (!search ||
-                          `${s.title} ${agentOf(s.agent).name}`
-                            .toLocaleLowerCase()
-                            .includes(search)),
-                    );
-                    if (search && !wsGroups.length && !wsSessions.length) {
-                      return null;
-                    }
+                    const rows = listedEntries.filter((entry) => entry.workspace === w.id);
+                    if (search && !rows.length) return null;
                     const isCollapsed = Boolean(collapsedDirs[w.id]) && !search;
                     const isSelectedWs = w.id === chosenWorkspace;
-                    const totalCount = wsGroups.length + wsSessions.length;
-
+                    const entry: SidebarEntry = {
+                      kind: "workspace",
+                      id: w.id,
+                      title: w.name,
+                      path: w.path,
+                      pinned: w.pinned,
+                    };
                     return (
                       <div className="ws-branch" key={w.id}>
-                        <div
-                          className={`ws-branch-head ${
-                            isSelectedWs ? "is-current" : ""
-                          }`}
-                        >
+                        <div className={`ws-branch-head ${isSelectedWs ? "is-current" : ""}`}>
                           <button
                             type="button"
                             className="ws-branch-toggle"
                             title={w.path}
+                            {...sidebarEntryMenu(entry)}
+                            aria-expanded={!isCollapsed}
                             onClick={() => {
                               setWorkspace(w.id);
                               setCollapsedDirs((prev) => ({
@@ -2359,15 +2548,12 @@ function WorkspaceApp() {
                           >
                             <ChevronRightIcon
                               size={12}
-                              className={`ws-chevron ${
-                                isCollapsed ? "" : "is-open"
-                              }`}
+                              className={`ws-chevron ${isCollapsed ? "" : "is-open"}`}
                             />
                             <FolderIcon size={13} className="ws-folder-icon" />
                             <span className="ws-name">{w.name}</span>
-                            {totalCount > 0 && (
-                              <span className="ws-count">{totalCount}</span>
-                            )}
+                            {w.pinned && <PinIcon className="sidebar-pin" size={12} />}
+                            {rows.length > 0 && <span className="ws-count">{rows.length}</span>}
                           </button>
                           <button
                             type="button"
@@ -2378,59 +2564,13 @@ function WorkspaceApp() {
                           >
                             <PlusIcon size={13} />
                           </button>
+                          {sidebarMore(entry)}
                         </div>
 
                         {!isCollapsed && (
                           <div className="ws-branch-children">
-                            {wsGroups.map((g) => (
-                              <button
-                                type="button"
-                                className={`side-item tree-item ${
-                                  activeGroup?.id === g.id ? "selected" : ""
-                                }`}
-                                key={g.id}
-                                onClick={() => {
-                                  setWorkspace(w.id);
-                                  display(g.members[0], g);
-                                }}
-                              >
-                                <UsersIcon
-                                  size={13}
-                                  className="side-item-icon"
-                                />
-                                <span className="side-item-label">
-                                  {g.title}
-                                </span>
-                              </button>
-                            ))}
-                            {wsSessions.map((s) => (
-                              <button
-                                type="button"
-                                key={s.id}
-                                title={s.title}
-                                className={`side-item tree-item ${
-                                  s.id === selected ? "selected" : ""
-                                }`}
-                                onClick={() => {
-                                  setWorkspace(w.id);
-                                  display(s.id);
-                                }}
-                              >
-                                <Mark id={s.agent} />
-                                <span className="side-item-label">
-                                  {s.title}
-                                </span>
-                                {s.status !== "idle" && (
-                                  <i
-                                    className={`status ${s.status}`}
-                                    aria-hidden="true"
-                                  />
-                                )}
-                              </button>
-                            ))}
-                            {!totalCount && (
-                              <span className="ws-branch-none">暂无会话</span>
-                            )}
+                            {rows.map((item) => renderSidebarRow(item, "tree"))}
+                            {!rows.length && <span className="ws-branch-none">暂无会话</span>}
                           </div>
                         )}
                       </div>
@@ -2864,6 +3004,29 @@ function WorkspaceApp() {
           </div>
         )}
       </section>
+
+      {sidebarMenu && (
+        <SidebarContextMenu
+          menu={sidebarMenu}
+          onAction={(action) => void runSidebarAction(sidebarMenu.entry, action)}
+          onClose={closeSidebarMenu}
+        />
+      )}
+      {renameEntry && (
+        <SidebarRenameDialog
+          entry={renameEntry}
+          onClose={() => setRenameEntry(undefined)}
+          onSave={async (title) => {
+            await local({
+              method: "entry.rename",
+              kind: renameEntry.kind,
+              id: renameEntry.id,
+              title,
+            });
+            notify("名称已更新", "success");
+          }}
+        />
+      )}
 
       <CommandPalette
         open={paletteOpen}

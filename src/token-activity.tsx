@@ -182,6 +182,7 @@ export function TokenActivityCard({
   totals,
   history,
   className,
+  showRangeLabel = true,
   children,
 }: {
   agent: AgentId;
@@ -190,6 +191,7 @@ export function TokenActivityCard({
   totals?: TokenCounts;
   history?: TokenHistory | null;
   className: string;
+  showRangeLabel?: boolean;
   children: ReactNode;
 }) {
   const card = useRef<HTMLElement>(null);
@@ -296,7 +298,7 @@ export function TokenActivityCard({
       <div className="token-trend">
         {recorded ? (
           <>
-            <span>{rangeLabel}</span>
+            {showRangeLabel && <span>{rangeLabel}</span>}
             <TokenWave
               values={values}
               activeIndex={index}
