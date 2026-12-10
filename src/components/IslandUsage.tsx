@@ -93,8 +93,9 @@ export function IslandAgentMetrics({
         )
       : allWindows;
   const [showWindows, setShowWindows] = useState(false);
-  const credits = info.credits;
-  const sessionCredits = info.sessionCredits;
+  const showAccountDetails = info.id !== "codex";
+  const credits = showAccountDetails ? info.credits : undefined;
+  const sessionCredits = showAccountDetails ? info.sessionCredits : undefined;
   const hasQuota = windows.length > 0 || !!credits || !!sessionCredits;
   const [view, setView] = useState<"quota" | "tokens">();
   const mode = view ?? (hasQuota ? "quota" : "tokens");
@@ -109,7 +110,7 @@ export function IslandAgentMetrics({
     <>
       <header className="island-card-head">
         {header}
-        {hasQuota && (
+        {showAccountDetails && hasQuota && (
           <div
             role="group"
             aria-label={agentOf(info.id).name + " 用量视图"}
@@ -132,7 +133,7 @@ export function IslandAgentMetrics({
           </div>
         )}
       </header>
-      {mode === "quota" && hasQuota ? (
+      {!showAccountDetails || (mode === "quota" && hasQuota) ? (
         <>
           {windows
             .slice(0, showWindows ? undefined : 2)
@@ -200,16 +201,19 @@ export function IslandAgentMetrics({
               </small>
             </div>
           )}
-          {(info.accountPlan ||
-            (checked > 0 && now - checked > 5 * 60_000)) && (
-            <small className="island-metric-source">
-              {info.accountPlan && (
-                <span className="island-account-plan">{info.accountPlan}</span>
-              )}
-              {checked > 0 &&
-                `${now - checked > 5 * 60_000 ? "上次读取 · " : "更新于 "}${dates.format(checked)}`}
-            </small>
-          )}
+          {showAccountDetails &&
+            (info.accountPlan ||
+              (checked > 0 && now - checked > 5 * 60_000)) && (
+              <small className="island-metric-source">
+                {info.accountPlan && (
+                  <span className="island-account-plan">
+                    {info.accountPlan}
+                  </span>
+                )}
+                {checked > 0 &&
+                  `${now - checked > 5 * 60_000 ? "上次读取 · " : "更新于 "}${dates.format(checked)}`}
+              </small>
+            )}
         </>
       ) : (
         <>

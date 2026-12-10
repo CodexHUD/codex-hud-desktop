@@ -524,7 +524,15 @@ function Island() {
         Number(!!(b.waiting || b.running || b.info?.quota || b.info?.credits)) -
         Number(!!(a.waiting || a.running || a.info?.quota || a.info?.credits)),
     )
-    .slice(0, 5);
+    .slice(0, 5)
+    .map(({ agent, info, running, waiting }) => ({
+      agent,
+      info,
+      running,
+      waiting,
+      quota: islandStripQuota(info),
+      balance: agent.id === "codex" ? undefined : info?.credits?.balance,
+    }));
   const moreAgents = eligibleCards.length - compactCards.length;
 
   const visibleDashboardCards = useMemo(() => {
@@ -574,8 +582,7 @@ function Island() {
   const stripWidth =
     48 +
     compactCards.reduce(
-      (width, { info }) =>
-        width + (islandStripQuota(info) || info?.credits?.balance ? 65 : 26),
+      (width, { quota, balance }) => width + (quota || balance ? 65 : 26),
       0,
     ) +
     (moreAgents ? 35 : 0) +
@@ -740,38 +747,43 @@ function Island() {
 
         <div className="island-content">
           <div className="island-row">
-            {compactCards.map(({ agent, info, running, waiting }) => {
-              const quota = islandStripQuota(info);
-              const percent = remainingQuota(quota);
-              const balance = info?.credits?.balance;
-              return (
-                <span className="island-agent" key={agent.id}>
-                  <Mark id={agent.id} info={info} ring quota={quota ?? null} />
-                  {percent !== undefined ? (
-                    <span
-                      className={`island-strip-percent level-${quotaLevel(percent)}`}
-                      title={`${agent.name} · ${quota?.label} · 剩余 ${percent}%`}
-                    >
-                      {percent}%
-                    </span>
-                  ) : (
-                    balance && (
-                      <span>
-                        {Number.isFinite(Number(balance))
-                          ? shortTokens(Number(balance))
-                          : balance}
-                      </span>
-                    )
-                  )}
-                  {!!(running || waiting) && (
-                    <i
-                      className={`status ${waiting ? "waiting" : "running"}`}
-                      aria-hidden="true"
+            {compactCards.map(
+              ({ agent, info, running, waiting, quota, balance }) => {
+                const percent = remainingQuota(quota);
+                return (
+                  <span className="island-agent" key={agent.id}>
+                    <Mark
+                      id={agent.id}
+                      info={info}
+                      ring
+                      quota={quota ?? null}
                     />
-                  )}
-                </span>
-              );
-            })}
+                    {percent !== undefined ? (
+                      <span
+                        className={`island-strip-percent level-${quotaLevel(percent)}`}
+                        title={`${agent.name} · ${quota?.label} · 剩余 ${percent}%`}
+                      >
+                        {percent}%
+                      </span>
+                    ) : (
+                      balance && (
+                        <span>
+                          {Number.isFinite(Number(balance))
+                            ? shortTokens(Number(balance))
+                            : balance}
+                        </span>
+                      )
+                    )}
+                    {!!(running || waiting) && (
+                      <i
+                        className={`status ${waiting ? "waiting" : "running"}`}
+                        aria-hidden="true"
+                      />
+                    )}
+                  </span>
+                );
+              },
+            )}
             {!!moreAgents && (
               <span className="island-strip-more" title="更多 Agent">
                 +{moreAgents}
