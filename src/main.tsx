@@ -304,18 +304,34 @@ function AgentUsage({ info }: { info: AgentInfo }) {
 
 function Island() {
   const { state } = useLocal();
-  const [hover, setHover] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const [topInset, setTopInset] = useState(0);
   const [selected, setSelected] = useState(0);
-  const [usageAgent, setUsageAgent] = useState<AgentId>();
-  const visibleAgents = state.agents.filter((a) => a.enabled);
-  const detail =
-    visibleAgents.find((a) => a.id === usageAgent) ?? visibleAgents[0];
+  const closeTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const approvalSection = useRef<HTMLDivElement>(null);
+  const cards = agents.map((agent) => {
+    const info = state.agents.find((item) => item.id === agent.id);
+    const sessions = state.sessions.filter(
+      (session) => session.agent === agent.id,
+    );
+    const waiting = sessions.filter(
+      (session) => session.status === "waiting",
+    ).length;
+    const running = sessions.filter(
+      (session) => session.status === "running",
+    ).length;
+    return { agent, info, running, waiting };
+  });
+  const compactCards = cards.filter(
+    ({ info }) => info?.enabled ?? !state.agents.length,
+  );
   const pending = state.approvals[selected] ?? state.approvals[0];
-  const expanded = !!pending || hover;
+  const hasApprovals = !!pending;
+  const agentCount = compactCards.length;
+  useEffect(() => () => clearTimeout(closeTimer.current), []);
   useEffect(() => {
     let active = true;
-    void invoke<number>("island_size", { expanded })
+    void invoke<number>("island_size", { expanded, agentCount, hasApprovals })
       .then((inset) => {
         if (active) setTopInset(inset);
       })
@@ -323,98 +339,109 @@ function Island() {
     return () => {
       active = false;
     };
-  }, [expanded]);
+  }, [expanded, agentCount, hasApprovals]);
   return (
     <main
       className="island-shell"
       style={{ paddingTop: topInset }}
-      onMouseEnter={() => setHover(true)}
+      onMouseEnter={() => {
+        clearTimeout(closeTimer.current);
+        setExpanded(true);
+      }}
       onMouseLeave={() => {
-        setHover(false);
-        setUsageAgent(undefined);
+        clearTimeout(closeTimer.current);
+        closeTimer.current = setTimeout(() => setExpanded(false), 160);
       }}
     >
       <div className="island-row">
-        {visibleAgents.map((a) => {
-          const sessions = state.sessions.filter((s) => s.agent === a.id);
-          const activity = sessions.some((s) => s.status === "waiting")
-            ? "waiting"
-            : sessions.some((s) => s.status === "running")
-              ? "running"
-              : undefined;
-          return (
-            <button
-              key={a.id}
-              type="button"
-              className="island-agent"
-              aria-label={`查看 ${agentOf(a.id).name} 用量`}
-              aria-pressed={
-                expanded &&
-                (usageAgent === a.id || (!pending && detail?.id === a.id))
-              }
-              onClick={() => setUsageAgent(a.id)}
-            >
-              <Mark id={a.id} info={a} ring />
-              {activity && (
-                <i className={`status ${activity}`} aria-hidden="true" />
-              )}
-            </button>
-          );
-        })}
+        {compactCards.map(({ agent, info, running, waiting }) => (
+          <span className="island-agent" key={agent.id}>
+            <Mark id={agent.id} info={info} ring />
+            {!!(running || waiting) && (
+              <i
+                className={`status ${waiting ? "waiting" : "running"}`}
+                aria-hidden="true"
+              />
+            )}
+          </span>
+        ))}
         {pending && (
           <button
             className="pill amber"
             aria-label={`查看 ${state.approvals.length} 项待审批`}
-            onClick={() => setUsageAgent(undefined)}
+            onClick={() => {
+              setExpanded(true);
+              approvalSection.current?.scrollIntoView({ block: "nearest" });
+            }}
           >
             {state.approvals.length}
           </button>
         )}
-        {!visibleAgents.length && !pending && (
-          <span className="muted">没有启用的 Agent</span>
+        {!agentCount && !pending && (
+          <span className="muted">无已启用 Agent</span>
         )}
       </div>
-      {pending && !usageAgent ? (
-        <div className="island-body">
-          <ApprovalCard
-            compact
-            key={pending.id}
-            request={pending}
-            decide={async (decision) => {
-              await local({ method: "decide", approval: pending.id, decision });
-            }}
-          />
-          {state.approvals.length > 1 && (
-            <button
-              className="subtle"
-              onClick={() =>
-                setSelected((selected + 1) % state.approvals.length)
-              }
-            >
-              下一条授权
-            </button>
+      {expanded && (
+        <section className="island-dashboard" aria-label="Agent 用量概览">
+          {pending && (
+            <div ref={approvalSection} className="island-approval">
+              <ApprovalCard
+                compact
+                key={pending.id}
+                request={pending}
+                decide={async (decision) => {
+                  await local({
+                    method: "decide",
+                    approval: pending.id,
+                    decision,
+                  });
+                }}
+              />
+              {state.approvals.length > 1 && (
+                <button
+                  className="subtle"
+                  onClick={() =>
+                    setSelected((selected + 1) % state.approvals.length)
+                  }
+                >
+                  下一条授权
+                </button>
+              )}
+            </div>
           )}
-        </div>
-      ) : (
-        expanded &&
-        detail && (
-          <div className="island-body island-details">
-            <header>
-              <strong>{agentOf(detail.id).name}</strong>
-              <small>
-                {
-                  state.sessions.filter(
-                    (s) =>
-                      s.agent === detail.id &&
-                      (s.status === "running" || s.status === "waiting"),
-                  ).length
-                }{" "}
-                个活动会话
-              </small>
-            </header>
-            <AgentUsage info={detail} />
+          <div className="island-grid">
+            {cards.map(({ agent, info, running, waiting }) => (
+              <section
+                key={agent.id}
+                aria-label={agent.name}
+                className="island-card"
+              >
+                <header>
+                  <Mark id={agent.id} info={info} ring />
+                  <div>
+                    <strong>{agent.name}</strong>
+                    <small>
+                      {[
+                        running ? `${running} 个运行中` : "",
+                        waiting ? `${waiting} 个待审批` : "",
+                      ]
+                        .filter(Boolean)
+                        .join(" · ") ||
+                        (info?.detecting || !info
+                          ? "正在读取"
+                          : !info.enabled
+                            ? "已停用"
+                            : !info.installed
+                              ? "未检测到 CLI"
+                              : "无活动会话")}
+                    </small>
+                  </div>
+                </header>
+                {info && <AgentUsage info={info} />}
+              </section>
+            ))}
           </div>
-        )
+        </section>
       )}
     </main>
   );
@@ -1470,19 +1497,88 @@ function UsagePanel({ infos }: { infos: AgentInfo[] }) {
     </div>
   );
 }
+function AgentSwitch({
+  name,
+  enabled,
+  pending,
+  change,
+}: {
+  name: string;
+  enabled: boolean;
+  pending: boolean;
+  change: (enabled: boolean) => void;
+}) {
+  const start = useRef<number | undefined>(undefined);
+  const dragged = useRef(false);
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-label={`启用 ${name}`}
+      aria-checked={enabled}
+      className="agent-switch"
+      disabled={pending}
+      onPointerDown={(event) => {
+        if (event.button !== 0) return;
+        start.current = event.clientX;
+        dragged.current = false;
+        event.currentTarget.setPointerCapture(event.pointerId);
+      }}
+      onPointerUp={(event) => {
+        if (start.current === undefined) return;
+        const distance = event.clientX - start.current;
+        start.current = undefined;
+        if (Math.abs(distance) < 8) return;
+        dragged.current = true;
+        if (enabled !== distance > 0) change(distance > 0);
+      }}
+      onPointerCancel={() => {
+        start.current = undefined;
+      }}
+      onClick={(event) => {
+        if (!dragged.current || event.detail === 0) change(!enabled);
+      }}
+    >
+      <span aria-hidden="true" />
+    </button>
+  );
+}
+
 function AgentPanel({ state, task }: { state: State; task: Task }) {
   const [pending, setPending] = useState<string>();
+  const [enableChanges, setEnableChanges] = useState<
+    Partial<Record<AgentId, boolean>>
+  >({});
   async function run(label: string, command: Command) {
     setPending(label);
     await task(() => local(command));
     setPending(undefined);
+  }
+  useEffect(() => {
+    if (!state.agents.some(({ id, enabled }) => enableChanges[id] === enabled))
+      return;
+    setEnableChanges((changes) => {
+      const next = { ...changes };
+      for (const { id, enabled } of state.agents) {
+        if (next[id] === enabled) delete next[id];
+      }
+      return next;
+    });
+  }, [state.agents, enableChanges]);
+  async function changeEnabled(agent: AgentId, enabled: boolean) {
+    setEnableChanges((changes) => ({ ...changes, [agent]: enabled }));
+    const result = await task(() =>
+      local<{ accepted: boolean }>({ method: "agent.enable", agent, enabled }),
+    );
+    if (!result?.accepted)
+      setEnableChanges((changes) => ({ ...changes, [agent]: undefined }));
   }
   return (
     <div className="settings-scroll">
       <div className="settings-head">
         <div>
           <h2>已接入的 Agent</h2>
-          <p>连接到本机已安装的 CLI。</p>
+          <p>检测本机 CLI 与授权状态。</p>
         </div>
         <button
           disabled={!!pending}
@@ -1495,21 +1591,49 @@ function AgentPanel({ state, task }: { state: State; task: Task }) {
         {state.agents.map((info) => {
           const a = agentOf(info.id);
           const remaining = remainingQuota(info.quota);
+          const ready = info.auth === "signed-in";
+          const authLabel = info.loginPending
+            ? "等待完成授权"
+            : ready
+              ? info.authMethod === "api-key"
+                ? "API Key 已配置"
+                : info.authMethod === "provider"
+                  ? "已检测到本机授权"
+                  : "已登录"
+              : info.auth === "sign-in-required"
+                ? "未检测到授权"
+                : info.installed || info.login
+                  ? "暂无法读取授权状态"
+                  : "";
+          const busy = !!pending;
+          const shownEnabled = enableChanges[info.id] ?? info.enabled;
           return (
             <div className="setting-row" key={info.id}>
               <Mark id={info.id} info={info} ring />
               <div className="setting-name">
                 <b>{a.name}</b>
                 <small>
-                  {info.installed ? (info.version ?? "已安装") : "未检测到 CLI"}{" "}
-                  ·{" "}
-                  {info.auth === "signed-in"
-                    ? "已登录"
-                    : info.auth === "sign-in-required"
-                      ? "需登录"
-                      : "认证状态未知"}
+                  {info.detecting
+                    ? "正在检测…"
+                    : info.installed
+                      ? (info.version ?? "已安装")
+                      : "未检测到 CLI"}{" "}
+                  {authLabel && (
+                    <span
+                      className={`agent-auth ${ready && !info.loginPending ? "ready" : ""}`}
+                    >
+                      {authLabel}
+                    </span>
+                  )}
                   {remaining !== undefined && ` · 剩余 ${remaining}%`}
                 </small>
+                {info.loginPending && (
+                  <small role="status">
+                    {info.id === "pi" || info.id === "omp"
+                      ? "在终端输入 /login，完成后自动检测。"
+                      : "在打开的窗口完成授权，状态会自动刷新。"}
+                  </small>
+                )}
                 {info.observedTokens && (
                   <small>
                     工作台记录 · 输入{" "}
@@ -1521,7 +1645,7 @@ function AgentPanel({ state, task }: { state: State; task: Task }) {
               <div className="actions">
                 {info.login && (
                   <button
-                    disabled={!!pending}
+                    disabled={busy}
                     onClick={() =>
                       void run(info.id, {
                         method: "agent.action",
@@ -1530,12 +1654,16 @@ function AgentPanel({ state, task }: { state: State; task: Task }) {
                       })
                     }
                   >
-                    登录
+                    {info.loginPending
+                      ? "重新打开"
+                      : ready
+                        ? "管理授权"
+                        : "登录 / 授权"}
                   </button>
                 )}
                 {info.update && (
                   <button
-                    disabled={!!pending}
+                    disabled={busy}
                     onClick={() =>
                       void run(info.id, {
                         method: "agent.action",
@@ -1547,22 +1675,25 @@ function AgentPanel({ state, task }: { state: State; task: Task }) {
                     更新
                   </button>
                 )}
-                <label className="checkbox">
-                  <input
-                    type="checkbox"
-                    checked={info.enabled}
-                    onChange={(e) =>
-                      void task(() =>
-                        local({
-                          method: "agent.enable",
-                          agent: info.id,
-                          enabled: e.target.checked,
-                        }),
-                      )
+                {info.loginPending && (
+                  <button
+                    disabled={busy}
+                    onClick={() =>
+                      void run(info.id, {
+                        method: "agent.refresh",
+                        agent: info.id,
+                      })
                     }
-                  />
-                  启用
-                </label>
+                  >
+                    检查状态
+                  </button>
+                )}
+                <AgentSwitch
+                  name={a.name}
+                  enabled={shownEnabled}
+                  pending={enableChanges[info.id] !== undefined}
+                  change={(value) => void changeEnabled(info.id, value)}
+                />
               </div>
             </div>
           );

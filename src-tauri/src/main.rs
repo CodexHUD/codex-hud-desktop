@@ -165,15 +165,20 @@ async fn local(
     }
 }
 
-fn position_island(window: &WebviewWindow, height: f64) -> Result<(), tauri::Error> {
+const ISLAND_COMPACT_HEIGHT: f64 = 32.0;
+const ISLAND_INITIAL_WIDTH: f64 = 232.0;
+
+fn position_island(window: &WebviewWindow, width: f64, height: f64) -> Result<(), tauri::Error> {
     let monitor = window.current_monitor()?.or(window.primary_monitor()?);
     if let Some(monitor) = monitor {
         let scale = monitor.scale_factor();
         let size = monitor.size();
         let position = monitor.position();
-        let width = (440.0 * scale).round() as i32;
-        let left = position.x + ((size.width as i32 - width) / 2).max(0);
-        window.set_size(tauri::LogicalSize::new(440.0, height))?;
+        let width = width.min(f64::from(size.width) / scale);
+        let height = height.min(f64::from(size.height) / scale * 0.72);
+        let physical_width = (width * scale).round() as i32;
+        let left = position.x + (size.width as i32 - physical_width) / 2;
+        window.set_size(tauri::LogicalSize::new(width, height))?;
         window.set_position(PhysicalPosition::new(left, position.y))?;
     }
     Ok(())
@@ -184,12 +189,20 @@ fn island_size(
     window: WebviewWindow,
     inset: State<'_, IslandInset>,
     expanded: bool,
+    agent_count: u32,
+    has_approvals: bool,
 ) -> Result<f64, String> {
     if window.label() != "island" {
         return Err("Island window required".into());
     }
-    let height = if expanded { 290.0 } else { 56.0 };
-    position_island(&window, height + inset.0).map_err(|e| e.to_string())?;
+    let compact_width =
+        16.0 + 24.0 * f64::from(agent_count.min(9)) + if has_approvals { 28.0 } else { 0.0 };
+    let (width, height) = if expanded {
+        (720.0, 448.0)
+    } else {
+        (compact_width.max(112.0), ISLAND_COMPACT_HEIGHT)
+    };
+    position_island(&window, width, height + inset.0).map_err(|e| e.to_string())?;
     Ok(inset.0)
 }
 
@@ -299,7 +312,7 @@ fn main() {
                 WebviewUrl::App("index.html?island=1".into()),
             )
             .title("CodexHUD Island")
-            .inner_size(440.0, 56.0)
+            .inner_size(ISLAND_INITIAL_WIDTH, ISLAND_COMPACT_HEIGHT)
             .decorations(false)
             .transparent(true)
             .shadow(false)
@@ -313,7 +326,7 @@ fn main() {
             .build()?;
             let inset = native_island(&island)?;
             app.manage(IslandInset(inset));
-            position_island(&island, 56.0 + inset)?;
+            position_island(&island, ISLAND_INITIAL_WIDTH, ISLAND_COMPACT_HEIGHT + inset)?;
             island.show()?;
             Ok(())
         })
