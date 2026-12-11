@@ -222,9 +222,23 @@ export function buildIslandTasks(params: {
     }
   };
 
-  return items.sort(
+  const sorted = items.sort(
     (a, b) => rank(a.visualState) - rank(b.visualState) || b.session.updatedAt - a.session.updatedAt,
   );
+
+  // 消息列表正常保留最近 4 条消息；超出最近 4 条的已完成消息在完成 10 分钟后自动清理
+  const recentKeepCount = 4;
+  const completedAutoCleanMs = 10 * 60 * 1000;
+  return sorted.filter((item, index) => {
+    if (index < recentKeepCount) return true;
+    if (
+      item.visualState === "completed" &&
+      now - item.session.updatedAt >= completedAutoCleanMs
+    ) {
+      return false;
+    }
+    return true;
+  });
 }
 
 export function IslandTaskList({

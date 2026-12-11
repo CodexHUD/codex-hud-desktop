@@ -826,16 +826,18 @@ function Island() {
   }, [allTasks]);
 
   const leadingOrbState: ActivityVisualState = useMemo(() => {
-    if (state.approvals.length > 0) return "awaitingConfirmation";
+    if (effectiveApprovals.length > 0) return "awaitingConfirmation";
     const active = allTasks.find(
       (t) =>
+        t.visualState === "awaitingConfirmation" ||
         t.visualState === "working" ||
-        t.visualState === "thinking" ||
-        t.visualState === "error",
+        t.visualState === "thinking",
     );
     if (active) return active.visualState;
+    const latest = allTasks[0];
+    if (latest) return latest.visualState;
     return "standby";
-  }, [state.approvals.length, allTasks]);
+  }, [effectiveApprovals.length, allTasks]);
 
   const showCompactOrb =
     leadingOrbState !== "standby" || allTasks.length > 0;
@@ -943,7 +945,7 @@ function Island() {
   const panelWidth = 660;
   const stripWidth =
     52 +
-    (showCompactOrb ? 26 : 0) +
+    (showCompactOrb ? 34 : 0) +
     compactCards.reduce(
       (width, { quota, balance }) => width + (quota || balance ? 65 : 26),
       0,
@@ -1303,14 +1305,15 @@ function Island() {
   };
 
   const glassSvgStops = useMemo(() => {
-    // 液态玻璃展开态背景从上到下平滑渐变：100% -> 1%
-    const floor = 0.01;
+    // 液态玻璃展开态背景从上到下平滑渐变：80% -> 0%
+    const topOpacity = 0.8;
+    const floor = 0;
     const steps = 10;
     const stops: { offset: string; opacity: number }[] = [];
     for (let i = 0; i <= steps; i++) {
       const t = i / steps;
       const smooth = t * t * (3 - 2 * t);
-      const opacity = floor + (1 - floor) * (1 - smooth);
+      const opacity = floor + (topOpacity - floor) * (1 - smooth);
       stops.push({ offset: `${(t * 100).toFixed(1)}%`, opacity });
     }
     return stops;
@@ -1367,14 +1370,6 @@ function Island() {
                   />
                 ))}
               </linearGradient>
-              <linearGradient id="islandGlassTopFeather" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#000000" stopOpacity={1} />
-                <stop offset="60%" stopColor="#000000" stopOpacity={1} />
-                <stop offset="100%" stopColor="#000000" stopOpacity={0} />
-              </linearGradient>
-              <clipPath id="islandGlassBodyClip">
-                <path d={glassBodyPath} />
-              </clipPath>
             </defs>
           )}
           {edge === "top" && !dragging ? (
@@ -1382,15 +1377,7 @@ function Island() {
               <>
                 {/* 对齐 QuotaView IslandLiquidGlassShell：不画任何假白色 SVG stroke，完整透出原生 NSGlassEffectView 折射边框 */}
                 <path d={glassBodyPath} fill="url(#islandGlassFill)" stroke="none" />
-                <rect
-                  x={12}
-                  y={0}
-                  width={Math.max(0, boxSize.width - 24)}
-                  height={24}
-                  fill="url(#islandGlassTopFeather)"
-                  clipPath="url(#islandGlassBodyClip)"
-                />
-                <path d={glassTopEarsPath} fill="#000000" stroke="none" />
+                <path d={glassTopEarsPath} fill="rgba(0,0,0,0.8)" stroke="none" />
               </>
             ) : (
               <path
@@ -1428,7 +1415,7 @@ function Island() {
               {showCompactOrb && (
                 <ActivityOrb
                   state={leadingOrbState}
-                  size={18}
+                  size={28}
                   playback={leadingOrbState !== "standby"}
                   reduceMotion={islandPrefs.reduceMotion}
                   className="island-compact-orb"
@@ -1473,7 +1460,7 @@ function Island() {
                   >
                     <ActivityOrb
                       state={leadingOrbState}
-                      size={24}
+                      size={28}
                       playback={expanded}
                       reduceMotion={islandPrefs.reduceMotion}
                       className="island-token-pill-orb"

@@ -135,7 +135,7 @@ export const DEFAULT_PREFERENCES: AppPreferences = {
   islandProgressEffect: "dropField",
   islandAutoPopup: true,
   islandGlassDegree: 0.45,
-  islandGlassTint: 0.01,
+  islandGlassTint: 0,
   timestampFormat: "24h",
   sidebarGrouping: "workspace",
   sidebarWorkingShelf: true,
@@ -311,25 +311,26 @@ export function applyPreferencesToDocument(prefs: AppPreferences) {
  */
 export function buildIslandGlassGradient(
   degreeRaw = 0.45,
-  floorRaw = 0.01,
+  floorRaw = 0,
 ): string {
   const d = Number.isFinite(degreeRaw)
     ? Math.min(0.8, Math.max(0.2, degreeRaw))
     : 0.45;
   const floor = Number.isFinite(floorRaw)
     ? Math.min(0.55, Math.max(0, floorRaw))
-    : 0.01;
+    : 0;
+  const topOpacity = 0.8;
   const u = (0.8 - d) / 0.6;
   const blackEnd = 0.06 + Math.pow(u, 1.35) * 0.64;
   const fadeEnd = 0.68 + u * 0.3;
   const exponent = 2.0 - u * 0.6;
   const steps = 16;
-  const stops: string[] = ["rgba(0, 0, 0, 1) 0%"];
+  const stops: string[] = [`rgba(0, 0, 0, ${topOpacity}) 0%`];
   for (let i = 0; i <= steps; i++) {
     const t = i / steps;
     const smooth = t * t * (3 - 2 * t);
     const weight = Math.pow(1 - smooth, exponent);
-    const opacity = floor + (1 - floor) * weight;
+    const opacity = floor + (topOpacity - floor) * weight;
     const loc = (blackEnd + (fadeEnd - blackEnd) * t) * 100;
     stops.push(`rgba(0, 0, 0, ${opacity.toFixed(3)}) ${loc.toFixed(2)}%`);
   }
