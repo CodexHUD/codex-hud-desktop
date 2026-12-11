@@ -40,6 +40,7 @@ import {
   type DiffColorScheme,
   type DiffLayoutMode,
   type EffortDisplayMode,
+  type IslandProgressEffect,
   type ProjectSortOrder,
   type SendShortcutMode,
   type ShortcutCommandId,
@@ -499,6 +500,54 @@ export function SettingsCenter({
 
                   <div className="setting-row">
                     <div className="setting-name">
+                      <b>任务进度动效风格</b>
+                      <small>
+                        选择灵动岛任务卡片的背景动态进度效果：状态烟雾、量子噪点或液态涌浪。
+                      </small>
+                    </div>
+                    <div className="segmented-group">
+                      {(
+                        [
+                          { id: "stateSmoke", label: "状态烟雾" },
+                          { id: "dropField", label: "量子噪点" },
+                          { id: "sloshFlow", label: "液态涌浪" },
+                        ] as { id: IslandProgressEffect; label: string }[]
+                      ).map((opt) => (
+                        <button
+                          type="button"
+                          key={opt.id}
+                          aria-pressed={prefs.islandProgressEffect === opt.id}
+                          className={`segmented-btn ${
+                            prefs.islandProgressEffect === opt.id
+                              ? "chosen"
+                              : ""
+                          }`}
+                          onClick={() =>
+                            onUpdatePrefs({ islandProgressEffect: opt.id })
+                          }
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="setting-row">
+                    <div className="setting-name">
+                      <b>授权与任务消息自动弹出</b>
+                      <small>
+                        收到新的授权批准请求或关键任务提醒时，自动展开灵动岛消息栏并显示快捷批准按钮。
+                      </small>
+                    </div>
+                    {renderSwitch({
+                      name: "授权与任务消息自动弹出",
+                      enabled: prefs.islandAutoPopup,
+                      change: (v) => onUpdatePrefs({ islandAutoPopup: v }),
+                    })}
+                  </div>
+
+                  <div className="setting-row">
+                    <div className="setting-name">
                       <b>应用内状态提示 (Toast)</b>
                       <small>
                         显示会话、授权和订阅额度重置等应用内提示。
@@ -679,6 +728,64 @@ export function SettingsCenter({
                       })}
                     </div>
                   </div>
+
+                  {prefs.theme === "glass" && (
+                    <>
+                      <div className="setting-row">
+                        <div className="setting-name">
+                          <b>灵动岛液态玻璃通透度</b>
+                          <small>
+                            调节顶部纯黑刘海向下方通透液态玻璃过渡的羽化比例（越高越通透）。
+                          </small>
+                        </div>
+                        <div className="range-control">
+                          <input
+                            type="range"
+                            min={20}
+                            max={80}
+                            step={1}
+                            value={Math.round(prefs.islandGlassDegree * 100)}
+                            aria-label="灵动岛液态玻璃通透度"
+                            onChange={(e) =>
+                              onUpdatePrefs({
+                                islandGlassDegree: Number(e.target.value) / 100,
+                              })
+                            }
+                          />
+                          <span className="range-value">
+                            {Math.round(prefs.islandGlassDegree * 100)}%
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="setting-row">
+                        <div className="setting-name">
+                          <b>液态玻璃暗度底色</b>
+                          <small>
+                            控制玻璃底层黑色压暗强度，兼顾背景折射与文字可读性。
+                          </small>
+                        </div>
+                        <div className="range-control">
+                          <input
+                            type="range"
+                            min={0}
+                            max={55}
+                            step={1}
+                            value={Math.round(prefs.islandGlassTint * 100)}
+                            aria-label="液态玻璃暗度底色"
+                            onChange={(e) =>
+                              onUpdatePrefs({
+                                islandGlassTint: Number(e.target.value) / 100,
+                              })
+                            }
+                          />
+                          <span className="range-value">
+                            {Math.round(prefs.islandGlassTint * 100)}%
+                          </span>
+                        </div>
+                      </div>
+                    </>
+                  )}
 
                   <div className="setting-row">
                     <div className="setting-name">

@@ -1,0 +1,367 @@
+import { useMemo, useState, type ReactNode } from "react";
+import {
+  agentOf,
+  type AgentId,
+  type AgentInfo,
+  type Approval,
+  type Session,
+  type Workspace,
+} from "@codexhud/contracts";
+import type { IslandProgressEffect } from "../preferences";
+import {
+  ActivityOrb,
+  CompletedOrbBadge,
+  TaskProgressEffect,
+  type ActivityVisualState,
+} from "./IslandEffects";
+import { shortTokens } from "./IslandUsage";
+
+export interface IslandTaskItem {
+  id: string;
+  session: Session;
+  agentInfo?: AgentInfo;
+  workspaceName: string;
+  visualState: ActivityVisualState;
+  statusLabel: string;
+  detailText: string;
+  modelLabel: string;
+  durationLabel: string;
+  tokenLabel: string;
+  approval?: Approval;
+  progress: number;
+}
+
+function formatDuration(updatedAt: number, now: number): string {
+  const diffMs = Math.max(0, now - updatedAt);
+  const mins = Math.floor(diffMs / 60_000);
+  if (mins < 1) return "<1m";
+  if (mins < 60) return `${mins}m`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours}h`;
+  return `${Math.floor(hours / 24)}d`;
+}
+
+function estimateProgress(session: Session, visualState: ActivityVisualState, now: number): number {
+  if (visualState === "completed") return 1;
+  if (visualState === "awaitingConfirmation") return 0.72;
+  if (visualState === "error") return 0.64;
+  if (visualState === "standby") return 0.2;
+  const elapsedSec = Math.max(1, (now - session.updatedAt) / 1000);
+  // 平滑渐进估算前沿位置（0.28 -> 0.86）
+  const wave = 0.28 + 0.56 * (1 - Math.exp(-elapsedSec / 38));
+  return Math.min(0.88, Math.max(0.24, wave));
+}
+
+export function buildIslandTasks(params: {
+  sessions: Session[];
+  approvals: Approval[];
+  workspaces: Workspace[];
+  agents: AgentInfo[];
+  now: number;
+  dismissedAt: Record<string, number>;
+}): IslandTaskItem[] {
+  const { sessions, approvals, workspaces, agents, now, dismissedAt } = params;
+  const wsMap = new Map(workspaces.map((w) => [w.id, w.name]));
+  const agentMap = new Map(agents.map((a) => [a.id, a]));
+  const approvalBySession = new Map<string, Approval>();
+  for (const ap of approvals) {
+    if (!approvalBySession.has(ap.session)) {
+      approvalBySession.set(ap.session, ap);
+    }
+  }
+
+  const items: IslandTaskItem[] = [];
+  for (const session of sessions) {
+    if (session.archived) continue;
+    const approval = approvalBySession.get(session.id);
+    const dismissed = dismissedAt[session.id];
+    if (dismissed && !approval && session.status !== "running" && session.updatedAt <= dismissed) {
+      continue;
+    }
+
+    let visualState: ActivityVisualState;
+    let statusLabel: string;
+    if (approval || session.status === "waiting") {
+      visualState = "awaitingConfirmation";
+      statusLabel = "待批准";
+    } else if (session.status === "running") {
+      // 区分刚启动（思考中）与持续执行（工作中）
+      const runningSec = Math.max(0, (now - session.updatedAt) / 1000);
+      visualState = runningSec < 8 ? "thinking" : "working";
+      statusLabel = visualState === "thinking" ? "思考中" : "工作中";
+    } else if (session.status === "failed") {
+      visualState = "error";
+      statusLabel = "已中断";
+    } else {
+      visualState = "completed";
+      statusLabel = "已完成";
+    }
+
+    const agentInfo = agentMap.get(session.agent);
+    const workspaceName = wsMap.get(session.workspace) ?? "";
+    const detailText = approval?.summary?.trim() || workspaceName || agentOf(session.agent).name;
+    const modelLabel = [session.model, session.effort].filter(Boolean).join("-");
+    const obs = agentInfo?.observedTokens;
+    const totalTok = obs ? obs.input + obs.output : 0;
+
+    items.push({
+      id: session.id,
+      session,
+      agentInfo,
+      workspaceName,
+      visualState,
+      statusLabel,
+      detailText,
+      modelLabel: modelLabel || agentOf(session.agent).name,
+      durationLabel: formatDuration(session.updatedAt, now),
+      tokenLabel: totalTok > 0 ? `${shortTokens(totalTok)} tok` : "— tok",
+      approval,
+      progress: estimateProgress(session, visualState, now),
+    });
+  }
+
+  // 若存在孤立审批（对应会话尚未同步到列表），也补一条任务卡片确保不错过批准
+  for (const ap of approvals) {
+    if (items.some((item) => item.id === ap.session)) continue;
+    const agentInfo = agentMap.get(ap.agent);
+    const pseudoSession: Session = {
+      id: ap.session,
+      workspace: "",
+      agent: ap.agent,
+      title: `${agentOf(ap.agent).name} 授权请求`,
+      status: "waiting",
+      updatedAt: now,
+    };
+    items.push({
+      id: ap.session,
+      session: pseudoSession,
+      agentInfo,
+      workspaceName: "",
+      visualState: "awaitingConfirmation",
+      statusLabel: "待批准",
+      detailText: ap.summary,
+      modelLabel: agentOf(ap.agent).name,
+      durationLabel: "<1m",
+      tokenLabel: "— tok",
+      approval: ap,
+      progress: 0.72,
+    });
+  }
+
+  const rank = (s: ActivityVisualState) => {
+    switch (s) {
+      case "awaitingConfirmation":
+        return 0;
+      case "working":
+      case "thinking":
+        return 1;
+      case "error":
+        return 2;
+      default:
+        return 3;
+    }
+  };
+
+  return items.sort(
+    (a, b) => rank(a.visualState) - rank(b.visualState) || b.session.updatedAt - a.session.updatedAt,
+  );
+}
+
+export function IslandTaskList({
+  tasks,
+  effect,
+  visible,
+  reduceMotion,
+  renderMark,
+  onOpenSession,
+  onDecideApproval,
+  onDismissTask,
+}: {
+  tasks: IslandTaskItem[];
+  effect: IslandProgressEffect;
+  visible: boolean;
+  reduceMotion: boolean;
+  renderMark: (agentId: AgentId, info?: AgentInfo) => ReactNode;
+  onOpenSession: (sessionId: string) => void;
+  onDecideApproval: (approvalId: string, decision: "accept" | "decline") => Promise<void>;
+  onDismissTask: (sessionId: string) => void;
+}) {
+  const [busyApprovalId, setBusyApprovalId] = useState<string | null>(null);
+  const [hoveredId, setHoveredId] = useState<string | null>(null);
+
+  const visibleTasks = useMemo(() => tasks.slice(0, 12), [tasks]);
+
+  if (!visibleTasks.length) {
+    return (
+      <div className="island-task-empty" role="status">
+        <span>等待任务开始</span>
+      </div>
+    );
+  }
+
+  return (
+    <div className="island-task-list" role="list" aria-label="任务消息列表">
+      {visibleTasks.map((task) => {
+        const isRunning =
+          task.visualState === "thinking" ||
+          task.visualState === "working" ||
+          task.visualState === "awaitingConfirmation" ||
+          task.visualState === "error";
+        const hasApproval = Boolean(task.approval);
+        const isSimpleApproval =
+          hasApproval && (!task.approval?.questions || task.approval.questions.length === 0);
+        const isBusy = Boolean(task.approval && busyApprovalId === task.approval.id);
+        const isHovered = hoveredId === task.id;
+
+        const handleDecision = async (
+          e: React.MouseEvent,
+          decision: "accept" | "decline",
+        ) => {
+          e.stopPropagation();
+          if (!task.approval || isBusy) return;
+          setBusyApprovalId(task.approval.id);
+          try {
+            await onDecideApproval(task.approval.id, decision);
+          } finally {
+            setBusyApprovalId(null);
+          }
+        };
+
+        return (
+          <div
+            key={task.id}
+            role="listitem"
+            className={`island-task-card is-${task.visualState} ${
+              hasApproval ? "has-approval" : ""
+            } ${isHovered ? "is-hovered" : ""}`}
+            onMouseEnter={() => setHoveredId(task.id)}
+            onMouseLeave={() => setHoveredId((prev) => (prev === task.id ? null : prev))}
+            onClick={() => onOpenSession(task.session.id)}
+          >
+            {isRunning && (
+              <TaskProgressEffect
+                effect={effect}
+                state={task.visualState}
+                progress={task.progress}
+                active={visible}
+                reduceMotion={reduceMotion}
+              />
+            )}
+
+            <div className="island-task-card-body">
+              {/* 工作中 / 思考中 / 待批准 / 出错：卡片左侧独立动态圆圈 Logo */}
+              {isRunning && (
+                <div className="island-task-orb-slot">
+                  <ActivityOrb
+                    state={task.visualState}
+                    size={26}
+                    playback={visible}
+                    reduceMotion={reduceMotion}
+                  />
+                </div>
+              )}
+
+              <div className="island-task-main">
+                <div className="island-task-top">
+                  <div className="island-task-title-wrap">
+                    {task.visualState === "completed" && <CompletedOrbBadge size={18} />}
+                    <span className="island-task-title" title={task.session.title}>
+                      {task.session.title}
+                    </span>
+                  </div>
+
+                  <div className="island-task-meta">
+                    <span className="island-task-model" title={task.modelLabel}>
+                      {task.modelLabel}
+                    </span>
+                    <span className="island-task-sep" aria-hidden="true" />
+                    <span className="island-task-duration">{task.durationLabel}</span>
+                    {isHovered && !isRunning ? (
+                      <button
+                        type="button"
+                        className="island-task-clear-btn"
+                        title="隐藏此任务"
+                        aria-label="隐藏此任务"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onDismissTask(task.id);
+                        }}
+                      >
+                        ×
+                      </button>
+                    ) : (
+                      <span className="island-task-agent-icon">
+                        {renderMark(task.session.agent, task.agentInfo)}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="island-task-bottom">
+                  <div className="island-task-status-line">
+                    <span className={`island-task-status is-${task.visualState}`}>
+                      {task.statusLabel}
+                    </span>
+                    {task.detailText && (
+                      <>
+                        <span className="island-task-dot" aria-hidden="true">
+                          ·
+                        </span>
+                        <span className="island-task-detail" title={task.detailText}>
+                          {task.detailText}
+                        </span>
+                      </>
+                    )}
+                  </div>
+
+                  {!hasApproval && (
+                    <span className="island-task-tokens">{task.tokenLabel}</span>
+                  )}
+                </div>
+              </div>
+
+              {/* 授权批准时，任务卡片右侧直接显示批准按钮 */}
+              {hasApproval && task.approval && (
+                <div
+                  className="island-task-approval-actions"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  {isSimpleApproval ? (
+                    <>
+                      <button
+                        type="button"
+                        className="island-approve-btn"
+                        disabled={isBusy}
+                        onClick={(e) => void handleDecision(e, "accept")}
+                      >
+                        {isBusy ? "处理中" : "批准"}
+                      </button>
+                      <button
+                        type="button"
+                        className="island-decline-btn"
+                        disabled={isBusy}
+                        title="拒绝此请求"
+                        aria-label="拒绝此请求"
+                        onClick={(e) => void handleDecision(e, "decline")}
+                      >
+                        拒绝
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      className="island-approve-btn"
+                      onClick={() => onOpenSession(task.session.id)}
+                    >
+                      去回答
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}

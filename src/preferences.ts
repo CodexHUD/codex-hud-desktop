@@ -18,6 +18,7 @@ export type DiffColorScheme = "classic" | "colorblind";
 export type SidebarGroupingMode = "workspace" | "flat";
 export type ProjectSortOrder = "recent" | "name";
 export type EffortDisplayMode = "label" | "bars";
+export type IslandProgressEffect = "stateSmoke" | "dropField" | "sloshFlow";
 
 export type ShortcutCommandId =
   | "commandPalette"
@@ -32,6 +33,10 @@ export interface AppPreferences {
   // 常规
   inAppNotifications: boolean;
   desktopNotifications: boolean;
+  islandProgressEffect: IslandProgressEffect;
+  islandAutoPopup: boolean;
+  islandGlassDegree: number; // 0.20 - 0.80, QuotaView IslandGlassDegree
+  islandGlassTint: number; // 0.00 - 0.55, QuotaView IslandGlassTint
   timestampFormat: TimeFormatPreset;
   sidebarGrouping: SidebarGroupingMode;
   sidebarWorkingShelf: boolean;
@@ -127,6 +132,10 @@ export const KEYBINDING_META: {
 export const DEFAULT_PREFERENCES: AppPreferences = {
   inAppNotifications: true,
   desktopNotifications: false,
+  islandProgressEffect: "dropField",
+  islandAutoPopup: true,
+  islandGlassDegree: 0.45,
+  islandGlassTint: 0.18,
   timestampFormat: "24h",
   sidebarGrouping: "workspace",
   sidebarWorkingShelf: true,
@@ -180,10 +189,29 @@ export function loadPreferences(): AppPreferences {
       parsed.theme === "glass"
         ? parsed.theme
         : DEFAULT_PREFERENCES.theme;
+    const validEffect: IslandProgressEffect =
+      parsed.islandProgressEffect === "stateSmoke" ||
+      parsed.islandProgressEffect === "dropField" ||
+      parsed.islandProgressEffect === "sloshFlow"
+        ? parsed.islandProgressEffect
+        : DEFAULT_PREFERENCES.islandProgressEffect;
+    const glassDegree =
+      typeof parsed.islandGlassDegree === "number" &&
+      Number.isFinite(parsed.islandGlassDegree)
+        ? Math.min(0.8, Math.max(0.2, parsed.islandGlassDegree))
+        : DEFAULT_PREFERENCES.islandGlassDegree;
+    const glassTint =
+      typeof parsed.islandGlassTint === "number" &&
+      Number.isFinite(parsed.islandGlassTint)
+        ? Math.min(0.55, Math.max(0, parsed.islandGlassTint))
+        : DEFAULT_PREFERENCES.islandGlassTint;
     return {
       ...DEFAULT_PREFERENCES,
       ...parsed,
       theme: validTheme,
+      islandProgressEffect: validEffect,
+      islandGlassDegree: glassDegree,
+      islandGlassTint: glassTint,
       // Older builds automatically saved "mod-enter" even when the user never chose it.
       sendShortcut:
         parsed.sendShortcut === "mod-enter-only" ? "mod-enter-only" : "enter",
@@ -266,6 +294,47 @@ export function applyPreferencesToDocument(prefs: AppPreferences) {
   root.style.setProperty("--chat-max-width", widthMap[prefs.chatWidth]);
   root.style.setProperty("--font-size-ui", `${prefs.fontSizeUi}px`);
   root.style.setProperty("--font-size-code", `${prefs.fontSizeCode}px`);
+  root.style.setProperty(
+    "--island-glass-gradient",
+    buildIslandGlassGradient(prefs.islandGlassDegree, prefs.islandGlassTint),
+  );
+  root.style.setProperty(
+    "--island-glass-tint",
+    String(Math.min(0.55, Math.max(0, prefs.islandGlassTint))),
+  );
+}
+
+/**
+ * 1:1 复刻 QuotaView AppPreferences.IslandGlassDegree.shadeStops 算法：
+ * 顶部刘海区纯黑锚定，向下通过 smoothstep + 幂函数平滑羽化至 floorOpacity，
+ * 让底层原生 NSGlassEffectView 真实折射透出。
+ */
+export function buildIslandGlassGradient(
+  degreeRaw = 0.45,
+  floorRaw = 0.18,
+): string {
+  const d = Number.isFinite(degreeRaw)
+    ? Math.min(0.8, Math.max(0.2, degreeRaw))
+    : 0.45;
+  const floor = Number.isFinite(floorRaw)
+    ? Math.min(0.55, Math.max(0, floorRaw))
+    : 0.18;
+  const u = (0.8 - d) / 0.6;
+  const blackEnd = 0.06 + Math.pow(u, 1.35) * 0.64;
+  const fadeEnd = 0.68 + u * 0.3;
+  const exponent = 2.0 - u * 0.6;
+  const steps = 16;
+  const stops: string[] = ["rgba(0, 0, 0, 1) 0%"];
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const smooth = t * t * (3 - 2 * t);
+    const weight = Math.pow(1 - smooth, exponent);
+    const opacity = floor + (1 - floor) * weight;
+    const loc = (blackEnd + (fadeEnd - blackEnd) * t) * 100;
+    stops.push(`rgba(0, 0, 0, ${opacity.toFixed(3)}) ${loc.toFixed(2)}%`);
+  }
+  stops.push(`rgba(0, 0, 0, ${floor.toFixed(3)}) 100%`);
+  return `linear-gradient(180deg, ${stops.join(", ")})`;
 }
 
 export const isMac =

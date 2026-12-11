@@ -59,6 +59,8 @@ import {
   type RememberedModel,
 } from "./components/ComposerControls";
 import { IslandAgentMetrics, IslandTokenOverview, islandStripQuota, shortTokens } from "./components/IslandUsage";
+import { ActivityOrb, type ActivityVisualState } from "./components/IslandEffects";
+import { IslandTaskList, buildIslandTasks } from "./components/IslandTaskBoard";
 import { AgentModels, AddAgent } from "./components/AgentCatalogSettings";
 import { ComposerUsageDock } from "./components/ComposerUsageDock";
 import { SshWorkspaceDialog } from "./components/SshWorkspaceDialog";
@@ -111,6 +113,7 @@ import {
   BarChartIcon,
   BrandLogo,
   CheckIcon,
+  ChevronDownIcon,
   ChevronRightIcon,
   CloseIcon,
   CommandIcon,
@@ -581,26 +584,35 @@ function HandoffBadge({
 
 function Island() {
   const { state } = useLocal();
-  const [islandTheme, setIslandTheme] = useState<ResolvedTheme>(() => {
+  const [islandPrefs, setIslandPrefs] = useState<AppPreferences>(() => {
     const initial = loadPreferences();
     applyPreferencesToDocument(initial);
-    return resolveTheme(initial.theme);
+    return initial;
   });
+  const [islandTheme, setIslandTheme] = useState<ResolvedTheme>(() =>
+    resolveTheme(islandPrefs.theme),
+  );
   const isGlass = islandTheme === "glass";
   const [expanded, setExpanded] = useState(false);
+  const [pinned, setPinned] = useState(false);
+  const [autoPopped, setAutoPopped] = useState(false);
+  const [islandView, setIslandView] = useState<"tasks" | "usage">("tasks");
+  const [attentionOnly, setAttentionOnly] = useState(false);
+  const [dismissedAt, setDismissedAt] = useState<Record<string, number>>({});
   const [range, setRange] = useState<UsageRange>("24h");
-  const history = useTokenHistory(expanded, range);
+  const history = useTokenHistory(expanded && islandView === "usage", range);
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 5_000);
     return () => clearInterval(timer);
   }, []);
 
-  // 同步主窗口偏好变更（包括深色 / 浅色 / 苹果 26 液态玻璃主题与强调色）
+  // 同步主窗口偏好变更（包括深色 / 浅色 / 液态玻璃主题、动效风格与自动弹出设置）
   useEffect(() => {
     const syncFromStorage = () => {
       const next = loadPreferences();
       applyPreferencesToDocument(next);
+      setIslandPrefs(next);
       setIslandTheme(resolveTheme(next.theme));
     };
     syncFromStorage();
@@ -619,6 +631,8 @@ function Island() {
       contrast?: number;
       reduceMotion?: boolean;
     }>("appearance-changed", (event) => {
+      const latest = loadPreferences();
+      applyPreferencesToDocument(latest);
       const root = document.documentElement;
       root.dataset.theme = event.payload.theme;
       if (event.payload.accent) root.dataset.accent = event.payload.accent;
@@ -628,6 +642,7 @@ function Island() {
       if (event.payload.reduceMotion !== undefined) {
         root.dataset.reduceMotion = event.payload.reduceMotion ? "true" : "false";
       }
+      setIslandPrefs(latest);
       setIslandTheme(event.payload.theme);
     });
     return () => {
@@ -636,9 +651,10 @@ function Island() {
       void unlistenAppearance.then((off) => off());
     };
   }, []);
+
   const resets = state.quotaResets ?? [];
   const latestReset =
-    loadPreferences().inAppNotifications &&
+    islandPrefs.inAppNotifications &&
     resets.find((r) => now - r.at < 90_000);
 
   const [onlyEnabled, setOnlyEnabled] = useState(true);
@@ -647,19 +663,23 @@ function Island() {
   const [topInset, setTopInset] = useState(0);
   const [edge, setEdge] = useState<"top" | "bottom" | "left" | "right">("top");
   const [dragging, setDragging] = useState(false);
-  const [selected, setSelected] = useState(0);
-  const [panelHeight, setPanelHeight] = useState(210);
+  const [panelHeight, setPanelHeight] = useState(224);
   const [boxSize, setBoxSize] = useState({ width: 264, height: 34 });
 
   const closeTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const dragHoldTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const draggingRef = useRef(false);
+  const pinnedRef = useRef(false);
+  const autoPoppedRef = useRef(false);
   const suppressUntil = useRef(0);
   const nativeHoverSeen = useRef(false);
-  const approvalSection = useRef<HTMLDivElement>(null);
+  const seenApprovalsRef = useRef<Set<string>>(new Set());
   const wrapRef = useRef<HTMLDivElement>(null);
   const scrollInnerRef = useRef<HTMLDivElement>(null);
   const footerRef = useRef<HTMLElement>(null);
+
+  pinnedRef.current = pinned;
+  autoPoppedRef.current = autoPopped;
 
   const cards = useMemo(
     () =>
@@ -703,6 +723,99 @@ function Island() {
     }));
   const moreAgents = eligibleCards.length - compactCards.length;
 
+  const allTasks = useMemo(
+    () =>
+      buildIslandTasks({
+        sessions: state.sessions,
+        approvals: state.approvals,
+        workspaces: state.workspaces,
+        agents: state.agents,
+        now,
+        dismissedAt,
+      }),
+    [state.sessions, state.approvals, state.workspaces, state.agents, now, dismissedAt],
+  );
+
+  const attentionCount = useMemo(
+    () =>
+      allTasks.filter(
+        (t) =>
+          t.visualState === "awaitingConfirmation" || t.visualState === "error",
+      ).length,
+    [allTasks],
+  );
+
+  const visibleTasks = useMemo(
+    () =>
+      attentionOnly && attentionCount > 0
+        ? allTasks.filter(
+            (t) =>
+              t.visualState === "awaitingConfirmation" ||
+              t.visualState === "error",
+          )
+        : allTasks,
+    [allTasks, attentionOnly, attentionCount],
+  );
+
+  const taskStatusSummary = useMemo(() => {
+    let awaiting = 0;
+    let thinking = 0;
+    let working = 0;
+    let completed = 0;
+    let failed = 0;
+    for (const t of allTasks) {
+      if (t.visualState === "awaitingConfirmation") awaiting++;
+      else if (t.visualState === "thinking") thinking++;
+      else if (t.visualState === "working") working++;
+      else if (t.visualState === "error") failed++;
+      else completed++;
+    }
+    const parts: string[] = [];
+    if (awaiting > 0) parts.push(`${awaiting} 待批准`);
+    if (thinking > 0) parts.push(`${thinking} 思考中`);
+    if (working > 0) parts.push(`${working} 工作中`);
+    if (failed > 0) parts.push(`${failed} 已中断`);
+    if (completed > 0) parts.push(`${completed} 已完成`);
+    return parts.join(" · ") || "空闲";
+  }, [allTasks]);
+
+  const leadingOrbState: ActivityVisualState = useMemo(() => {
+    if (state.approvals.length > 0) return "awaitingConfirmation";
+    const active = allTasks.find(
+      (t) =>
+        t.visualState === "working" ||
+        t.visualState === "thinking" ||
+        t.visualState === "error",
+    );
+    if (active) return active.visualState;
+    return "standby";
+  }, [state.approvals.length, allTasks]);
+
+  const showCompactOrb =
+    leadingOrbState !== "standby" || allTasks.length > 0;
+
+  // 收到新的授权请求时，自动弹出灵动岛消息状态栏让用户在任务卡片右侧直接批准
+  useEffect(() => {
+    const currentIds = new Set(state.approvals.map((a) => a.id));
+    let hasNewApproval = false;
+    for (const id of currentIds) {
+      if (!seenApprovalsRef.current.has(id)) {
+        hasNewApproval = true;
+      }
+    }
+    seenApprovalsRef.current = currentIds;
+
+    if (hasNewApproval && islandPrefs.islandAutoPopup && !draggingRef.current) {
+      clearTimeout(closeTimer.current);
+      setIslandView("tasks");
+      setAttentionOnly(false);
+      setAutoPopped(true);
+      setExpanded(true);
+    } else if (currentIds.size === 0 && autoPoppedRef.current) {
+      setAutoPopped(false);
+    }
+  }, [state.approvals, islandPrefs.islandAutoPopup]);
+
   const visibleDashboardCards = useMemo(() => {
     const enabledOnes = cards.filter(
       ({ agent, info }) =>
@@ -743,20 +856,31 @@ function Island() {
       scrollInnerRef.current.parentElement.scrollTop = 0;
   };
 
-  const pending = state.approvals[selected] ?? state.approvals[0];
+  const pending = state.approvals[0];
   const hasApprovals = !!pending;
   const agentCount = compactCards.length;
   const totalRunning = cards.reduce((sum, c) => sum + c.running, 0);
 
-  const panelWidth = 620;
+  // 顶部左侧速览额度（优先取有剩余百分比的第一个 Agent）
+  const leadingQuotaPercent = useMemo(() => {
+    for (const c of compactCards) {
+      const p = remainingQuota(c.quota);
+      if (p !== undefined) return p;
+    }
+    return undefined;
+  }, [compactCards]);
+
+  const panelWidth = 660;
   const stripWidth =
-    (isGlass ? 30 : 48) +
+    (isGlass ? 34 : 52) +
+    (showCompactOrb ? 26 : 0) +
     compactCards.reduce(
       (width, { quota, balance }) => width + (quota || balance ? 65 : 26),
       0,
     ) +
     (moreAgents ? 35 : 0) +
-    (latestReset ? 44 : 0);
+    (latestReset ? 44 : 0) +
+    (hasApprovals ? 26 : 0);
 
   const scheduleOpen = useCallback(() => {
     if (draggingRef.current || Date.now() < suppressUntil.current) return;
@@ -765,8 +889,21 @@ function Island() {
   }, []);
 
   const scheduleClose = useCallback((delay = 140) => {
+    if (pinnedRef.current || autoPoppedRef.current) return;
     clearTimeout(closeTimer.current);
-    closeTimer.current = setTimeout(() => setExpanded(false), delay);
+    closeTimer.current = setTimeout(() => {
+      if (!pinnedRef.current && !autoPoppedRef.current) {
+        setExpanded(false);
+      }
+    }, delay);
+  }, []);
+
+  const collapseNow = useCallback(() => {
+    clearTimeout(closeTimer.current);
+    suppressUntil.current = Date.now() + 320;
+    setPinned(false);
+    setAutoPopped(false);
+    setExpanded(false);
   }, []);
 
   const finishDrag = useCallback(() => {
@@ -797,6 +934,8 @@ function Island() {
         clearTimeout(closeTimer.current);
         draggingRef.current = true;
         setDragging(true);
+        setPinned(false);
+        setAutoPopped(false);
         setExpanded(false);
         void invoke("island_drag_start").catch(() => {
           draggingRef.current = false;
@@ -822,6 +961,8 @@ function Island() {
     (session: string | null, tab: string) => {
       suppressUntil.current = Date.now() + 480;
       clearTimeout(closeTimer.current);
+      setPinned(false);
+      setAutoPopped(false);
       setExpanded(false);
       void invoke("open_workbench", { session, tab }).catch(() => {});
     },
@@ -838,7 +979,7 @@ function Island() {
       if (event.payload) {
         scheduleOpen();
       } else {
-        scheduleClose(140);
+        scheduleClose(160);
       }
     });
     const unlistenLayout = listen<{
@@ -857,7 +998,7 @@ function Island() {
   useLayoutEffect(() => {
     const inner = scrollInnerRef.current;
     const footer = footerRef.current;
-    const strip = wrapRef.current?.querySelector(".island-row");
+    const strip = wrapRef.current?.querySelector(".island-header, .island-row");
     const dashboard = footer?.closest(".island-dashboard");
     if (!expanded || !inner || !footer || !strip || !dashboard) return;
     const updateHeight = () => {
@@ -871,15 +1012,16 @@ function Island() {
           footer.getBoundingClientRect().height +
           gap +
           parseFloat(padding.paddingTop) +
-          parseFloat(padding.paddingBottom),
+          parseFloat(padding.paddingBottom) +
+          4,
       );
-      setPanelHeight(measured);
+      setPanelHeight(Math.max(150, Math.min(540, measured)));
     };
     updateHeight();
     const observer = new ResizeObserver(updateHeight);
     for (const element of [strip, inner, footer]) observer.observe(element);
     return () => observer.disconnect();
-  }, [expanded, isGlass]);
+  }, [expanded, isGlass, islandView, visibleTasks.length, page]);
 
   useEffect(() => {
     if (dragging) return;
@@ -936,7 +1078,7 @@ function Island() {
     boxSize.width,
     boxSize.height,
     12,
-    expanded ? 20 : 12,
+    expanded ? 22 : 12,
   );
 
   async function refreshAgents() {
@@ -951,6 +1093,98 @@ function Island() {
     }
   }
 
+  const toggleIslandView = () => {
+    setIslandView((prev) => (prev === "tasks" ? "usage" : "tasks"));
+  };
+
+  const renderAgentLogoStrip = (interactive: boolean) => {
+    const inner = (
+      <>
+        {compactCards.map(
+          ({ agent, info, running, waiting, quota, balance }) => {
+            const percent = remainingQuota(quota);
+            return (
+              <span className="island-agent" key={agent.id}>
+                <Mark
+                  id={agent.id}
+                  info={info}
+                  ring
+                  quota={quota ?? null}
+                />
+                {percent !== undefined ? (
+                  <span
+                    className={`island-strip-percent level-${quotaLevel(percent)}`}
+                    title={`${agent.name} · ${quota?.label} · 剩余 ${percent}%`}
+                  >
+                    {percent}%
+                  </span>
+                ) : (
+                  balance && (
+                    <span>
+                      {Number.isFinite(Number(balance))
+                        ? shortTokens(Number(balance))
+                        : balance}
+                    </span>
+                  )
+                )}
+                {!!(running || waiting) && (
+                  <i
+                    className={`status ${waiting ? "waiting" : "running"}`}
+                    aria-hidden="true"
+                  />
+                )}
+              </span>
+            );
+          },
+        )}
+        {!!moreAgents && (
+          <span className="island-strip-more" title="更多 Agent">
+            +{moreAgents}
+          </span>
+        )}
+        {latestReset && (
+          <span
+            className="island-strip-reset"
+            role="status"
+            title={
+              agentOf(latestReset.agent).name +
+              " " +
+              latestReset.label +
+              " 额度已重置"
+            }
+          >
+            已重置
+          </span>
+        )}
+        {!agentCount && !pending && (
+          <span className="muted">无已启用 Agent</span>
+        )}
+      </>
+    );
+
+    if (!interactive) {
+      return inner;
+    }
+
+    return (
+      <button
+        type="button"
+        className={`island-agent-strip-btn ${
+          islandView === "usage" ? "is-active" : ""
+        }`}
+        aria-pressed={islandView === "usage"}
+        title={
+          islandView === "tasks"
+            ? "点击切换到 Agent Token 用量卡片"
+            : "点击返回任务消息列表"
+        }
+        onClick={toggleIslandView}
+      >
+        {inner}
+      </button>
+    );
+  };
+
   return (
     <main
       className={`island-shell is-edge-${edge} ${isGlass ? "is-glass" : ""} ${
@@ -962,7 +1196,7 @@ function Island() {
         if (!nativeHoverSeen.current) scheduleOpen();
       }}
       onMouseLeave={() => {
-        if (!nativeHoverSeen.current) scheduleClose(140);
+        if (!nativeHoverSeen.current) scheduleClose(160);
       }}
     >
       <div
@@ -1003,8 +1237,8 @@ function Island() {
                 y={0.5}
                 width={Math.max(1, boxSize.width - 1)}
                 height={Math.max(1, boxSize.height - 1)}
-                rx={expanded ? 18 : Math.min(17, boxSize.height / 2)}
-                ry={expanded ? 18 : Math.min(17, boxSize.height / 2)}
+                rx={expanded ? 20 : Math.min(17, boxSize.height / 2)}
+                ry={expanded ? 20 : Math.min(17, boxSize.height / 2)}
                 fill="#000000"
                 stroke={
                   dragging
@@ -1018,277 +1252,314 @@ function Island() {
         )}
 
         <div className="island-content">
-          <div className="island-row">
-            {compactCards.map(
-              ({ agent, info, running, waiting, quota, balance }) => {
-                const percent = remainingQuota(quota);
-                return (
-                  <span className="island-agent" key={agent.id}>
-                    <Mark
-                      id={agent.id}
-                      info={info}
-                      ring
-                      quota={quota ?? null}
+          {!expanded ? (
+            /* 收起态：左侧工作动态圆圈 Logo + 中间 Agent Logo 行 + 待审批角标 */
+            <div className="island-row">
+              {showCompactOrb && (
+                <ActivityOrb
+                  state={leadingOrbState}
+                  size={18}
+                  playback={leadingOrbState !== "standby"}
+                  reduceMotion={islandPrefs.reduceMotion}
+                  className="island-compact-orb"
+                />
+              )}
+              {renderAgentLogoStrip(false)}
+              {pending && (
+                <button
+                  type="button"
+                  className="island-badge"
+                  aria-label={`查看 ${state.approvals.length} 项待审批`}
+                  onClick={() => {
+                    setIslandView("tasks");
+                    setExpanded(true);
+                  }}
+                >
+                  {state.approvals.length}
+                </button>
+              )}
+            </div>
+          ) : (
+            /* 展开态顶部栏（对齐 QuotaView 截图）：左胶囊按钮 + 中间 Agent Logo 切换行 + 右侧筛选/图钉/收起按钮 */
+            <header className="island-header">
+              <div className="island-header-side is-leading">
+                {islandView === "usage" ? (
+                  <button
+                    type="button"
+                    className="island-chrome-pill"
+                    onClick={() => setIslandView("tasks")}
+                    title="返回任务消息列表"
+                  >
+                    <ChevronRightIcon size={11} className="island-page-back" />
+                    <span>返回任务</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="island-chrome-pill island-quota-capsule"
+                    onClick={() => setIslandView("usage")}
+                    title="查看 Agent Token 用量统计"
+                    aria-label="查看 Agent Token 用量统计"
+                  >
+                    <span
+                      className={`island-mini-ring ${
+                        leadingQuotaPercent !== undefined
+                          ? `level-${quotaLevel(leadingQuotaPercent)}`
+                          : ""
+                      }`}
+                      style={
+                        {
+                          "--ring-pct": `${leadingQuotaPercent ?? 0}%`,
+                        } as CSSProperties
+                      }
+                      aria-hidden="true"
                     />
-                    {percent !== undefined ? (
-                      <span
-                        className={`island-strip-percent level-${quotaLevel(percent)}`}
-                        title={`${agent.name} · ${quota?.label} · 剩余 ${percent}%`}
-                      >
-                        {percent}%
-                      </span>
-                    ) : (
-                      balance && (
-                        <span>
-                          {Number.isFinite(Number(balance))
-                            ? shortTokens(Number(balance))
-                            : balance}
-                        </span>
-                      )
-                    )}
-                    {!!(running || waiting) && (
-                      <i
-                        className={`status ${waiting ? "waiting" : "running"}`}
-                        aria-hidden="true"
-                      />
-                    )}
-                  </span>
-                );
-              },
-            )}
-            {!!moreAgents && (
-              <span className="island-strip-more" title="更多 Agent">
-                +{moreAgents}
-              </span>
-            )}
-            {latestReset && (
-              <span
-                className="island-strip-reset"
-                role="status"
-                title={
-                  agentOf(latestReset.agent).name +
-                  " " +
-                  latestReset.label +
-                  " 额度已重置"
-                }
-              >
-                已重置
-              </span>
-            )}
-            {pending && (
-              <button
-                type="button"
-                className="island-badge"
-                aria-label={`查看 ${state.approvals.length} 项待审批`}
-                onClick={() => {
-                  setExpanded(true);
-                  approvalSection.current?.scrollIntoView({ block: "nearest" });
-                }}
-              >
-                {state.approvals.length}
-              </button>
-            )}
-            {!agentCount && !pending && (
-              <span className="muted">无已启用 Agent</span>
-            )}
-          </div>
+                    <span className="island-quota-capsule-val">
+                      {leadingQuotaPercent !== undefined
+                        ? `${leadingQuotaPercent}%`
+                        : "—"}
+                    </span>
+                  </button>
+                )}
+              </div>
+
+              <div className="island-header-center">
+                {renderAgentLogoStrip(true)}
+              </div>
+
+              <div className="island-header-side is-trailing">
+                {attentionCount > 0 && islandView === "tasks" && (
+                  <button
+                    type="button"
+                    className={`island-chrome-pill island-attention-btn ${
+                      attentionOnly ? "is-active" : ""
+                    }`}
+                    aria-pressed={attentionOnly}
+                    title="筛选待批准或异常任务"
+                    onClick={() => setAttentionOnly((v) => !v)}
+                  >
+                    <span className="island-attention-dot" aria-hidden="true" />
+                    <span>{attentionCount}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className={`island-chrome-icon ${pinned ? "is-active" : ""}`}
+                  aria-pressed={pinned}
+                  title={pinned ? "取消固定并收起" : "固定展开"}
+                  aria-label={pinned ? "取消固定并收起" : "固定展开"}
+                  onClick={() => {
+                    if (pinned) {
+                      collapseNow();
+                    } else {
+                      setPinned(true);
+                    }
+                  }}
+                >
+                  <PinIcon size={12} />
+                </button>
+                <button
+                  type="button"
+                  className="island-chrome-icon"
+                  title="收起灵动岛"
+                  aria-label="收起灵动岛"
+                  onClick={collapseNow}
+                >
+                  <ChevronDownIcon size={12} className="island-chevron-up" />
+                </button>
+              </div>
+            </header>
+          )}
 
           {expanded && (
-            <section className="island-dashboard" aria-label="Agent 用量概览">
+            <section
+              className="island-dashboard"
+              aria-label={
+                islandView === "tasks" ? "任务消息列表" : "Agent 用量概览"
+              }
+            >
               <div className="island-measure">
                 <div className="island-scroll hud-bare-scroll">
                   <div ref={scrollInnerRef} className="island-scroll-inner">
-                    {pending && (
-                      <div ref={approvalSection} className="island-approval">
-                        <ApprovalCard
-                          compact
-                          key={pending.id}
-                          request={pending}
-                          onOpenWorkbench={(sid) =>
-                            handoffToWorkbench(sid, "chat")
-                          }
-                          decide={async (decision) => {
-                            await local({
-                              method: "decide",
-                              approval: pending.id,
-                              decision,
-                            });
-                          }}
-                        />
-                        {state.approvals.length > 1 && (
-                          <div className="island-approval-nav">
-                            <button
-                              type="button"
-                              className="subtle"
-                              onClick={() =>
-                                setSelected(
-                                  (selected + 1) % state.approvals.length,
-                                )
-                              }
-                            >
-                              下一条授权 ({selected + 1}/
-                              {state.approvals.length})
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    )}
-
-                    {!!resets.length && (
-                      <details
-                        className="island-card island-reset-log"
-                        open={latestReset ? true : undefined}
-                      >
-                        <summary>
-                          额度重置记录 <span>{resets.length}</span>
-                        </summary>
-                        <ul>
-                          {resets.slice(0, 8).map((r) => (
-                            <li key={r.id}>
-                              <strong>{agentOf(r.agent).name}</strong>{" "}
-                              <span>
-                                {r.label} · 剩余 {r.remaining}%
-                              </span>
-                              <time dateTime={new Date(r.at).toISOString()}>
-                                {new Date(r.at).toLocaleTimeString([], {
-                                  hour: "2-digit",
-                                  minute: "2-digit",
-                                })}
-                              </time>
-                            </li>
-                          ))}
-                        </ul>
-                      </details>
-                    )}
-                    <IslandTokenOverview
-                      history={history}
-                      range={range}
-                      changeRange={setRange}
-                    />
-                    <div className="island-grid">
-                      {pageCards.map(({ agent, info, running, waiting }) => {
-                        if (!info) return null;
-                        const activity = [
-                          running ? `${running} 运行中` : "",
-                          waiting ? `${waiting} 待审批` : "",
-                        ]
-                          .filter(Boolean)
-                          .join(" · ");
-                        return (
-                          <TokenActivityCard
-                            key={agent.id}
-                            agent={agent.id}
-                            name={agent.name}
-                            color={agent.color}
-                            totals={info.observedTokens}
-                            history={history}
-                            className="island-card"
-                            showRangeLabel={false}
+                    {islandView === "tasks" ? (
+                      <IslandTaskList
+                        tasks={visibleTasks}
+                        effect={islandPrefs.islandProgressEffect}
+                        visible={expanded}
+                        reduceMotion={islandPrefs.reduceMotion}
+                        renderMark={(id, info) => <Mark id={id} info={info} />}
+                        onOpenSession={(sid) => handoffToWorkbench(sid, "chat")}
+                        onDecideApproval={async (approvalId, decision) => {
+                          await local({
+                            method: "decide",
+                            approval: approvalId,
+                            decision,
+                          });
+                        }}
+                        onDismissTask={(sid) =>
+                          setDismissedAt((prev) => ({ ...prev, [sid]: Date.now() }))
+                        }
+                      />
+                    ) : (
+                      <>
+                        {!!resets.length && (
+                          <details
+                            className="island-card island-reset-log"
+                            open={latestReset ? true : undefined}
                           >
-                            <IslandAgentMetrics
-                              info={info}
-                              history={history}
-                              now={now}
-                              header={
-                                <>
-                                  <Mark id={agent.id} info={info} />
-                                  <strong className="island-card-name">
-                                    {agent.name}
-                                  </strong>
-                                  {activity && (
-                                    <span
-                                      className={`island-status-tag ${waiting ? "is-warn" : "is-run"}`}
-                                    >
-                                      {activity}
-                                    </span>
-                                  )}
-                                </>
-                              }
-                            />
-                          </TokenActivityCard>
-                        );
-                      })}
-                    </div>
+                            <summary>
+                              额度重置记录 <span>{resets.length}</span>
+                            </summary>
+                            <ul>
+                              {resets.slice(0, 8).map((r) => (
+                                <li key={r.id}>
+                                  <strong>{agentOf(r.agent).name}</strong>{" "}
+                                  <span>
+                                    {r.label} · 剩余 {r.remaining}%
+                                  </span>
+                                  <time dateTime={new Date(r.at).toISOString()}>
+                                    {new Date(r.at).toLocaleTimeString([], {
+                                      hour: "2-digit",
+                                      minute: "2-digit",
+                                    })}
+                                  </time>
+                                </li>
+                              ))}
+                            </ul>
+                          </details>
+                        )}
+                        <IslandTokenOverview
+                          history={history}
+                          range={range}
+                          changeRange={setRange}
+                        />
+                        <div className="island-grid">
+                          {pageCards.map(({ agent, info, running, waiting }) => {
+                            if (!info) return null;
+                            const activity = [
+                              running ? `${running} 运行中` : "",
+                              waiting ? `${waiting} 待审批` : "",
+                            ]
+                              .filter(Boolean)
+                              .join(" · ");
+                            return (
+                              <TokenActivityCard
+                                key={agent.id}
+                                agent={agent.id}
+                                name={agent.name}
+                                color={agent.color}
+                                totals={info.observedTokens}
+                                history={history}
+                                className="island-card"
+                                showRangeLabel={false}
+                              >
+                                <IslandAgentMetrics
+                                  info={info}
+                                  history={history}
+                                  now={now}
+                                  header={
+                                    <>
+                                      <Mark id={agent.id} info={info} />
+                                      <strong className="island-card-name">
+                                        {agent.name}
+                                      </strong>
+                                      {activity && (
+                                        <span
+                                          className={`island-status-tag ${waiting ? "is-warn" : "is-run"}`}
+                                        >
+                                          {activity}
+                                        </span>
+                                      )}
+                                    </>
+                                  }
+                                />
+                              </TokenActivityCard>
+                            );
+                          })}
+                        </div>
+                      </>
+                    )}
                   </div>
                 </div>
 
-                {/* 参考 agent-hud-open PanelFooter 的极简底部工具栏 */}
+                {/* 底部栏（对齐 QuotaView 截图）：左会话计数 / 用量筛选，右状态汇总 + 圆形刷新与设置按钮 */}
                 <footer ref={footerRef} className="island-footer">
                   <div className="island-footer-group">
-                    <button
-                      type="button"
-                      className="island-foot-icon"
-                      title="打开设置"
-                      aria-label="打开设置"
-                      onClick={() => handoffToWorkbench(null, "general")}
-                    >
-                      <SettingsIcon size={13} />
-                    </button>
+                    {islandView === "tasks" ? (
+                      <span className="island-footer-count">
+                        {visibleTasks.length} 个会话
+                      </span>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          className="island-chrome-pill"
+                          onClick={() => {
+                            setOnlyEnabled((v) => !v);
+                            changePage(0);
+                          }}
+                        >
+                          {onlyEnabled
+                            ? `本机 (${visibleDashboardCards.length})`
+                            : `全部 (${cards.length})`}
+                        </button>
+                        {pageCount > 1 && (
+                          <nav className="island-pages" aria-label="Agent 详情分页">
+                            <button
+                              type="button"
+                              className="island-chrome-icon"
+                              aria-label="上一页 Agent"
+                              disabled={page === 0}
+                              onClick={() => changePage(page - 1)}
+                            >
+                              <ChevronRightIcon
+                                size={11}
+                                className="island-page-back"
+                              />
+                            </button>
+                            <span aria-live="polite">
+                              {page + 1} / {pageCount}
+                            </span>
+                            <button
+                              type="button"
+                              className="island-chrome-icon"
+                              aria-label="下一页 Agent"
+                              disabled={page === pageCount - 1}
+                              onClick={() => changePage(page + 1)}
+                            >
+                              <ChevronRightIcon size={11} />
+                            </button>
+                          </nav>
+                        )}
+                      </>
+                    )}
                   </div>
 
-                  <div className="island-footer-center">
+                  <div className="island-footer-right">
+                    {islandView === "tasks" && (
+                      <span className="island-footer-summary">
+                        {taskStatusSummary}
+                      </span>
+                    )}
                     <button
                       type="button"
-                      className="island-foot-pill"
-                      onClick={() => {
-                        setOnlyEnabled((v) => !v);
-                        changePage(0);
-                      }}
-                    >
-                      {onlyEnabled
-                        ? `本机 (${visibleDashboardCards.length})`
-                        : `全部 (${cards.length})`}
-                    </button>
-                    <button
-                      type="button"
-                      className={`island-foot-icon ${
+                      className={`island-chrome-icon ${
                         refreshing ? "is-spinning" : ""
                       }`}
-                      title="刷新 Agent 状态"
-                      aria-label="刷新 Agent 状态"
+                      title="刷新状态与用量"
+                      aria-label="刷新状态与用量"
                       onClick={() => void refreshAgents()}
                     >
                       <RefreshIcon size={12} />
                     </button>
-                  </div>
-
-                  {pageCount > 1 && (
-                    <nav className="island-pages" aria-label="Agent 详情分页">
-                      <button
-                        type="button"
-                        className="island-foot-icon"
-                        aria-label="上一页 Agent"
-                        disabled={page === 0}
-                        onClick={() => changePage(page - 1)}
-                      >
-                        <ChevronRightIcon
-                          size={12}
-                          className="island-page-back"
-                        />
-                      </button>
-                      <span aria-live="polite">
-                        {page + 1} / {pageCount}
-                      </span>
-                      <button
-                        type="button"
-                        className="island-foot-icon"
-                        aria-label="下一页 Agent"
-                        disabled={page === pageCount - 1}
-                        onClick={() => changePage(page + 1)}
-                      >
-                        <ChevronRightIcon size={12} />
-                      </button>
-                    </nav>
-                  )}
-                  <div className="island-footer-group">
                     <button
                       type="button"
-                      className="island-foot-icon"
-                      title="查看 Token 用量统计"
-                      aria-label="查看 Token 用量统计"
-                      onClick={() => handoffToWorkbench(null, "usage")}
+                      className="island-chrome-icon"
+                      title="打开设置"
+                      aria-label="打开设置"
+                      onClick={() => handoffToWorkbench(null, "general")}
                     >
-                      <BarChartIcon size={13} />
+                      <SettingsIcon size={12} />
                     </button>
                   </div>
                 </footer>

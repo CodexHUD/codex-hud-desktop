@@ -5209,36 +5209,36 @@ button.agent-switch[aria-checked="true"] > span {
 :root[data-theme="glass"] {
   color-scheme: dark;
 
-  /* 通透深色烟熏液态玻璃语义 Token（底层原生 NSGlassEffectView 负责真实壁纸模糊与透镜折射） */
-  --bg-base: rgba(11, 13, 21, 0.24);
-  --bg-sidebar: rgba(10, 12, 22, 0.34);
-  --surface-panel: rgba(17, 20, 31, 0.48);
-  --surface-elevated: rgba(255, 255, 255, 0.095);
-  --surface-composer: rgba(18, 22, 34, 0.54);
-  --surface-recessed: rgba(8, 10, 18, 0.38);
+  /* 对齐 QuotaView macOS 26 Liquid Glass：中性暗色清透折射（无浑浊蓝灰雾感） */
+  --bg-base: rgba(0, 0, 0, 0.14);
+  --bg-sidebar: rgba(8, 8, 10, 0.34);
+  --surface-panel: rgba(14, 14, 16, 0.44);
+  --surface-elevated: rgba(255, 255, 255, 0.075);
+  --surface-composer: rgba(14, 14, 16, 0.52);
+  --surface-recessed: rgba(0, 0, 0, 0.34);
   --surface-bubble: rgba(94, 148, 255, 0.22);
-  --surface-menu: rgba(18, 21, 33, 0.72);
-  --surface-backdrop: rgba(6, 8, 14, 0.42);
-  --surface-mark: rgba(255, 255, 255, 0.11);
-  --surface-segment: rgba(255, 255, 255, 0.085);
-  --surface-segment-active: rgba(255, 255, 255, 0.21);
+  --surface-menu: rgba(16, 16, 20, 0.72);
+  --surface-backdrop: rgba(0, 0, 0, 0.38);
+  --surface-mark: rgba(255, 255, 255, 0.09);
+  --surface-segment: rgba(255, 255, 255, 0.065);
+  --surface-segment-active: rgba(255, 255, 255, 0.16);
 
-  --border-l1: rgba(255, 255, 255, 0.11);
-  --border-l2: rgba(255, 255, 255, 0.17);
-  --border-l3: rgba(255, 255, 255, 0.28);
+  --border-l1: rgba(255, 255, 255, 0.09);
+  --border-l2: rgba(255, 255, 255, 0.14);
+  --border-l3: rgba(255, 255, 255, 0.24);
 
-  --text-primary: #f7f8fc;
-  --text-secondary: rgba(232, 236, 246, 0.72);
-  --text-tertiary: rgba(210, 217, 234, 0.5);
-  --text-inverted: #0d1017;
+  --text-primary: #f7f8fa;
+  --text-secondary: rgba(255, 255, 255, 0.72);
+  --text-tertiary: rgba(255, 255, 255, 0.48);
+  --text-inverted: #0c0d10;
 
-  --interactive-hover: rgba(255, 255, 255, 0.11);
-  --interactive-active: rgba(255, 255, 255, 0.18);
-  --interactive-selected: rgba(255, 255, 255, 0.15);
+  --interactive-hover: rgba(255, 255, 255, 0.1);
+  --interactive-active: rgba(255, 255, 255, 0.16);
+  --interactive-selected: rgba(255, 255, 255, 0.14);
 
   --btn-primary-bg: rgba(255, 255, 255, 0.92);
   --btn-primary-hover: #ffffff;
-  --btn-primary-fg: #0f1219;
+  --btn-primary-fg: #0d0e11;
 
   --level-ok: #38e870;
   --level-ok-soft: rgba(56, 232, 112, 0.17);
@@ -5247,8 +5247,8 @@ button.agent-switch[aria-checked="true"] > span {
   --level-critical: #ff6259;
   --level-critical-soft: rgba(255, 98, 89, 0.2);
   --level-running: #72b0ff;
-  --level-idle: rgba(210, 217, 234, 0.46);
-  --meter-track: rgba(255, 255, 255, 0.15);
+  --level-idle: rgba(255, 255, 255, 0.44);
+  --meter-track: rgba(255, 255, 255, 0.14);
 
   --diff-add-bg: rgba(52, 211, 120, 0.16);
   --diff-add-gutter: rgba(52, 211, 120, 0.24);
@@ -5257,31 +5257,19 @@ button.agent-switch[aria-checked="true"] > span {
   --diff-del-gutter: rgba(255, 96, 88, 0.24);
   --diff-del-text: #ffa6a0;
 
-  --glass-border: rgba(255, 255, 255, 0.15);
-  --glass-border-strong: rgba(255, 255, 255, 0.26);
-  --glass-card-bg: linear-gradient(
-    180deg,
-    rgba(22, 26, 40, 0.52) 0%,
-    rgba(13, 16, 26, 0.42) 100%
-  );
-  --glass-pill-bg: linear-gradient(
-    180deg,
-    rgba(255, 255, 255, 0.14) 0%,
-    rgba(255, 255, 255, 0.065) 100%
-  );
-  --glass-pill-bg-active: linear-gradient(
-    180deg,
-    rgba(255, 255, 255, 0.26) 0%,
-    rgba(255, 255, 255, 0.14) 100%
-  );
+  --glass-border: rgba(255, 255, 255, 0.12);
+  --glass-border-strong: rgba(255, 255, 255, 0.22);
+  --glass-card-bg: rgba(15, 15, 18, 0.44);
+  --glass-pill-bg: rgba(255, 255, 255, 0.065);
+  --glass-pill-bg-active: rgba(255, 255, 255, 0.15);
   --glass-card-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.18),
-    inset 0 -0.5px 0 rgba(255, 255, 255, 0.06),
-    0 10px 30px rgba(0, 0, 0, 0.24);
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.18),
+    inset 0 -0.5px 0 rgba(255, 255, 255, 0.05),
+    0 8px 26px rgba(0, 0, 0, 0.22);
   --glass-pill-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.28),
-    inset 0 -0.5px 0 rgba(255, 255, 255, 0.08),
-    0 4px 14px rgba(0, 0, 0, 0.22);
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.26),
+    inset 0 -0.5px 0 rgba(255, 255, 255, 0.06),
+    0 2px 10px rgba(0, 0, 0, 0.18);
 
   --shadow-panel: var(--glass-card-shadow);
   --shadow-menu:
@@ -5318,18 +5306,7 @@ button.agent-switch[aria-checked="true"] > span {
 
 :root[data-theme="glass"] .frame {
   position: relative;
-  background:
-    radial-gradient(
-      120% 70% at 15% 0%,
-      rgba(160, 185, 255, 0.09) 0%,
-      rgba(160, 185, 255, 0) 56%
-    ),
-    radial-gradient(
-      90% 60% at 88% 100%,
-      rgba(148, 125, 255, 0.08) 0%,
-      rgba(148, 125, 255, 0) 60%
-    ),
-    var(--bg-base);
+  background: var(--bg-base);
 }
 
 /* 防止主内容区与顶栏重复叠底色导致透明玻璃变浑浊 */
@@ -5766,47 +5743,584 @@ button.agent-switch[aria-checked="true"] > span {
 }
 
 /* ==========================================================================
-   5. 灵动岛组件 Apple macOS 26 Liquid Glass（参考图完整复刻）
+   5. 灵动岛组件（对齐 QuotaView 液态玻璃外壳、按钮、任务消息卡片与动效）
+   ========================================================================== */
+
+.island-shell {
+  --island-card: rgba(14, 14, 17, 0.92);
+  --island-card-border: rgba(255, 255, 255, 0.1);
+  --island-text: #f7f8fa;
+  --island-muted: rgba(255, 255, 255, 0.56);
+}
+
+/* 收起态左侧动态圆圈 Logo */
+.island-compact-orb {
+  flex: none;
+  margin-right: 2px;
+}
+
+.island-orb {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  border-radius: 50%;
+}
+
+.island-orb-canvas {
+  display: block;
+  border-radius: 50%;
+}
+
+.island-completed-orb {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  border-radius: 50%;
+  filter: drop-shadow(0 0 6px rgba(52, 211, 153, 0.55));
+}
+
+/* 展开态顶部栏：左胶囊 + 中间 Agent Logo 切换行 + 右按钮 */
+.island-header {
+  display: grid;
+  grid-template-columns: minmax(74px, auto) minmax(0, 1fr) minmax(74px, auto);
+  align-items: center;
+  gap: 10px;
+  height: 38px;
+  padding: 6px 18px 2px;
+  position: relative;
+  z-index: 3;
+}
+
+.island-header-side {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.island-header-side.is-leading {
+  justify-content: flex-start;
+}
+
+.island-header-side.is-trailing {
+  justify-content: flex-end;
+}
+
+.island-header-center {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+}
+
+/* 中间 Agent Logo 组件行（点击在任务消息与 Token 用量统计之间切换） */
+.island-agent-strip-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  max-width: 100%;
+  height: 28px;
+  min-height: 28px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--island-text);
+  font-size: 11px;
+  cursor: pointer;
+  overflow: hidden;
+  transition:
+    background 140ms ease,
+    border-color 140ms ease,
+    box-shadow 140ms ease,
+    filter 140ms ease;
+}
+
+.island-agent-strip-btn:hover {
+  background: rgba(255, 255, 255, 0.11);
+  border-color: rgba(255, 255, 255, 0.2);
+  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.24);
+}
+
+.island-agent-strip-btn.is-active {
+  background: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 255, 255, 0.28);
+  box-shadow:
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.32),
+    0 2px 10px rgba(0, 0, 0, 0.24);
+}
+
+/* QuotaView 同款清透圆形 / 胶囊按钮（IslandUtilityButtonStyle） */
+.island-chrome-pill,
+.island-chrome-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 26px;
+  min-height: 26px;
+  border-radius: 999px;
+  border: 0.5px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  box-shadow:
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.22),
+    inset 0 -0.5px 0 rgba(255, 255, 255, 0.04),
+    0 1px 6px rgba(0, 0, 0, 0.22);
+  color: rgba(255, 255, 255, 0.9);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background 120ms ease,
+    border-color 120ms ease,
+    filter 120ms ease,
+    opacity 120ms ease;
+}
+
+.island-chrome-pill {
+  padding: 0 10px;
+}
+
+.island-chrome-icon {
+  width: 26px;
+  padding: 0;
+}
+
+.island-chrome-pill:hover:not(:disabled),
+.island-chrome-icon:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.13);
+  border-color: rgba(255, 255, 255, 0.28);
+  filter: brightness(1.05);
+  color: #ffffff;
+}
+
+.island-chrome-pill:active:not(:disabled),
+.island-chrome-icon:active:not(:disabled) {
+  filter: brightness(0.92);
+}
+
+.island-chrome-pill:disabled,
+.island-chrome-icon:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+
+.island-chrome-icon.is-active,
+.island-chrome-pill.is-active {
+  background: rgba(255, 255, 255, 0.18);
+  border-color: rgba(255, 255, 255, 0.34);
+  color: #ffffff;
+}
+
+.island-chrome-icon.is-spinning svg {
+  animation: spin 0.75s linear infinite;
+}
+
+.island-chevron-up {
+  transform: rotate(180deg);
+}
+
+.island-quota-capsule {
+  padding: 0 9px 0 7px;
+  gap: 6px;
+}
+
+.island-mini-ring {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: conic-gradient(
+    currentColor var(--ring-pct, 0%),
+    rgba(255, 255, 255, 0.16) 0
+  );
+  -webkit-mask: radial-gradient(farthest-side, transparent 60%, #000 64%);
+  mask: radial-gradient(farthest-side, transparent 60%, #000 64%);
+  color: rgba(255, 255, 255, 0.75);
+}
+
+.island-mini-ring.level-ok {
+  color: #38e870;
+}
+.island-mini-ring.level-warning {
+  color: #ffd447;
+}
+.island-mini-ring.level-critical {
+  color: #ff6259;
+}
+
+.island-quota-capsule-val {
+  font-variant-numeric: tabular-nums;
+  color: rgba(255, 255, 255, 0.92);
+}
+
+.island-attention-btn {
+  color: #ffd447;
+  border-color: rgba(255, 212, 71, 0.34);
+}
+
+.island-attention-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #ffd447;
+  box-shadow: 0 0 6px rgba(255, 212, 71, 0.7);
+}
+
+/* ---------- 任务消息列表与 QuotaView 同款卡片 ---------- */
+
+.island-task-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.island-task-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 64px;
+  border-radius: 16px;
+  background: rgba(15, 15, 18, 0.42);
+  border: 0.5px solid rgba(255, 255, 255, 0.1);
+  color: var(--island-muted);
+  font-size: 12px;
+}
+
+.island-task-card {
+  position: relative;
+  overflow: hidden;
+  border-radius: 16px;
+  background: rgba(14, 14, 18, 0.62);
+  border: 0.5px solid rgba(255, 255, 255, 0.13);
+  box-shadow:
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.16),
+    0 4px 16px rgba(0, 0, 0, 0.24);
+  cursor: pointer;
+  transition:
+    background 140ms ease,
+    border-color 140ms ease,
+    transform 120ms ease;
+}
+
+.island-task-card:hover {
+  background: rgba(20, 20, 26, 0.68);
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+.island-task-card.is-awaitingConfirmation {
+  border-color: rgba(255, 198, 72, 0.38);
+  box-shadow:
+    inset 0 0.5px 0 rgba(255, 224, 142, 0.28),
+    0 4px 18px rgba(0, 0, 0, 0.26);
+}
+
+.island-task-card.is-error {
+  border-color: rgba(255, 98, 89, 0.38);
+}
+
+.island-progress-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 0;
+  border-radius: inherit;
+}
+
+.island-task-card-body {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  min-height: 62px;
+}
+
+.island-task-orb-slot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  flex: none;
+}
+
+.island-task-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.island-task-top,
+.island-task-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 18px;
+}
+
+.island-task-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex: 1;
+}
+
+.island-task-title {
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.island-task-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  color: rgba(255, 255, 255, 0.56);
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.island-task-model {
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.island-task-sep {
+  width: 1px;
+  height: 9px;
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.island-task-agent-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+}
+
+.island-task-agent-icon .mark {
+  width: 17px;
+  height: 17px;
+  border-radius: 5px;
+}
+
+.island-task-clear-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  min-height: 18px;
+  padding: 0;
+  border-radius: 5px;
+  border: none;
+  background: rgba(255, 255, 255, 0.12);
+  color: rgba(255, 255, 255, 0.85);
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.island-task-clear-btn:hover {
+  background: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+}
+
+.island-task-status-line {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  flex: 1;
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.island-task-status {
+  flex: none;
+  color: rgba(255, 255, 255, 0.88);
+}
+
+.island-task-status.is-completed {
+  color: #5cd690;
+}
+
+.island-task-status.is-awaitingConfirmation {
+  color: #ffd447;
+}
+
+.island-task-status.is-error {
+  color: #ff6b66;
+}
+
+.island-task-dot {
+  color: rgba(255, 255, 255, 0.36);
+}
+
+.island-task-detail {
+  color: rgba(255, 255, 255, 0.64);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.island-task-tokens {
+  flex: none;
+  color: rgba(255, 255, 255, 0.56);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 待批准任务卡片右侧操作按钮 */
+.island-task-approval-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  margin-left: 4px;
+}
+
+.island-approve-btn {
+  height: 28px;
+  min-height: 28px;
+  padding: 0 13px;
+  border-radius: 999px;
+  border: 0.5px solid rgba(175, 255, 204, 0.5);
+  background: linear-gradient(180deg, #3ef27c 0%, #22c55e 100%);
+  box-shadow:
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.45),
+    0 2px 10px rgba(34, 197, 94, 0.35);
+  color: #062111;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: filter 120ms ease, transform 100ms ease;
+}
+
+.island-approve-btn:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.island-approve-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.island-decline-btn {
+  height: 28px;
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 0.5px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.07);
+  color: rgba(255, 255, 255, 0.8);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.island-decline-btn:hover:not(:disabled) {
+  background: rgba(255, 98, 89, 0.22);
+  border-color: rgba(255, 98, 89, 0.42);
+  color: #ffb4b0;
+}
+
+/* 灵动岛底部栏（对齐 QuotaView 截图） */
+.island-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 4px 2px;
+  min-height: 30px;
+}
+
+.island-footer-count {
+  color: rgba(255, 255, 255, 0.86);
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.island-footer-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.island-footer-summary {
+  color: rgba(255, 255, 255, 0.82);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ==========================================================================
+   6. 液态玻璃模式下的灵动岛（1:1 复刻 QuotaView IslandLiquidGlassShell）
    ========================================================================== */
 
 :root[data-theme="glass"] .island-shell,
 .island-shell.is-glass {
-  --island-card: rgba(18, 21, 33, 0.46);
-  --island-card-border: rgba(255, 255, 255, 0.15);
-  --island-text: #f7f9fd;
-  --island-muted: rgba(226, 232, 246, 0.68);
+  --island-card: rgba(12, 12, 16, 0.44);
+  --island-card-border: rgba(255, 255, 255, 0.14);
+  --island-text: #ffffff;
+  --island-muted: rgba(255, 255, 255, 0.62);
   --meter-track: rgba(255, 255, 255, 0.16);
   --level-ok: #38e870;
   --level-warning: #ffd447;
   --level-critical: #ff6259;
-  --level-idle: rgba(215, 222, 238, 0.5);
+  --level-idle: rgba(255, 255, 255, 0.48);
   background: transparent;
 }
 
 .island-notch-wrap.is-glass {
   overflow: hidden;
   border-radius: 17px;
-  background: linear-gradient(
-    180deg,
-    rgba(28, 33, 48, 0.42) 0%,
-    rgba(14, 17, 28, 0.48) 100%
-  );
+  background: rgba(0, 0, 0, 0.84);
   transition:
-    border-radius 180ms var(--ease-standard),
-    background 180ms var(--ease-standard);
+    border-radius 220ms var(--ease-standard),
+    background 220ms var(--ease-standard);
 }
 
+/* 展开态：顶部纯黑锚定刘海，向下平滑羽化至清透底层（透出原生 LiquidGlassClear 折射） */
 .island-notch-wrap.is-glass.is-expanded {
-  border-radius: 24px;
-  background: linear-gradient(
-    180deg,
-    rgba(14, 17, 26, 0.58) 0%,
-    rgba(16, 20, 32, 0.42) 52%,
-    rgba(22, 26, 40, 0.34) 100%
+  border-radius: 26px;
+  background: var(
+    --island-glass-gradient,
+    linear-gradient(
+      180deg,
+      rgba(0, 0, 0, 1) 0%,
+      rgba(0, 0, 0, 0.96) 24%,
+      rgba(0, 0, 0, 0.68) 48%,
+      rgba(0, 0, 0, 0.34) 72%,
+      rgba(0, 0, 0, 0.18) 100%
+    )
   );
 }
 
-/* 顶部至边缘的苹果 26 液态玻璃镜面反射轮廓（Specular Glass Rim） */
+/* 极细 0.5px 液态玻璃边缘高光轮廓（对齐 QuotaView 原生 Liquid Glass 折射边缘） */
 .island-glass-rim {
   position: absolute;
   inset: 0;
@@ -5814,9 +6328,9 @@ button.agent-switch[aria-checked="true"] > span {
   border-radius: inherit;
   pointer-events: none;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.38),
-    inset 0 -1px 0 rgba(255, 255, 255, 0.14),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.18);
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.24),
+    inset 0 -0.5px 0 rgba(255, 255, 255, 0.18),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.16);
 }
 
 .island-glass-rim::before {
@@ -5824,51 +6338,46 @@ button.agent-switch[aria-checked="true"] > span {
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  padding: 1px;
+  padding: 0.75px;
   background: linear-gradient(
-    138deg,
-    rgba(255, 255, 255, 0.52) 0%,
-    rgba(255, 255, 255, 0.14) 36%,
-    rgba(180, 206, 255, 0.12) 66%,
-    rgba(255, 255, 255, 0.36) 100%
+    165deg,
+    rgba(255, 255, 255, 0.32) 0%,
+    rgba(255, 255, 255, 0.08) 38%,
+    rgba(255, 255, 255, 0.1) 70%,
+    rgba(255, 255, 255, 0.28) 100%
   );
   -webkit-mask:
     linear-gradient(#000 0 0) content-box,
     linear-gradient(#000 0 0);
   -webkit-mask-composite: xor;
   mask-composite: exclude;
-  opacity: 0.9;
+  opacity: 0.85;
 }
 
 .island-notch-wrap.is-glass.is-running .island-glass-rim {
   box-shadow:
-    inset 0 1px 0 rgba(168, 206, 255, 0.55),
-    inset 0 0 0 1px rgba(114, 176, 255, 0.42),
-    inset 0 0 18px rgba(104, 164, 255, 0.16);
+    inset 0 0.5px 0 rgba(168, 210, 255, 0.42),
+    inset 0 0 0 0.75px rgba(114, 176, 255, 0.34);
 }
 
 .island-notch-wrap.is-glass.is-waiting .island-glass-rim {
   box-shadow:
-    inset 0 1px 0 rgba(255, 232, 148, 0.6),
-    inset 0 0 0 1px rgba(255, 212, 71, 0.48),
-    inset 0 0 18px rgba(255, 212, 71, 0.18);
+    inset 0 0.5px 0 rgba(255, 232, 148, 0.54),
+    inset 0 0 0 0.75px rgba(255, 212, 71, 0.42);
 }
 
 .island-notch-wrap.is-glass.is-reset .island-glass-rim {
   box-shadow:
-    inset 0 1px 0 rgba(154, 255, 190, 0.58),
-    inset 0 0 0 1px rgba(56, 232, 112, 0.46),
-    inset 0 0 18px rgba(56, 232, 112, 0.16);
+    inset 0 0.5px 0 rgba(154, 255, 190, 0.5),
+    inset 0 0 0 0.75px rgba(56, 232, 112, 0.38);
 }
 
 .island-notch-wrap.is-glass.is-dragging .island-glass-rim {
   box-shadow:
-    inset 0 1px 0 rgba(180, 214, 255, 0.72),
-    inset 0 0 0 1.25px rgba(104, 164, 255, 0.78),
-    inset 0 0 22px rgba(104, 164, 255, 0.24);
+    inset 0 0.5px 0 rgba(180, 214, 255, 0.72),
+    inset 0 0 0 1.25px rgba(104, 164, 255, 0.78);
 }
 
-/* 玻璃态下灵动岛无左右 12px 黑色刘海凹弧外扩，内容完整铺满胶囊/卡片 */
 .island-shell.is-glass .island-content {
   width: 100%;
 }
@@ -5878,22 +6387,76 @@ button.agent-switch[aria-checked="true"] > span {
   gap: 6px;
 }
 
-.island-shell.is-glass.is-expanded .island-row {
-  border-bottom: 1px solid rgba(255, 255, 255, 0.09);
-  background: rgba(255, 255, 255, 0.03);
+.island-shell.is-glass .island-dashboard {
+  padding: 6px 16px 12px;
 }
 
+/* 液态玻璃下的任务卡片：暗色通透烟熏玻璃（对齐 QuotaView IslandTaskCardAppearance） */
+.island-shell.is-glass .island-task-card {
+  background: rgba(12, 12, 16, 0.46);
+  border: 0.5px solid rgba(255, 255, 255, 0.16);
+  box-shadow:
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.2),
+    inset 0 -0.5px 0 rgba(255, 255, 255, 0.05),
+    0 4px 18px rgba(0, 0, 0, 0.2);
+  backdrop-filter: blur(16px) saturate(140%);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+}
+
+.island-shell.is-glass .island-task-card:hover {
+  background: rgba(18, 18, 24, 0.38);
+  border-color: rgba(255, 255, 255, 0.26);
+}
+
+.island-shell.is-glass .island-task-card.is-thinking {
+  background: rgba(20, 14, 42, 0.44);
+}
+
+.island-shell.is-glass .island-task-card.is-working {
+  background: rgba(10, 24, 34, 0.44);
+}
+
+.island-shell.is-glass .island-task-card.is-awaitingConfirmation {
+  background: rgba(36, 24, 10, 0.46);
+  border-color: rgba(255, 208, 92, 0.38);
+}
+
+.island-shell.is-glass .island-task-card.is-error {
+  background: rgba(38, 12, 14, 0.46);
+  border-color: rgba(255, 106, 98, 0.4);
+}
+
+/* 液态玻璃下的圆形 / 胶囊按钮：极清透玻璃质地（对齐截图右下角刷新与设置按钮、顶部图钉与收起按钮） */
+.island-shell.is-glass .island-chrome-pill,
+.island-shell.is-glass .island-chrome-icon {
+  background: rgba(255, 255, 255, 0.075);
+  border: 0.5px solid rgba(255, 255, 255, 0.22);
+  box-shadow:
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.34),
+    inset 0 -0.5px 0 rgba(255, 255, 255, 0.08),
+    0 2px 10px rgba(0, 0, 0, 0.16);
+  backdrop-filter: blur(14px) saturate(150%);
+  -webkit-backdrop-filter: blur(14px) saturate(150%);
+}
+
+.island-shell.is-glass .island-chrome-pill:hover:not(:disabled),
+.island-shell.is-glass .island-chrome-icon:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 255, 255, 0.36);
+}
+
+.island-shell.is-glass .island-mark,
 .island-shell.is-glass .mark {
-  background: rgba(255, 255, 255, 0.13);
-  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.12);
+  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.22);
 }
 
 .island-shell.is-glass .mark.ring > span {
-  background: rgba(12, 15, 24, 0.64);
+  background: rgba(10, 10, 14, 0.68);
 }
 
 .island-shell.is-glass .island-agent .status {
-  border-color: rgba(16, 20, 32, 0.86);
+  border-color: rgba(12, 12, 16, 0.88);
   box-shadow: 0 0 6px currentColor;
 }
 
@@ -5904,26 +6467,18 @@ button.agent-switch[aria-checked="true"] > span {
     0 2px 8px rgba(255, 210, 63, 0.35);
 }
 
-.island-shell.is-glass .island-dashboard {
-  padding: 10px 14px 12px;
-}
-
-/* 灵动岛展开态 Bento 玻璃卡片（对齐参考图圆润暗色玻璃卡） */
+/* 灵动岛展开态 Token 用量卡片（对齐 QuotaView 暗色烟熏玻璃卡） */
 .island-shell.is-glass .island-card {
   border-radius: 16px;
   padding: 10px 12px;
-  background: linear-gradient(
-    180deg,
-    rgba(19, 23, 35, 0.52) 0%,
-    rgba(12, 15, 25, 0.42) 100%
-  );
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(12, 12, 16, 0.48);
+  border: 0.5px solid rgba(255, 255, 255, 0.15);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.18),
     inset 0 -0.5px 0 rgba(255, 255, 255, 0.05),
-    0 6px 18px rgba(0, 0, 0, 0.22);
-  backdrop-filter: blur(18px) saturate(165%);
-  -webkit-backdrop-filter: blur(18px) saturate(165%);
+    0 4px 16px rgba(0, 0, 0, 0.2);
+  backdrop-filter: blur(16px) saturate(145%);
+  -webkit-backdrop-filter: blur(16px) saturate(145%);
 }
 
 .island-shell.is-glass .island-grid {
@@ -5935,135 +6490,48 @@ button.agent-switch[aria-checked="true"] > span {
   gap: 6px;
 }
 
-.island-shell.is-glass .island-approval .approval {
-  border-radius: 16px;
-  background: linear-gradient(
-    180deg,
-    rgba(36, 30, 18, 0.54) 0%,
-    rgba(22, 19, 14, 0.46) 100%
-  );
-  border: 1px solid rgba(255, 212, 71, 0.34);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 235, 165, 0.26),
-    0 6px 20px rgba(0, 0, 0, 0.24);
-}
-
-.island-shell.is-glass .island-approval .approval-surface {
-  background: rgba(8, 10, 18, 0.44);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-}
-
-/* 灵动岛内部分段器（复刻参考图：每天 / 每周 / 累计 玻璃胶囊） */
 .island-shell.is-glass .island-segments {
   padding: 2px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.08);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.24);
+  background: rgba(255, 255, 255, 0.07);
+  border: 0.5px solid rgba(255, 255, 255, 0.14);
 }
 
 .island-shell.is-glass .island-segments button {
   border-radius: 999px;
-  border: 1px solid transparent;
+  border: 0.5px solid transparent;
   background: transparent;
   box-shadow: none;
   padding: 0 8px;
 }
 
 .island-shell.is-glass .island-segments button[aria-pressed="true"] {
-  background: linear-gradient(
-    180deg,
-    rgba(255, 255, 255, 0.28) 0%,
-    rgba(255, 255, 255, 0.14) 100%
-  );
-  border-color: rgba(255, 255, 255, 0.3);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.35),
-    0 2px 8px rgba(0, 0, 0, 0.22);
+  background: rgba(255, 255, 255, 0.18);
+  border-color: rgba(255, 255, 255, 0.28);
+  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.3);
   color: #ffffff;
 }
 
 .island-shell.is-glass .island-status-tag {
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(255, 255, 255, 0.1);
+  border: 0.5px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.08);
 }
 
 .island-shell.is-glass .island-status-tag.is-run {
-  background: rgba(114, 176, 255, 0.22);
-  border-color: rgba(145, 198, 255, 0.35);
+  background: rgba(114, 176, 255, 0.2);
+  border-color: rgba(145, 198, 255, 0.34);
   color: #a8d0ff;
 }
 
 .island-shell.is-glass .island-status-tag.is-warn {
-  background: rgba(255, 212, 71, 0.22);
-  border-color: rgba(255, 224, 120, 0.38);
+  background: rgba(255, 212, 71, 0.2);
+  border-color: rgba(255, 224, 120, 0.36);
   color: #ffe078;
 }
 
-/* 灵动岛底部玻璃工具栏（复刻参考图右下角圆形液态玻璃按钮与胶囊） */
 .island-shell.is-glass .island-footer {
   padding-top: 8px;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
-}
-
-.island-shell.is-glass .island-footer-group,
-.island-shell.is-glass .island-footer-center {
-  gap: 6px;
-}
-
-.island-shell.is-glass .island-foot-icon {
-  width: 28px;
-  height: 28px;
-  min-height: 28px;
-  border-radius: 999px;
-  background: linear-gradient(
-    180deg,
-    rgba(255, 255, 255, 0.15) 0%,
-    rgba(255, 255, 255, 0.07) 100%
-  );
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.3),
-    0 2px 10px rgba(0, 0, 0, 0.22);
-  color: rgba(242, 246, 255, 0.88);
-}
-
-.island-shell.is-glass .island-foot-icon:hover:not(:disabled) {
-  background: linear-gradient(
-    180deg,
-    rgba(255, 255, 255, 0.26) 0%,
-    rgba(255, 255, 255, 0.13) 100%
-  );
-  border-color: rgba(255, 255, 255, 0.34);
-  color: #ffffff;
-}
-
-.island-shell.is-glass .island-foot-pill {
-  height: 26px;
-  min-height: 26px;
-  padding: 0 11px;
-  border-radius: 999px;
-  background: linear-gradient(
-    180deg,
-    rgba(255, 255, 255, 0.15) 0%,
-    rgba(255, 255, 255, 0.07) 100%
-  );
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.28),
-    0 2px 10px rgba(0, 0, 0, 0.2);
-  color: rgba(242, 246, 255, 0.88);
-  font-size: 11px;
-}
-
-.island-shell.is-glass .island-foot-pill:hover:not(:disabled) {
-  background: linear-gradient(
-    180deg,
-    rgba(255, 255, 255, 0.25) 0%,
-    rgba(255, 255, 255, 0.12) 100%
-  );
-  border-color: rgba(255, 255, 255, 0.34);
-  color: #ffffff;
+  border-top: none;
 }
 
 .island-shell.is-glass .legend-chip:hover {
@@ -6072,18 +6540,39 @@ button.agent-switch[aria-checked="true"] > span {
 
 .island-shell.is-glass .legend-chip.is-pinned {
   background: rgba(255, 255, 255, 0.2);
-  border: 1px solid rgba(255, 255, 255, 0.22);
+  border: 0.5px solid rgba(255, 255, 255, 0.24);
 }
 
 .island-shell.is-glass .token-curve-dot {
   box-shadow:
-    0 0 0 1.5px rgba(14, 17, 28, 0.88),
+    0 0 0 1.5px rgba(12, 12, 16, 0.88),
     0 0 8px currentColor;
 }
 
 .island-shell.is-glass .island-token-tooltip {
-  --surface-elevated: rgba(22, 26, 40, 0.82);
-  --border-l3: rgba(255, 255, 255, 0.24);
-  backdrop-filter: blur(24px) saturate(180%);
-  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  --surface-elevated: rgba(18, 18, 22, 0.86);
+  --border-l3: rgba(255, 255, 255, 0.22);
+  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+}
+
+/* 设置页滑块控件样式 */
+.range-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.range-control input[type="range"] {
+  width: 132px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.range-value {
+  min-width: 38px;
+  text-align: right;
+  font-size: 12px;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
 }

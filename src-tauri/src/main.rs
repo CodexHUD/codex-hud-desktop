@@ -367,7 +367,7 @@ impl AppAppearance {
                             Effect::Acrylic,
                         ])
                         .state(EffectState::Active)
-                        .color(Color(16, 19, 30, 82))
+                        .color(Color(0, 0, 0, 28))
                         .build(),
                 );
             }
@@ -411,7 +411,6 @@ impl AppAppearance {
                     ])
                     .state(EffectState::Active)
                     .radius(radius)
-                    .color(Color(14, 17, 28, 66))
                     .build(),
             );
         } else {
