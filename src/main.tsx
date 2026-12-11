@@ -1160,7 +1160,16 @@ function Island() {
   }, [expanded, panelHeight, panelWidth]);
 
   const clearableTaskIds = useMemo(
-    () => allTasks.filter((t) => !t.approval).map((t) => t.id),
+    () =>
+      allTasks
+        .filter(
+          (t) =>
+            t.visualState !== "thinking" &&
+            t.visualState !== "working" &&
+            t.visualState !== "awaitingConfirmation" &&
+            !t.approval,
+        )
+        .map((t) => t.id),
     [allTasks],
   );
 
@@ -1174,7 +1183,9 @@ function Island() {
       }
       return next;
     });
-    setAttentionOnly(false);
+    if (!allTasks.some((t) => t.visualState === "awaitingConfirmation")) {
+      setAttentionOnly(false);
+    }
   };
 
   const notchPath = islandPath(
@@ -1626,10 +1637,10 @@ function Island() {
                     disabled={clearableTaskIds.length === 0}
                     title={
                       clearableTaskIds.length > 0
-                        ? `清除全部 ${clearableTaskIds.length} 条消息`
-                        : "暂无消息可清除"
+                        ? `清理 ${clearableTaskIds.length} 条已完成/异常消息`
+                        : "暂无可清理消息"
                     }
-                    aria-label="清除全部消息"
+                    aria-label="清理已完成与异常消息"
                     onClick={clearAllTasks}
                   >
                     <TrashIcon size={12} />
@@ -4845,6 +4856,20 @@ function CloudPanel({ state, task }: { state: State; task: Task }) {
   const [status, setStatus] = useState("");
   const [pending, setPending] = useState(false);
   const cloud = state.cloud;
+  const tunnel = state.tunnel;
+  const [tunnelName, setTunnelName] = useState(tunnel?.name || "");
+  const [tunnelPort, setTunnelPort] = useState(String(tunnel?.port ?? 43188));
+  const [tunnelPublicUrl, setTunnelPublicUrl] = useState(tunnel?.publicUrl || "");
+  const [selectedTunnelAddr, setSelectedTunnelAddr] = useState("");
+  const [tunnelInvite, setTunnelInvite] = useState("");
+
+  useEffect(() => {
+    if (tunnel?.name && !tunnelName) setTunnelName(tunnel.name);
+    if (tunnel?.port) setTunnelPort(String(tunnel.port));
+    if (tunnel?.publicUrl !== undefined) setTunnelPublicUrl(tunnel.publicUrl);
+  }, [tunnel?.name, tunnel?.port, tunnel?.publicUrl]);
+
+  const activeTunnelInvite = tunnelInvite || tunnel?.invite || "";
 
   useEffect(() => {
     if (!invite) return;
@@ -4874,6 +4899,164 @@ function CloudPanel({ state, task }: { state: State; task: Task }) {
     <div className="settings-scroll">
       <div className="settings-container wide">
         <div className="cloud-grid">
+          <Section
+            title="直连加密隧道（推荐）"
+            description="无需部署云端中继，手机 App 通过局域网或 Cloudflare / Tailscale / frp 隧道端到端加密直连此电脑。"
+          >
+            <div className="actions">
+              <button
+                type="button"
+                className={tunnel?.running ? "" : "primary"}
+                disabled={pending}
+                onClick={() =>
+                  void operation(async () => {
+                    if (tunnel?.running) {
+                      await local({ method: "tunnel.stop" });
+                      setTunnelInvite("");
+                      setStatus("直连加密隧道已停止。");
+                    } else {
+                      const parsedPort = Number.parseInt(tunnelPort, 10);
+                      await local({
+                        method: "tunnel.start",
+                        port:
+                          Number.isFinite(parsedPort) &&
+                          parsedPort >= 1024 &&
+                          parsedPort <= 65535
+                            ? parsedPort
+                            : 43188,
+                        publicUrl: tunnelPublicUrl.trim() || undefined,
+                      });
+                      setStatus("直连加密隧道已启动，可使用手机 App 扫码连接。");
+                    }
+                  })
+                }
+              >
+                {tunnel?.running ? "停止隧道" : "启动加密隧道"}
+              </button>
+              <span
+                className={`agent-auth ${tunnel?.running ? "ready" : ""}`}
+                style={{ marginInlineStart: "auto" }}
+              >
+                {tunnel?.running
+                  ? `监听中 :${tunnel.port} · ${tunnel.connectedPeers} 台手机已连`
+                  : "未启动"}
+              </span>
+            </div>
+
+            <label>
+              环境名称（手机端显示）
+              <input
+                value={tunnelName}
+                placeholder="例如：vector 的 Mac mini"
+                onChange={(e) => setTunnelName(e.target.value)}
+              />
+            </label>
+
+            <div className="actions">
+              <label style={{ flex: "0 0 110px" }}>
+                监听端口
+                <input
+                  value={tunnelPort}
+                  inputMode="numeric"
+                  placeholder="43188"
+                  onChange={(e) => setTunnelPort(e.target.value)}
+                />
+              </label>
+              <label style={{ flex: 1 }}>
+                公网隧道地址（可选，如 Cloudflare / Tailscale）
+                <input
+                  type="url"
+                  placeholder="https://xxx.trycloudflare.com 或留空使用局域网"
+                  value={tunnelPublicUrl}
+                  onChange={(e) => setTunnelPublicUrl(e.target.value)}
+                />
+              </label>
+            </div>
+
+            <div className="actions">
+              <button
+                type="button"
+                disabled={pending}
+                onClick={() =>
+                  void operation(async () => {
+                    const parsedPort = Number.parseInt(tunnelPort, 10);
+                    await local({
+                      method: "tunnel.configure",
+                      name: tunnelName.trim() || undefined,
+                      port:
+                        Number.isFinite(parsedPort) &&
+                        parsedPort >= 1024 &&
+                        parsedPort <= 65535
+                          ? parsedPort
+                          : undefined,
+                      publicUrl: tunnelPublicUrl.trim(),
+                    });
+                    if (tunnel?.running) {
+                      const res = await local<{ invite: string }>({
+                        method: "tunnel.invite",
+                        url:
+                          tunnelPublicUrl.trim() ||
+                          selectedTunnelAddr ||
+                          undefined,
+                      });
+                      setTunnelInvite(res.invite);
+                    }
+                    setStatus("隧道配置已保存。");
+                  })
+                }
+              >
+                保存隧道配置
+              </button>
+              {tunnel?.running && tunnel.addresses.length > 0 && (
+                <select
+                  aria-label="选择局域网地址"
+                  value={selectedTunnelAddr || tunnel.addresses[0]}
+                  onChange={(e) => {
+                    const nextUrl = e.target.value;
+                    setSelectedTunnelAddr(nextUrl);
+                    void operation(async () => {
+                      const res = await local<{ invite: string }>({
+                        method: "tunnel.invite",
+                        url: tunnelPublicUrl.trim() || nextUrl,
+                      });
+                      setTunnelInvite(res.invite);
+                    });
+                  }}
+                >
+                  {tunnel.addresses.map((addr) => (
+                    <option key={addr} value={addr}>
+                      {addr}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+
+            {tunnel?.running && activeTunnelInvite && (
+              <>
+                <div className="pair-qr">
+                  <QRCodeSVG
+                    title="CodexHUD 隧道直连二维码"
+                    value={activeTunnelInvite}
+                    size={170}
+                    marginSize={3}
+                  />
+                </div>
+                <textarea
+                  aria-label="隧道直连码"
+                  rows={3}
+                  readOnly
+                  value={activeTunnelInvite}
+                  onFocus={(e) => e.currentTarget.select()}
+                />
+                <small>
+                  在手机 CodexHUD「设置 → 环境」中扫码或粘贴此连接码，即可通过 XChaCha20-Poly1305 加密隧道直连。
+                </small>
+              </>
+            )}
+            {tunnel?.issue && <small>{tunnel.issue}</small>}
+          </Section>
+
           <Section
             title="中继服务器"
             description="手机和 PC 使用同一个服务器与登录方式。"
