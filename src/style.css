@@ -6806,3 +6806,163 @@ button.agent-switch[aria-checked="true"] > span {
   color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
 }
+
+/* ---------- 聊天框附件添加、预览、拖拽上传与消息卡片附件胶囊 ---------- */
+.chat-column {
+  position: relative;
+}
+
+.chat-drop-overlay {
+  position: absolute;
+  inset: 10px;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-lg, 14px);
+  border: 1.5px dashed var(--accent, #5ea0ff);
+  background: color-mix(in srgb, var(--surface-base, #111318) 82%, transparent);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  pointer-events: none;
+}
+
+.chat-drop-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 20px 28px;
+  border-radius: 12px;
+  background: var(--surface-elevated, rgba(24, 27, 34, 0.92));
+  border: 1px solid var(--border-l1, rgba(255, 255, 255, 0.14));
+  color: var(--text-primary);
+  text-align: center;
+}
+
+.chat-drop-card strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.chat-drop-card span {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.compose-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 2px 2px 6px;
+}
+
+.compose-attachment-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 240px;
+  padding: 4px 7px;
+  border-radius: 8px;
+  border: 1px solid var(--border-l1, rgba(255, 255, 255, 0.12));
+  background: var(--surface-recessed, rgba(255, 255, 255, 0.05));
+  color: var(--text-primary);
+  font-size: 12px;
+  line-height: 1.2;
+}
+
+.compose-attachment-thumb {
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  object-fit: cover;
+  flex: none;
+  border: 1px solid var(--border-l1, rgba(255, 255, 255, 0.14));
+}
+
+.compose-attachment-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+
+.compose-attachment-size {
+  flex: none;
+  font-size: 10.5px;
+  color: var(--text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+
+.compose-attachment-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  flex: none;
+}
+
+.compose-attachment-remove:hover {
+  background: var(--interactive-hover, rgba(255, 255, 255, 0.1));
+  color: var(--text-primary);
+}
+
+.compose-attach-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 8px;
+  border: 1px solid var(--border-l1, rgba(255, 255, 255, 0.12));
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  flex: none;
+  transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.compose-attach-btn:hover:not(:disabled) {
+  background: var(--interactive-hover, rgba(255, 255, 255, 0.08));
+  color: var(--text-primary);
+  border-color: var(--border-l2, rgba(255, 255, 255, 0.2));
+}
+
+.compose-attach-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.msg-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.msg-attachment-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 260px;
+  padding: 3px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--border-l1, rgba(255, 255, 255, 0.14));
+  background: color-mix(in srgb, var(--surface-recessed, rgba(255, 255, 255, 0.06)) 85%, transparent);
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.msg-attachment-chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

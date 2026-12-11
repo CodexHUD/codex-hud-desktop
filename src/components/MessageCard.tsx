@@ -10,12 +10,19 @@ import {
   type ReactNode,
 } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { agentOf, type AgentId, type Message } from "@codexhud/contracts";
+import {
+  agentOf,
+  parsePromptAttachments,
+  type AgentId,
+  type Message,
+} from "@codexhud/contracts";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
   CopyIcon,
   EditIcon,
+  FileIcon,
+  ImageIcon,
   QuoteIcon,
   RotateCcwIcon,
   SwapIcon,
@@ -234,7 +241,33 @@ export default function MessageCard({
         </div>
       ) : (
         <div className="message-body">
-          <p>{text}</p>
+          {(() => {
+            const parsed = parsePromptAttachments(text);
+            if (parsed.attachments.length === 0) {
+              return <p>{text}</p>;
+            }
+            return (
+              <>
+                <div className="msg-attachments">
+                  {parsed.attachments.map((att) => (
+                    <span
+                      key={`${att.path}:${att.name}`}
+                      className={`msg-attachment-chip ${att.isImage ? "is-image" : ""}`}
+                      title={att.path}
+                    >
+                      {att.isImage ? (
+                        <ImageIcon size={12} />
+                      ) : (
+                        <FileIcon size={12} />
+                      )}
+                      <span>{att.name}</span>
+                    </span>
+                  ))}
+                </div>
+                {parsed.body.trim() && <p>{parsed.body}</p>}
+              </>
+            );
+          })()}
           {more}
         </div>
       )}

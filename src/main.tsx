@@ -17,17 +17,20 @@ import { createRoot } from "react-dom/client";
 import { QRCodeSVG } from "qrcode.react";
 import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { confirm, open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   agentOf,
   agentId as agentIdSchema,
+  formatPromptWithAttachments,
   reasoningEffort,
   agentsFor,
   isCustomAgent,
   type AgentId,
   type AgentInfo,
   type Approval,
+  type ChatAttachment,
   type Command,
   type Group,
   type GroupMessage,
@@ -119,12 +122,15 @@ import {
   CloseIcon,
   CommandIcon,
   ExternalWindowIcon,
+  FileIcon,
   FolderIcon,
   GitBranchIcon,
   GlassIcon,
   HistoryIcon,
+  ImageIcon,
   MoonIcon,
   MoreIcon,
+  PaperclipIcon,
   PinIcon,
   TrashIcon,
   PlusIcon,
@@ -2039,6 +2045,132 @@ function WorkspaceApp() {
     return () => mq.removeEventListener("change", onChange);
   }, [prefs]);
 
+  type PendingAttachment = ChatAttachment & { previewDataUrl?: string };
+  const [pendingAttachments, setPendingAttachments] = useState<
+    PendingAttachment[]
+  >([]);
+  const [draggingFiles, setDraggingFiles] = useState(false);
+
+  const attachLocalPaths = useCallback(
+    async (paths: string[]) => {
+      if (!paths.length) return;
+      try {
+        const items = await invoke<PendingAttachment[]>(
+          "inspect_attachment_paths",
+          { paths },
+        );
+        if (!items.length) {
+          notify("未检测到可上传的本地文件（不支持直接上传文件夹）", "info");
+          return;
+        }
+        setPendingAttachments((prev) => {
+          const seen = new Set(prev.map((x) => x.path));
+          const merged = [...prev];
+          for (const item of items) {
+            if (!seen.has(item.path) && merged.length < 12) {
+              seen.add(item.path);
+              merged.push(item);
+            }
+          }
+          return merged;
+        });
+      } catch (err) {
+        notify(
+          err instanceof Error ? err.message : "读取文件失败",
+          "error",
+        );
+      }
+    },
+    [notify],
+  );
+
+  const attachFileObjects = useCallback(
+    async (files: FileList | File[]) => {
+      const list = Array.from(files).slice(0, 12);
+      if (!list.length) return;
+      const saved: PendingAttachment[] = [];
+      for (const file of list) {
+        try {
+          const buf = await file.arrayBuffer();
+          const bytes = new Uint8Array(buf);
+          let binary = "";
+          const chunk = 0x8000;
+          for (let i = 0; i < bytes.length; i += chunk) {
+            binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+          }
+          const payload = await invoke<PendingAttachment>(
+            "save_pasted_attachment",
+            {
+              name:
+                file.name ||
+                (file.type.startsWith("image/") ? "pasted-image.png" : "file"),
+              dataBase64: btoa(binary),
+              mimeType: file.type || null,
+            },
+          );
+          saved.push(payload);
+        } catch (err) {
+          notify(
+            err instanceof Error ? err.message : "保存粘贴附件失败",
+            "error",
+          );
+        }
+      }
+      if (!saved.length) return;
+      setPendingAttachments((prev) => {
+        const seen = new Set(prev.map((x) => x.path));
+        const merged = [...prev];
+        for (const item of saved) {
+          if (!seen.has(item.path) && merged.length < 12) {
+            seen.add(item.path);
+            merged.push(item);
+          }
+        }
+        return merged;
+      });
+    },
+    [notify],
+  );
+
+  const pickAttachments = useCallback(async () => {
+    try {
+      const picked = await open({
+        multiple: true,
+        directory: false,
+        title: "选择要上传的图片或文件",
+      });
+      if (!picked) return;
+      const paths = Array.isArray(picked) ? picked : [picked];
+      await attachLocalPaths(paths);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "打开文件选择器失败", "error");
+    }
+  }, [attachLocalPaths, notify]);
+
+  useEffect(() => {
+    let active = true;
+    const promise = getCurrentWebview().onDragDropEvent((event) => {
+      if (!active) return;
+      const type = event.payload.type;
+      if (type === "enter" || type === "over") {
+        setDraggingFiles(true);
+      } else if (type === "leave") {
+        setDraggingFiles(false);
+      } else if (type === "drop") {
+        setDraggingFiles(false);
+        const paths = event.payload.paths ?? [];
+        if (paths.length > 0) {
+          setView("chat");
+          void attachLocalPaths(paths);
+        }
+      }
+    });
+    return () => {
+      active = false;
+      void promise.then((unlisten) => unlisten()).catch(() => {});
+    };
+  }, [attachLocalPaths]);
+
   useEffect(() => {
     localStorage.setItem("sidebar", sidebarCollapsed ? "collapsed" : "expanded");
   }, [sidebarCollapsed]);
@@ -2731,10 +2863,19 @@ function WorkspaceApp() {
   function send(e: FormEvent) {
     e.preventDefault();
     if (!canSend) return;
-    const text = draft.trim();
-    if (prefs.slashCommands && text.startsWith("/") && !text.includes(" ")) {
-      if (runSlashCommand(text.toLowerCase())) return;
+    const rawText = draft.trim();
+    if (
+      pendingAttachments.length === 0 &&
+      prefs.slashCommands &&
+      rawText.startsWith("/") &&
+      !rawText.includes(" ")
+    ) {
+      if (runSlashCommand(rawText.toLowerCase())) return;
     }
+    const text =
+      pendingAttachments.length > 0
+        ? formatPromptWithAttachments(rawText, pendingAttachments)
+        : rawText;
     void submitMessage(text, true);
   }
 
@@ -2752,7 +2893,10 @@ function WorkspaceApp() {
             accepted: number;
             failed: { agent: AgentId; error: string }[];
           }>({ method: "group.send", group: activeGroup.id, text });
-          if (result.accepted && clearDraft) updateDraft("");
+          if (result.accepted && clearDraft) {
+            updateDraft("");
+            setPendingAttachments([]);
+          }
           if (result.failed.length)
             setError(
               result.failed
@@ -2782,7 +2926,10 @@ function WorkspaceApp() {
         }
 
         await local({ method: "send", session: sessionId, text });
-        if (clearDraft) updateDraft("");
+        if (clearDraft) {
+          updateDraft("");
+          setPendingAttachments([]);
+        }
         return true;
       });
       return accepted === true;
@@ -3116,7 +3263,8 @@ function WorkspaceApp() {
     !!active && (active.status === "running" || active.status === "waiting");
   const stopSession = composerLocked ? active : undefined;
   const messageSendingLocked = busy || !!stopSession;
-  const canSend = !!draft.trim() && !messageSendingLocked;
+  const canSend =
+    (!!draft.trim() || pendingAttachments.length > 0) && !messageSendingLocked;
   const sendHint = prefs.sendShortcut === "enter" ? "↵ 发送" : "⌘/Ctrl+↵ 发送";
 
   const composerNode = (
@@ -3144,6 +3292,52 @@ function WorkspaceApp() {
         </div>
       )}
 
+      {pendingAttachments.length > 0 && (
+        <div className="compose-attachments" aria-label="待发送附件">
+          {pendingAttachments.map((item) => (
+            <div
+              key={item.path}
+              className={`compose-attachment-chip ${item.isImage ? "is-image" : ""}`}
+              title={item.path}
+            >
+              {item.isImage && item.previewDataUrl ? (
+                <img
+                  src={item.previewDataUrl}
+                  alt={item.name}
+                  className="compose-attachment-thumb"
+                />
+              ) : item.isImage ? (
+                <ImageIcon size={14} />
+              ) : (
+                <FileIcon size={14} />
+              )}
+              <span className="compose-attachment-name">{item.name}</span>
+              {typeof item.size === "number" && (
+                <small className="compose-attachment-size">
+                  {item.size < 1024
+                    ? `${item.size}B`
+                    : item.size < 1024 * 1024
+                      ? `${(item.size / 1024).toFixed(1)}KB`
+                      : `${(item.size / (1024 * 1024)).toFixed(1)}MB`}
+                </small>
+              )}
+              <button
+                type="button"
+                className="compose-attachment-remove"
+                aria-label={`移除 ${item.name}`}
+                onClick={() =>
+                  setPendingAttachments((prev) =>
+                    prev.filter((x) => x.path !== item.path),
+                  )
+                }
+              >
+                <CloseIcon size={11} />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
       <div className="compose-input" data-value={draft}>
         <textarea
           ref={composerInput}
@@ -3153,10 +3347,17 @@ function WorkspaceApp() {
             activeGroup
               ? `发给所有成员，或用 @codex、@claude 指定成员（${sendHint}）`
               : chosenWorkspaceObj
-                ? `在 ${chosenWorkspaceObj.name} 中向 ${agentOf(currentAgent).name} 提问，输入 / 调出指令…（${sendHint}）`
-                : `输入任务内容，输入 / 调出指令，发送时提示选择项目目录…（${sendHint}）`
+                ? `在 ${chosenWorkspaceObj.name} 中向 ${agentOf(currentAgent).name} 提问，支持拖拽或粘贴图片/文件…（${sendHint}）`
+                : `输入任务内容，支持拖拽或粘贴图片/文件，发送时提示选择项目目录…（${sendHint}）`
           }
           value={draft}
+          onPaste={(e) => {
+            const files = e.clipboardData?.files;
+            if (files && files.length > 0) {
+              e.preventDefault();
+              void attachFileObjects(files);
+            }
+          }}
           onChange={(e) => {
             updateDraft(e.target.value);
             setSlashIndex(0);
@@ -3216,6 +3417,16 @@ function WorkspaceApp() {
       </div>
       <div className="compose-actions">
         <div className="compose-meta">
+          <button
+            type="button"
+            className="compose-attach-btn"
+            title="添加图片或文件（支持拖拽或 ⌘V 粘贴）"
+            aria-label="添加图片或文件"
+            disabled={messageSendingLocked}
+            onClick={() => void pickAttachments()}
+          >
+            <PaperclipIcon size={14} />
+          </button>
           <ModelSelect
             key={selected ?? `draft:${sshWorkspace ? workbenchWorkspace?.id : "local"}`}
             agentId={currentAgent}
@@ -3708,7 +3919,16 @@ function WorkspaceApp() {
 
         {view === "chat" && (
           <div className="workbench-body">
-            <div className="chat-column">
+            <div className={`chat-column ${draggingFiles ? "is-drop-active" : ""}`}>
+              {draggingFiles && (
+                <div className="chat-drop-overlay" aria-live="polite">
+                  <div className="chat-drop-card">
+                    <PaperclipIcon size={22} />
+                    <strong>释放即可上传图片或文件</strong>
+                    <span>支持多选图片、代码与文档，发送后自动传递给当前 Agent</span>
+                  </div>
+                </div>
+              )}
               {history && (
                 <div className="room-form native-history">
                   <div className="room-form-head">

@@ -1396,6 +1396,202 @@ fn native_island(_: &WebviewWindow) -> Result<f64, tauri::Error> {
     Ok(0.0)
 }
 
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AttachmentPayload {
+    name: String,
+    path: String,
+    size: u64,
+    is_image: bool,
+    mime_type: Option<String>,
+    preview_data_url: Option<String>,
+}
+
+fn encode_base64(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
+    for chunk in input.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
+        let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
+        let triple = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((triple >> 18) & 0x3f) as usize] as char);
+        out.push(TABLE[((triple >> 12) & 0x3f) as usize] as char);
+        if chunk.len() > 1 {
+            out.push(TABLE[((triple >> 6) & 0x3f) as usize] as char);
+        } else {
+            out.push('=');
+        }
+        if chunk.len() > 2 {
+            out.push(TABLE[(triple & 0x3f) as usize] as char);
+        } else {
+            out.push('=');
+        }
+    }
+    out
+}
+
+fn decode_base64(input: &str) -> Result<Vec<u8>, String> {
+    let mut out = Vec::with_capacity(input.len() * 3 / 4);
+    let mut buf: u32 = 0;
+    let mut bits: u32 = 0;
+    for byte in input.bytes() {
+        if byte.is_ascii_whitespace() || byte == b'=' {
+            continue;
+        }
+        let val = match byte {
+            b'A'..=b'Z' => (byte - b'A') as u32,
+            b'a'..=b'z' => (byte - b'a' + 26) as u32,
+            b'0'..=b'9' => (byte - b'0' + 52) as u32,
+            b'+' | b'-' => 62,
+            b'/' | b'_' => 63,
+            _ => return Err("无效的附件编码内容".into()),
+        };
+        buf = (buf << 6) | val;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push(((buf >> bits) & 0xff) as u8);
+        }
+    }
+    Ok(out)
+}
+
+fn detect_image_mime(path: &std::path::Path, header: &[u8]) -> Option<&'static str> {
+    if header.len() >= 8 && header[..8] == [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] {
+        return Some("image/png");
+    }
+    if header.len() >= 3 && header[..3] == [0xff, 0xd8, 0xff] {
+        return Some("image/jpeg");
+    }
+    if header.len() >= 6 && (&header[..6] == b"GIF87a" || &header[..6] == b"GIF89a") {
+        return Some("image/gif");
+    }
+    if header.len() >= 12 && &header[..4] == b"RIFF" && &header[8..12] == b"WEBP" {
+        return Some("image/webp");
+    }
+    match path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .as_deref()
+    {
+        Some("png") => Some("image/png"),
+        Some("jpg" | "jpeg") => Some("image/jpeg"),
+        Some("gif") => Some("image/gif"),
+        Some("webp") => Some("image/webp"),
+        Some("bmp") => Some("image/bmp"),
+        Some("svg") => Some("image/svg+xml"),
+        Some("heic" | "heif") => Some("image/heic"),
+        _ => None,
+    }
+}
+
+fn build_attachment_payload(path: &std::path::Path) -> Option<AttachmentPayload> {
+    let canonical = fs::canonicalize(path).ok()?;
+    let meta = fs::metadata(&canonical).ok()?;
+    if !meta.is_file() {
+        return None;
+    }
+    let size = meta.len();
+    let name = canonical
+        .file_name()
+        .and_then(|n| n.to_str())
+        .map(|s| s.to_string())
+        .unwrap_or_else(|| "file".to_string());
+    let mut header = [0u8; 32];
+    let head_len = fs::File::open(&canonical)
+        .ok()
+        .and_then(|mut f| std::io::Read::read(&mut f, &mut header).ok())
+        .unwrap_or(0);
+    let image_mime = detect_image_mime(&canonical, &header[..head_len]);
+    let is_image = image_mime.is_some();
+    // ≤ 4 MiB 图片返回 data: 缩略图，兼容现有 CSP（img-src 'self' data:）
+    let preview_data_url = if let Some(mime) = image_mime {
+        if size > 0 && size <= 4 * 1024 * 1024 && mime != "image/heic" {
+            fs::read(&canonical)
+                .ok()
+                .map(|bytes| format!("data:{};base64,{}", mime, encode_base64(&bytes)))
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    Some(AttachmentPayload {
+        name,
+        path: canonical.to_string_lossy().to_string(),
+        size,
+        is_image,
+        mime_type: image_mime.map(|s| s.to_string()),
+        preview_data_url,
+    })
+}
+
+#[tauri::command]
+fn inspect_attachment_paths(paths: Vec<String>) -> Vec<AttachmentPayload> {
+    let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for raw in paths.into_iter().take(24) {
+        let p = PathBuf::from(raw.trim());
+        if let Some(payload) = build_attachment_payload(&p) {
+            if seen.insert(payload.path.clone()) {
+                out.push(payload);
+            }
+        }
+    }
+    out
+}
+
+#[tauri::command]
+fn save_pasted_attachment(
+    app: AppHandle,
+    name: String,
+    data_base64: String,
+    mime_type: Option<String>,
+) -> Result<AttachmentPayload, String> {
+    let bytes = decode_base64(&data_base64)?;
+    if bytes.is_empty() {
+        return Err("附件内容为空".into());
+    }
+    if bytes.len() > 25 * 1024 * 1024 {
+        return Err("单个附件不能超过 25 MB".into());
+    }
+    let dir = data_dir(&app)
+        .map_err(|e| format!("无法获取数据目录: {e}"))?
+        .join("attachments");
+    fs::create_dir_all(&dir).map_err(|e| format!("无法创建附件目录: {e}"))?;
+    let sanitized: String = name
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_') || !c.is_ascii() {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let mut file_name = sanitized.trim_matches('.').to_string();
+    if file_name.is_empty() {
+        let ext = match mime_type.as_deref() {
+            Some("image/png") => "png",
+            Some("image/jpeg") => "jpg",
+            Some("image/gif") => "gif",
+            Some("image/webp") => "webp",
+            _ => "bin",
+        };
+        file_name = format!("attachment.{ext}");
+    }
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let short_id = &uuid::Uuid::new_v4().to_string()[..8];
+    let target = dir.join(format!("{stamp}-{short_id}-{file_name}"));
+    fs::write(&target, &bytes).map_err(|e| format!("保存附件失败: {e}"))?;
+    build_attachment_payload(&target).ok_or_else(|| "无法读取已保存的附件".into())
+}
+
 fn main() {
     let app = tauri::Builder::default()
         .manage(terminal::Terminals::default())
@@ -1418,7 +1614,9 @@ fn main() {
             terminal::terminal_resize,
             terminal::terminal_close,
             island_visibility,
-            set_app_appearance
+            set_app_appearance,
+            inspect_attachment_paths,
+            save_pasted_attachment
         ])
         .on_window_event(|window, event| {
             if window.label() != "main" {
