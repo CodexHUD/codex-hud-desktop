@@ -1153,24 +1153,22 @@ function Island() {
     return () => ro.disconnect();
   }, [expanded, panelHeight, panelWidth]);
 
-  const completedTaskIds = useMemo(
-    () =>
-      allTasks
-        .filter((t) => t.visualState === "completed")
-        .map((t) => t.id),
+  const clearableTaskIds = useMemo(
+    () => allTasks.filter((t) => !t.approval).map((t) => t.id),
     [allTasks],
   );
 
-  const clearCompletedTasks = () => {
-    if (!completedTaskIds.length) return;
+  const clearAllTasks = () => {
+    if (!clearableTaskIds.length) return;
     const ts = Date.now();
     persistDismissed((prev) => {
       const next = { ...prev };
-      for (const id of completedTaskIds) {
+      for (const id of clearableTaskIds) {
         next[id] = ts;
       }
       return next;
     });
+    setAttentionOnly(false);
   };
 
   const notchPath = islandPath(
@@ -1179,25 +1177,93 @@ function Island() {
     12,
     expanded ? 26 : 12,
   );
-  // 对齐 QuotaView IslandNotchEarsShape：液态玻璃展开贴顶时仅绘制左右 12px 纯黑凹弧双耳，
-  // 中间主体由底层原生 NSGlassEffectView 呈现真实光学折射边缘
-  const glassTopEarsPath = useMemo(() => {
-    const w = boxSize.width;
-    const lip = 12;
-    if (w <= lip * 2) return "";
-    const overlap = 1;
-    return [
-      `M 0 0 L ${lip + overlap} 0 L ${lip + overlap} ${lip} L ${lip} ${lip} Q ${lip} 0 0 0 Z`,
-      `M ${w - lip - overlap} 0 L ${w} 0 Q ${w - lip} 0 ${w - lip} ${lip} L ${w - lip - overlap} ${lip} Z`,
-    ].join(" ");
-  }, [boxSize.width]);
-  const glassBodyPath = useMemo(() => {
+  // 1:1 复制 QuotaView IslandNotchShape / IslandNotchEarsShape / IslandLiquidGlassShell：
+  // 使用苹果精确 `.continuous` G2 连续曲率系数，确保前端渐变遮罩与底层原生 NSGlassEffectView
+  // 的连续圆角折射外边框像素级重合，无接缝、无双层边。
+  const glassGeometry = useMemo(() => {
     const w = boxSize.width;
     const h = boxSize.height;
-    const lip = 12;
-    const r = Math.min(26, Math.max(0, (w - lip * 2) / 2), h);
-    if (w <= lip * 2 || h <= 0) return "";
-    return `M ${lip} 0 H ${w - lip} V ${h - r} Q ${w - lip} ${h} ${w - lip - r} ${h} H ${lip + r} Q ${lip} ${h} ${lip} ${h - r} Z`;
+    const bottomRadius = 26;
+    const k = 1.5286649465560913;
+    const c1Long = 1.0884900093078613;
+    const c2Long = 0.8684070110321045;
+    const p1Short = 0.07491140067577362;
+    const p1Long = 0.6314939856529236;
+    const midShort = 0.16906000673770905;
+    const midLong = 0.3728240132331848;
+    const lip = Math.min(
+      (bottomRadius * 2) / 3,
+      16,
+      w / 6,
+      h / 3,
+    );
+    const cornerCmd = (
+      vx: number,
+      vy: number,
+      ex: number,
+      ey: number,
+      ox: number,
+      oy: number,
+      r: number,
+    ) => {
+      const pt = (u: number, v: number) =>
+        `${(vx + (ex * v + ox * u) * r).toFixed(3)} ${(vy + (ey * v + oy * u) * r).toFixed(3)}`;
+      return [
+        `C ${pt(0, c1Long)} ${pt(0, c2Long)} ${pt(p1Short, p1Long)}`,
+        `C ${pt(midShort, midLong)} ${pt(midLong, midShort)} ${pt(p1Long, p1Short)}`,
+        `C ${pt(c2Long, 0)} ${pt(c1Long, 0)} ${pt(k, 0)}`,
+      ].join(" ");
+    };
+
+    if (w <= lip * 2 || h <= 0) {
+      return { lip: 0, earsPath: "", bodyPath: "", floatingPath: "" };
+    }
+
+    const lipRadius = lip / k;
+    const overlap = Math.min(1, Math.max(0, (w - lip * 2) / 2));
+    const earsPath = [
+      // 左凹弧纯黑耳
+      `M 0 0 L ${(lip + overlap).toFixed(3)} 0 L ${(lip + overlap).toFixed(3)} ${lip.toFixed(3)} L ${lip.toFixed(3)} ${lip.toFixed(3)}`,
+      cornerCmd(lip, 0, 0, 1, -1, 0, lipRadius),
+      "Z",
+      // 右凹弧纯黑耳
+      `M ${(w - lip - overlap).toFixed(3)} 0 L ${w.toFixed(3)} 0`,
+      cornerCmd(w - lip, 0, 1, 0, 0, 1, lipRadius),
+      `L ${(w - lip - overlap).toFixed(3)} ${lip.toFixed(3)} Z`,
+    ].join(" ");
+
+    // 贴顶展开主体（对齐 RoundedRectangle(cornerRadius: 26, style: .continuous) 向上超出裁切）
+    const maxR = Math.min(Math.max(0, (w - lip * 2) / (2 * k)), Math.max(0, h / k));
+    const r = Math.min(bottomRadius, maxR);
+    const ext = r * k;
+    const bodyPath = [
+      `M ${lip.toFixed(3)} 0`,
+      `L ${(w - lip).toFixed(3)} 0`,
+      `L ${(w - lip).toFixed(3)} ${(h - ext).toFixed(3)}`,
+      cornerCmd(w - lip, h, 0, -1, -1, 0, r),
+      `L ${(lip + ext).toFixed(3)} ${h.toFixed(3)}`,
+      cornerCmd(lip, h, 1, 0, 0, -1, r),
+      "Z",
+    ].join(" ");
+
+    // 非贴顶悬浮态全四角 G2 连续曲率主体
+    const fMaxR = Math.min(Math.max(0, w / (2 * k)), Math.max(0, h / (2 * k)));
+    const fr = Math.min(bottomRadius, fMaxR);
+    const fExt = fr * k;
+    const floatingPath = [
+      `M ${fExt.toFixed(3)} 0`,
+      `L ${(w - fExt).toFixed(3)} 0`,
+      cornerCmd(w, 0, -1, 0, 0, 1, fr),
+      `L ${w.toFixed(3)} ${(h - fExt).toFixed(3)}`,
+      cornerCmd(w, h, 0, -1, -1, 0, fr),
+      `L ${fExt.toFixed(3)} ${h.toFixed(3)}`,
+      cornerCmd(0, h, 1, 0, 0, -1, fr),
+      `L 0 ${fExt.toFixed(3)}`,
+      cornerCmd(0, 0, 0, 1, 1, 0, fr),
+      "Z",
+    ].join(" ");
+
+    return { lip, earsPath, bodyPath, floatingPath };
   }, [boxSize.width, boxSize.height]);
 
   async function refreshAgents() {
@@ -1305,17 +1371,26 @@ function Island() {
   };
 
   const glassSvgStops = useMemo(() => {
-    // 液态玻璃展开态背景从上到下平滑渐变：80% -> 0%
-    const topOpacity = 0.8;
-    const floor = 0;
-    const steps = 10;
-    const stops: { offset: string; opacity: number }[] = [];
+    // 1:1 复制 QuotaView AppPreferences.IslandGlassDegree.shadeStops(0.45, floorOpacity: 0.18)
+    const degree = 0.45;
+    const floor = 0.18;
+    const u = (0.8 - degree) / 0.6;
+    const blackEnd = 0.06 + Math.pow(u, 1.35) * 0.64;
+    const fadeEnd = 0.68 + u * 0.30;
+    const exponent = 2.0 - u * 0.6;
+    const steps = 24;
+    const stops: { offset: string; opacity: number }[] = [
+      { offset: "0%", opacity: 1 },
+    ];
     for (let i = 0; i <= steps; i++) {
       const t = i / steps;
       const smooth = t * t * (3 - 2 * t);
-      const opacity = floor + (topOpacity - floor) * (1 - smooth);
-      stops.push({ offset: `${(t * 100).toFixed(1)}%`, opacity });
+      const weight = Math.pow(1 - smooth, exponent);
+      const opacity = floor + (1 - floor) * weight;
+      const location = blackEnd + (fadeEnd - blackEnd) * t;
+      stops.push({ offset: `${(location * 100).toFixed(2)}%`, opacity });
     }
+    stops.push({ offset: "100%", opacity: floor });
     return stops;
   }, []);
 
@@ -1370,14 +1445,38 @@ function Island() {
                   />
                 ))}
               </linearGradient>
+              <linearGradient
+                id="islandGlassTopFeather"
+                gradientUnits="userSpaceOnUse"
+                x1="0"
+                y1="0"
+                x2="0"
+                y2={glassGeometry.lip + 12}
+              >
+                <stop offset="0%" stopColor="#000000" stopOpacity={1} />
+                <stop offset="60%" stopColor="#000000" stopOpacity={1} />
+                <stop offset="100%" stopColor="#000000" stopOpacity={0} />
+              </linearGradient>
+              <clipPath id="islandGlassBodyClip">
+                <path d={glassGeometry.bodyPath} />
+              </clipPath>
             </defs>
           )}
           {edge === "top" && !dragging ? (
             isGlass && expanded ? (
               <>
-                {/* 对齐 QuotaView IslandLiquidGlassShell：不画任何假白色 SVG stroke，完整透出原生 NSGlassEffectView 折射边框 */}
-                <path d={glassBodyPath} fill="url(#islandGlassFill)" stroke="none" />
-                <path d={glassTopEarsPath} fill="rgba(0,0,0,0.8)" stroke="none" />
+                {/* 1:1 对齐 QuotaView IslandLiquidGlassShell：不画任何假白色 SVG stroke，完整透出底层原生 NSGlassEffectView 折射外边框 */}
+                <g clipPath="url(#islandGlassBodyClip)">
+                  <path d={glassGeometry.bodyPath} fill="url(#islandGlassFill)" stroke="none" />
+                  <rect
+                    x={glassGeometry.lip}
+                    y={0}
+                    width={Math.max(0, boxSize.width - glassGeometry.lip * 2)}
+                    height={glassGeometry.lip + 12}
+                    fill="url(#islandGlassTopFeather)"
+                  />
+                </g>
+                <path d={glassGeometry.earsPath} fill="#000000" stroke="none" />
               </>
             ) : (
               <path
@@ -1387,6 +1486,12 @@ function Island() {
                 strokeWidth={0.75}
               />
             )
+          ) : isGlass && expanded ? (
+            <path
+              d={glassGeometry.floatingPath}
+              fill="url(#islandGlassFill)"
+              stroke="none"
+            />
           ) : (
             <rect
               x={0.5}
@@ -1395,13 +1500,11 @@ function Island() {
               height={Math.max(1, boxSize.height - 1)}
               rx={expanded ? 26 : Math.min(17, boxSize.height / 2)}
               ry={expanded ? 26 : Math.min(17, boxSize.height / 2)}
-              fill={isGlass && expanded ? "url(#islandGlassFill)" : "#000000"}
+              fill="#000000"
               stroke={
                 dragging
                   ? "rgba(104, 164, 255, 0.72)"
-                  : isGlass && expanded
-                    ? "none"
-                    : "rgba(255,255,255,0.16)"
+                  : "rgba(255,255,255,0.16)"
               }
               strokeWidth={dragging ? 1.25 : 0.75}
             />
@@ -1490,19 +1593,16 @@ function Island() {
                 )}
                 <button
                   type="button"
-                  className={`island-chrome-icon ${pinned ? "is-active" : ""}`}
+                  className={`island-chrome-icon island-pin-btn ${pinned ? "is-active" : ""}`}
                   aria-pressed={pinned}
-                  title={pinned ? "取消固定并收起" : "固定展开"}
-                  aria-label={pinned ? "取消固定并收起" : "固定展开"}
-                  onClick={() => {
-                    if (pinned) {
-                      collapseNow();
-                    } else {
-                      setPinned(true);
-                    }
-                  }}
+                  title={pinned ? "取消固定" : "固定展开"}
+                  aria-label={pinned ? "取消固定" : "固定展开"}
+                  onClick={() => setPinned((v) => !v)}
                 >
-                  <PinIcon size={12} />
+                  <PinIcon
+                    size={12}
+                    className={`island-pin-icon ${pinned ? "is-pinned" : ""}`}
+                  />
                 </button>
                 <button
                   type="button"
@@ -1517,14 +1617,14 @@ function Island() {
                   <button
                     type="button"
                     className="island-chrome-icon"
-                    disabled={completedTaskIds.length === 0}
+                    disabled={clearableTaskIds.length === 0}
                     title={
-                      completedTaskIds.length > 0
-                        ? `清除 ${completedTaskIds.length} 条已完成任务`
-                        : "暂无已完成任务可清除"
+                      clearableTaskIds.length > 0
+                        ? `清除全部 ${clearableTaskIds.length} 条消息`
+                        : "暂无消息可清除"
                     }
-                    aria-label="清除已完成任务"
-                    onClick={clearCompletedTasks}
+                    aria-label="清除全部消息"
+                    onClick={clearAllTasks}
                   >
                     <TrashIcon size={12} />
                   </button>

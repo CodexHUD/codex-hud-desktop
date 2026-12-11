@@ -275,6 +275,17 @@ async fn local(
 const ISLAND_COMPACT_HEIGHT: f64 = 34.0;
 const ISLAND_INITIAL_WIDTH: f64 = 264.0;
 const ISLAND_GLASS_EXPANDED_RADIUS: f64 = 26.0;
+const ISLAND_GLASS_MAX_LIP: f64 = 16.0;
+
+/// 对齐 QuotaView `IslandNotchShape.lipWidth(for:in:)`：
+/// 展开态 bottomRadius = 26 时最大内缩 16pt，为左右 G2 连续凹弧纯黑双耳留出精确空间。
+fn island_glass_lip(width: f64, height: f64) -> f64 {
+    (ISLAND_GLASS_EXPANDED_RADIUS * 2.0 / 3.0)
+        .min(ISLAND_GLASS_MAX_LIP)
+        .min(width / 6.0)
+        .min(height / 3.0)
+        .max(0.0)
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -312,39 +323,64 @@ struct AppAppearance {
 }
 
 #[cfg(target_os = "macos")]
-fn inset_island_glass_view(window: &WebviewWindow, inset_x: f64, top_overshoot: f64) {
-    use objc2_app_kit::NSWindow;
-    let Ok(ns_win_ptr) = window.ns_window() else {
-        return;
-    };
-    let native = unsafe { &*ns_win_ptr.cast::<NSWindow>() };
-    let Some(content_view) = native.contentView() else {
-        return;
-    };
-    content_view.setClipsToBounds(true);
-    let bounds = content_view.bounds();
-    let subviews = content_view.subviews();
-    if subviews.count() < 2 {
-        return;
-    }
-    // 对齐 QuotaView IslandLiquidGlassShell：
-    // 底层原生 NSGlassEffectView 左右内缩 12pt（为顶部凹弧纯黑双耳留出空间），
-    // 并向上超出 top_overshoot（26pt）被窗口顶边裁切，保留两侧与底部 26pt 连续圆角的完整原生液态玻璃折射边缘
-    let effect_view = subviews.objectAtIndex(0);
-    let mut frame = bounds;
-    frame.origin.x = inset_x;
-    frame.size.width = (bounds.size.width - inset_x * 2.0).max(0.0);
-    frame.size.height = bounds.size.height + top_overshoot;
-    if content_view.isFlipped() {
-        frame.origin.y = -top_overshoot;
-    } else {
-        frame.origin.y = 0.0;
-    }
-    effect_view.setFrame(frame);
+fn inset_island_glass_view(window: &WebviewWindow, is_top: bool) {
+    use objc2_app_kit::{NSAutoresizingMaskOptions, NSWindow};
+    let win = window.clone();
+    let _ = window.run_on_main_thread(move || {
+        let Ok(ns_win_ptr) = win.ns_window() else {
+            return;
+        };
+        let native = unsafe { &*ns_win_ptr.cast::<NSWindow>() };
+        let Some(content_view) = native.contentView() else {
+            return;
+        };
+        content_view.setClipsToBounds(true);
+        let bounds = content_view.bounds();
+        let subviews = content_view.subviews();
+        let count = subviews.count();
+        if count < 2 {
+            return;
+        }
+        // 精准定位底层 NSGlassEffectView / NSVisualEffectView（兜底 index 0）
+        let mut target = subviews.objectAtIndex(0);
+        for i in 0..count {
+            let view = subviews.objectAtIndex(i);
+            let desc = format!("{:?}", view);
+            if desc.contains("GlassEffect") || desc.contains("VisualEffect") {
+                target = view;
+                break;
+            }
+        }
+        // 对齐 QuotaView IslandLiquidGlassShell：
+        // 1. 清空 autoresizingMask，防止 AppKit 在窗口尺寸变化时把玻璃视图拉回全宽覆盖双耳；
+        // 2. 贴顶时左右内缩 lip（16pt）并向上超出 top_overshoot（26pt）被窗口顶边裁切，
+        //    保留两侧与底部 26pt `.continuous` 连续圆角的完整原生 WindowServer 液态玻璃折射外边框。
+        target.setAutoresizingMask(NSAutoresizingMaskOptions::empty());
+        let inset_x = if is_top {
+            island_glass_lip(bounds.size.width, bounds.size.height)
+        } else {
+            0.0
+        };
+        let top_overshoot = if is_top {
+            ISLAND_GLASS_EXPANDED_RADIUS.max(inset_x)
+        } else {
+            0.0
+        };
+        let mut frame = bounds;
+        frame.origin.x = inset_x;
+        frame.size.width = (bounds.size.width - inset_x * 2.0).max(0.0);
+        frame.size.height = bounds.size.height + top_overshoot;
+        if content_view.isFlipped() {
+            frame.origin.y = -top_overshoot;
+        } else {
+            frame.origin.y = 0.0;
+        }
+        target.setFrame(frame);
+    });
 }
 
 #[cfg(not(target_os = "macos"))]
-fn inset_island_glass_view(_window: &WebviewWindow, _inset_x: f64, _top_overshoot: f64) {}
+fn inset_island_glass_view(_window: &WebviewWindow, _is_top: bool) {}
 
 impl AppAppearance {
     fn load(file: PathBuf) -> Self {
@@ -416,7 +452,7 @@ impl AppAppearance {
         }
     }
 
-    fn apply_island(&self, window: &WebviewWindow, theme: AppTheme, expanded: bool) {
+    fn apply_island(&self, window: &WebviewWindow, theme: AppTheme, expanded: bool, edge: IslandEdge) {
         // 收起态始终关闭原生玻璃效果，避免 notchPath 双耳外侧露出半透明玻璃块
         let enable_glass = theme == AppTheme::Glass && expanded;
         let radius = if enable_glass {
@@ -425,11 +461,21 @@ impl AppAppearance {
             0.0
         };
         let key = (enable_glass, radius.round() as u32);
-        if let Ok(mut applied) = self.island_applied.lock() {
+        let unchanged = if let Ok(mut applied) = self.island_applied.lock() {
             if *applied == Some(key) {
-                return;
+                true
+            } else {
+                *applied = Some(key);
+                false
             }
-            *applied = Some(key);
+        } else {
+            false
+        };
+        if unchanged {
+            if enable_glass {
+                inset_island_glass_view(window, edge == IslandEdge::Top);
+            }
+            return;
         }
         let _ = window.set_theme(Some(Theme::Dark));
         if enable_glass {
@@ -444,7 +490,7 @@ impl AppAppearance {
                     .radius(radius)
                     .build(),
             );
-            inset_island_glass_view(window, 12.0, ISLAND_GLASS_EXPANDED_RADIUS);
+            inset_island_glass_view(window, edge == IslandEdge::Top);
         } else {
             let _ = window.set_effects(None);
         }
@@ -769,16 +815,7 @@ fn position_island(
         window.set_size(tauri::LogicalSize::new(width, total_height))?;
         window.set_position(PhysicalPosition::new(left, top))?;
         if glass && expanded {
-            let is_top = edge == IslandEdge::Top;
-            inset_island_glass_view(
-                window,
-                if is_top { 12.0 } else { 0.0 },
-                if is_top {
-                    ISLAND_GLASS_EXPANDED_RADIUS
-                } else {
-                    0.0
-                },
-            );
+            inset_island_glass_view(window, edge == IslandEdge::Top);
         }
         if let Ok(mut b) = bounds.lock() {
             b.left = f64::from(left);
@@ -912,7 +949,7 @@ fn island_size(
         theme == AppTheme::Glass,
     )
     .map_err(|e| e.to_string())?;
-    appearance.apply_island(&window, theme, expanded);
+    appearance.apply_island(&window, theme, expanded, layout.edge);
     Ok(layout)
 }
 
@@ -1000,7 +1037,7 @@ fn island_drag_end(
         theme == AppTheme::Glass,
     )
     .map_err(|e| e.to_string())?;
-    appearance.apply_island(&window, theme, false);
+    appearance.apply_island(&window, theme, false, layout.edge);
     Ok(layout)
 }
 
@@ -1033,7 +1070,7 @@ fn island_reset_position(
         theme == AppTheme::Glass,
     )
     .map_err(|e| e.to_string())?;
-    appearance.apply_island(&island, theme, snapshot.expanded);
+    appearance.apply_island(&island, theme, snapshot.expanded, layout.edge);
     let _ = island.emit("island-layout", layout);
     Ok(layout)
 }
@@ -1061,6 +1098,7 @@ fn set_app_appearance(
 
     if let Some(island) = app.get_webview_window("island") {
         let snapshot = tracker.bounds.lock().map(|b| *b).unwrap_or_default();
+        let mut current_edge = snapshot.edge;
         if (prev == AppTheme::Glass) != (theme == AppTheme::Glass) {
             if let Ok(layout) = position_island(
                 &island,
@@ -1072,10 +1110,11 @@ fn set_app_appearance(
                 snapshot.expanded,
                 theme == AppTheme::Glass,
             ) {
+                current_edge = layout.edge;
                 let _ = island.emit("island-layout", layout);
             }
         }
-        appearance.apply_island(&island, theme, snapshot.expanded);
+        appearance.apply_island(&island, theme, snapshot.expanded, current_edge);
         let _ = island.emit(
             "appearance-changed",
             AppearanceSyncEvent {
@@ -1461,7 +1500,7 @@ fn main() {
             .build()?;
             let inset = native_island(&island)?;
             app.manage(IslandInset(inset));
-            position_island(
+            let initial_layout = position_island(
                 &island,
                 &bounds,
                 initial_anchor,
@@ -1471,7 +1510,7 @@ fn main() {
                 false,
                 initial_theme == AppTheme::Glass,
             )?;
-            appearance.apply_island(&island, initial_theme, false);
+            appearance.apply_island(&island, initial_theme, false, initial_layout.edge);
             app.manage(appearance);
             island.show()?;
             spawn_island_hover_tracker(

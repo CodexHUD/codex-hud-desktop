@@ -80,7 +80,7 @@ export function buildIslandTasks(params: {
     if (session.archived) continue;
     const approval = approvalBySession.get(session.id);
     const dismissed = dismissedAt[session.id];
-    if (dismissed && !approval && session.status !== "running" && session.updatedAt <= dismissed) {
+    if (dismissed && !approval && session.updatedAt <= dismissed) {
       continue;
     }
 
@@ -160,7 +160,7 @@ export function buildIslandTasks(params: {
   for (const nt of nativeTasks) {
     const dismissed = dismissedAt[nt.id];
     const isActive = nt.status === "thinking" || nt.status === "working";
-    if (dismissed && !isActive && nt.updatedAt <= dismissed) continue;
+    if (dismissed && nt.updatedAt <= dismissed) continue;
     if (items.some((item) => item.id === nt.id)) continue;
     // 若工作台已有同 Agent 同标题且更新时间非常接近的会话，避免重复展示
     const titleKey = `${nt.agent}:${nt.title.trim()}`;

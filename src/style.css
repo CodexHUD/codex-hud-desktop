@@ -5962,6 +5962,15 @@ button.agent-switch[aria-checked="true"] > span {
   transform: rotate(180deg);
 }
 
+.island-pin-icon {
+  transform: rotate(0deg);
+  transition: transform 160ms ease;
+}
+
+.island-pin-icon.is-pinned {
+  transform: rotate(-45deg);
+}
+
 .island-quota-capsule {
   padding: 0 9px 0 7px;
   gap: 6px;
@@ -6472,6 +6481,10 @@ button.agent-switch[aria-checked="true"] > span {
 .island-notch-wrap.is-glass {
   background: transparent;
   overflow: visible;
+}
+
+.island-shell.is-glass.is-top-attached.is-expanded .island-content {
+  width: calc(100% - 32px);
 }
 
 .island-shell.is-glass.is-expanded .island-dashboard,
