@@ -1090,10 +1090,9 @@ function Island() {
           footer.offsetHeight +
           gap +
           parseFloat(padding.paddingTop) +
-          parseFloat(padding.paddingBottom) +
-          8,
+          parseFloat(padding.paddingBottom),
       );
-      setPanelHeight(Math.max(156, Math.min(540, measured)));
+      setPanelHeight(Math.max(120, Math.min(540, measured)));
     };
     updateHeight();
     const observer = new ResizeObserver(updateHeight);
@@ -1357,24 +1356,40 @@ function Island() {
                   />
                 ))}
               </linearGradient>
-              <linearGradient id="islandGlassStroke" x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0%" stopColor="#ffffff" stopOpacity={0.28} />
-                <stop offset="50%" stopColor="#ffffff" stopOpacity={0.12} />
-                <stop offset="100%" stopColor="#ffffff" stopOpacity={0.26} />
+              <linearGradient id="islandGlassStroke" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#ffffff" stopOpacity={0.14} />
+                <stop offset="45%" stopColor="#d8e8ff" stopOpacity={0.28} />
+                <stop offset="82%" stopColor="#eef6ff" stopOpacity={0.56} />
+                <stop offset="100%" stopColor="#ffffff" stopOpacity={0.72} />
+              </linearGradient>
+              <linearGradient id="islandGlassInnerGlow" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#ffffff" stopOpacity={0.0} />
+                <stop offset="65%" stopColor="#cce4ff" stopOpacity={0.1} />
+                <stop offset="100%" stopColor="#ffffff" stopOpacity={0.22} />
               </linearGradient>
             </defs>
           )}
           {edge === "top" && !dragging ? (
-            <path
-              d={notchPath}
-              fill={isGlass && expanded ? "url(#islandGlassFill)" : "#000000"}
-              stroke={
-                isGlass && expanded
-                  ? "url(#islandGlassStroke)"
-                  : "rgba(255,255,255,0.14)"
-              }
-              strokeWidth={isGlass && expanded ? 0.85 : 0.75}
-            />
+            <>
+              <path
+                d={notchPath}
+                fill={isGlass && expanded ? "url(#islandGlassFill)" : "#000000"}
+                stroke={
+                  isGlass && expanded
+                    ? "url(#islandGlassStroke)"
+                    : "rgba(255,255,255,0.14)"
+                }
+                strokeWidth={isGlass && expanded ? 1.35 : 0.75}
+              />
+              {isGlass && expanded && (
+                <path
+                  d={notchPath}
+                  fill="none"
+                  stroke="url(#islandGlassInnerGlow)"
+                  strokeWidth={2.6}
+                />
+              )}
+            </>
           ) : (
             <rect
               x={0.5}

@@ -216,10 +216,9 @@ export function buildIslandTasks(params: {
       case "working":
       case "thinking":
         return 1;
-      case "error":
-        return 2;
       default:
-        return 3;
+        // 已完成与已中断统一按最新更新时间倒序，确保最新任务永远在最上面
+        return 2;
     }
   };
 
@@ -252,6 +251,7 @@ export function IslandTaskList({
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
   const visibleTasks = useMemo(() => tasks.slice(0, 12), [tasks]);
+  // 默认高亮最新置顶任务（无论进行中还是刚刚完成，均展示 QuotaView 同款边框特效）
   const activeSelectedId = useMemo(() => {
     if (selectedId && visibleTasks.some((t) => t.id === selectedId)) {
       return selectedId;
@@ -309,10 +309,8 @@ export function IslandTaskList({
             onMouseEnter={() => setHoveredId(task.id)}
             onMouseLeave={() => setHoveredId((prev) => (prev === task.id ? null : prev))}
             onClick={() => {
+              // 点击卡片仅切换选中高亮，不激活打开主桌面应用
               setSelectedId(task.id);
-              if (!task.isNativeExternal) {
-                onOpenSession(task.session.id);
-              }
             }}
           >
             {/* 对齐 QuotaView：仅选中焦点活跃卡片显示进度特效，避免满屏噪点杂乱 */}

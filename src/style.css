@@ -3314,7 +3314,7 @@ button.agent-switch[aria-checked="true"] > span {
   max-height: 100%;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
   min-height: 0;
 }
 
@@ -6042,28 +6042,29 @@ button.agent-switch[aria-checked="true"] > span {
     border-color 140ms ease;
 }
 
-/* 对齐 QuotaView 图 2：仅选中焦点卡片显示柔和精致的发光流光边框，非选中卡保持极简干净 */
+/* 对齐 QuotaView 图 1：最新/选中卡片（含任务完成态）显示冰蓝→浅天蓝→淡紫罗兰发光流光边框 */
 .island-task-card.is-selected::after {
   content: "";
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  padding: 1.25px;
+  padding: 1.5px;
   pointer-events: none;
   z-index: 2;
   background-size: 220% 220%;
   background-image: linear-gradient(
-    110deg,
-    rgba(96, 186, 255, 0.88) 0%,
-    rgba(136, 162, 255, 0.85) 48%,
-    rgba(92, 208, 255, 0.88) 100%
+    105deg,
+    rgba(72, 184, 255, 0.96) 0%,
+    rgba(138, 212, 255, 0.96) 36%,
+    rgba(164, 152, 255, 0.92) 72%,
+    rgba(72, 184, 255, 0.96) 100%
   );
   -webkit-mask:
     linear-gradient(#000 0 0) content-box,
     linear-gradient(#000 0 0);
   -webkit-mask-composite: xor;
   mask-composite: exclude;
-  animation: islandBorderFlow 5.5s ease-in-out infinite;
+  animation: islandBorderFlow 4.8s ease-in-out infinite;
 }
 
 .island-task-card.is-selected.is-awaitingConfirmation::after {
@@ -6417,14 +6418,14 @@ button.agent-switch[aria-checked="true"] > span {
   color: #ffb4b0;
 }
 
-/* 灵动岛底部栏（对齐 QuotaView 截图） */
+/* 灵动岛底部栏（对齐 QuotaView 紧凑间距） */
 .island-footer {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 6px 4px 2px;
-  min-height: 30px;
+  padding: 2px 4px 0;
+  min-height: 26px;
 }
 
 .island-footer-count {
@@ -6482,7 +6483,7 @@ button.agent-switch[aria-checked="true"] > span {
 }
 
 .island-shell.is-glass.is-expanded .island-dashboard {
-  padding: 6px 14px 12px;
+  padding: 4px 14px 8px;
 }
 
 .island-shell.is-glass .island-token-pill {
@@ -6746,7 +6747,7 @@ button.agent-switch[aria-checked="true"] > span {
 }
 
 .island-shell.is-glass .island-footer {
-  padding-top: 8px;
+  padding-top: 2px;
   border-top: none;
 }
 
