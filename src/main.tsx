@@ -600,7 +600,38 @@ function Island() {
   const [autoPopped, setAutoPopped] = useState(false);
   const [islandView, setIslandView] = useState<"tasks" | "usage">("tasks");
   const [attentionOnly, setAttentionOnly] = useState(false);
-  const [dismissedAt, setDismissedAt] = useState<Record<string, number>>({});
+  const [dismissedAt, setDismissedAt] = useState<Record<string, number>>(() => {
+    try {
+      const raw = localStorage.getItem("codexhud.island.dismissedTasks.v1");
+      if (!raw) return {};
+      const parsed = JSON.parse(raw) as Record<string, number>;
+      const cutoff = Date.now() - 7 * 24 * 60 * 60 * 1000;
+      const cleaned: Record<string, number> = {};
+      for (const [k, v] of Object.entries(parsed)) {
+        if (typeof v === "number" && v > cutoff) cleaned[k] = v;
+      }
+      return cleaned;
+    } catch {
+      return {};
+    }
+  });
+  const persistDismissed = useCallback(
+    (updater: (prev: Record<string, number>) => Record<string, number>) => {
+      setDismissedAt((prev) => {
+        const next = updater(prev);
+        try {
+          localStorage.setItem(
+            "codexhud.island.dismissedTasks.v1",
+            JSON.stringify(next),
+          );
+        } catch {
+          // ignore storage quota errors
+        }
+        return next;
+      });
+    },
+    [],
+  );
   const [range, setRange] = useState<UsageRange>("24h");
   const history = useTokenHistory(expanded && islandView === "usage", range);
   const [now, setNow] = useState(Date.now);
@@ -1044,24 +1075,25 @@ function Island() {
   useLayoutEffect(() => {
     const inner = scrollInnerRef.current;
     const footer = footerRef.current;
-    const strip = wrapRef.current?.querySelector(".island-header, .island-row");
-    const dashboard = footer?.closest(".island-dashboard");
+    const strip = wrapRef.current?.querySelector(".island-header, .island-row") as HTMLElement | null;
+    const dashboard = footer?.closest(".island-dashboard") as HTMLElement | null;
     if (!expanded || !inner || !footer || !strip || !dashboard) return;
     const updateHeight = () => {
       const padding = getComputedStyle(dashboard);
       const gap = footer.parentElement
         ? parseFloat(getComputedStyle(footer.parentElement).rowGap) || 0
         : 0;
+      // 使用 offsetHeight / scrollHeight 避免 CSS 动画 transform 导致高度测小截断卡片
       const measured = Math.ceil(
-        strip.getBoundingClientRect().height +
-          inner.getBoundingClientRect().height +
-          footer.getBoundingClientRect().height +
+        strip.offsetHeight +
+          inner.scrollHeight +
+          footer.offsetHeight +
           gap +
           parseFloat(padding.paddingTop) +
           parseFloat(padding.paddingBottom) +
-          4,
+          8,
       );
-      setPanelHeight(Math.max(150, Math.min(540, measured)));
+      setPanelHeight(Math.max(156, Math.min(540, measured)));
     };
     updateHeight();
     const observer = new ResizeObserver(updateHeight);
@@ -1122,16 +1154,16 @@ function Island() {
 
   const completedTaskIds = useMemo(
     () =>
-      visibleTasks
+      allTasks
         .filter((t) => t.visualState === "completed")
         .map((t) => t.id),
-    [visibleTasks],
+    [allTasks],
   );
 
   const clearCompletedTasks = () => {
     if (!completedTaskIds.length) return;
     const ts = Date.now();
-    setDismissedAt((prev) => {
+    persistDismissed((prev) => {
       const next = { ...prev };
       for (const id of completedTaskIds) {
         next[id] = ts;
@@ -1295,8 +1327,14 @@ function Island() {
                 aria-hidden="true"
               >
                 <path
-                  d={`M 0 0 L 18 0 L 18 16 Q 16 4 0 0 Z M ${Math.max(40, boxSize.width) - 18} 0 L ${Math.max(40, boxSize.width)} 0 Q ${Math.max(40, boxSize.width) - 16} 4 ${Math.max(40, boxSize.width) - 18} 16 Z`}
-                  fill="#000000"
+                  d={`M 0 0 Q 12 0 12 12 L 12 16 L 0 16 Z M ${Math.max(40, boxSize.width)} 0 Q ${Math.max(40, boxSize.width) - 12} 0 ${Math.max(40, boxSize.width) - 12} 12 L ${Math.max(40, boxSize.width) - 12} 16 L ${Math.max(40, boxSize.width)} 16 Z`}
+                  fill="rgba(0, 0, 0, 0.28)"
+                />
+                <path
+                  d={`M 0 0.5 Q 11.5 0.5 11.5 14 M ${Math.max(40, boxSize.width)} 0.5 Q ${Math.max(40, boxSize.width) - 11.5} 0.5 ${Math.max(40, boxSize.width) - 11.5} 14`}
+                  fill="none"
+                  stroke="rgba(255, 255, 255, 0.2)"
+                  strokeWidth={0.85}
                 />
               </svg>
             )}
@@ -1486,7 +1524,10 @@ function Island() {
                           });
                         }}
                         onDismissTask={(sid) =>
-                          setDismissedAt((prev) => ({ ...prev, [sid]: Date.now() }))
+                          persistDismissed((prev) => ({
+                            ...prev,
+                            [sid]: Date.now(),
+                          }))
                         }
                       />
                     ) : (
