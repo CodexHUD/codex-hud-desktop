@@ -72,6 +72,7 @@ import { ComposerUsageDock } from "./components/ComposerUsageDock";
 import { SshWorkspaceDialog } from "./components/SshWorkspaceDialog";
 import { ToolActivityGroup } from "./components/ToolActivityGroup";
 import { useTimelineFollow } from "./components/useTimelineFollow";
+import { TurnNavigator } from "./components/TurnNavigator";
 import { WorkbenchPanelHandle, useWorkbenchPanelWidth } from "./components/WorkbenchPanelHandle";
 import {
   SidebarContextMenu,
@@ -4148,6 +4149,10 @@ function WorkspaceApp() {
               ) : (
                 <>
                   <div className="timeline-wrap">
+                    <TurnNavigator
+                      messages={messages}
+                      viewportRef={timeline.viewport}
+                    />
                     <div
                       ref={timeline.viewport}
                       className="timeline"

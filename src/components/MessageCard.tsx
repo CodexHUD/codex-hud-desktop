@@ -185,7 +185,11 @@ export default function MessageCard({
           : "Agent"
         : "运行错误";
   return (
-    <article className={`message ${role}`} aria-label={name}>
+    <article
+      className={`message ${role}`}
+      aria-label={name}
+      data-turn-anchor={role === "user" ? message.id : undefined}
+    >
       {role !== "user" && (
         <header>
           {mark}
