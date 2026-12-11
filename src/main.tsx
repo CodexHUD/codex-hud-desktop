@@ -1236,7 +1236,14 @@ function Island() {
     };
 
     if (w <= lip * 2 || h <= 0) {
-      return { lip: 0, earsPath: "", bodyPath: "", floatingPath: "" };
+      return {
+        lip: 0,
+        earsPath: "",
+        bodyPath: "",
+        fullNotchPath: "",
+        fullNotchRimPath: "",
+        floatingPath: "",
+      };
     }
 
     const lipRadius = lip / k;
@@ -1252,7 +1259,7 @@ function Island() {
       `L ${(w - lip - overlap).toFixed(3)} ${lip.toFixed(3)} Z`,
     ].join(" ");
 
-    // 贴顶展开主体（对齐 RoundedRectangle(cornerRadius: 26, style: .continuous) 向上超出裁切）
+    // 贴顶展开主体
     const maxR = Math.min(Math.max(0, (w - lip * 2) / (2 * k)), Math.max(0, h / k));
     const r = Math.min(bottomRadius, maxR);
     const ext = r * k;
@@ -1264,6 +1271,32 @@ function Island() {
       `L ${(lip + ext).toFixed(3)} ${h.toFixed(3)}`,
       cornerCmd(lip, h, 1, 0, 0, -1, r),
       "Z",
+    ].join(" ");
+
+    // 双耳一体化液态玻璃完整封闭轮廓（与 Rust CAShapeLayer mask 1:1 像素对齐）
+    const fullNotchPath = [
+      "M 0 0",
+      `L ${w.toFixed(3)} 0`,
+      cornerCmd(w - lip, 0, 1, 0, 0, 1, lipRadius),
+      `L ${(w - lip).toFixed(3)} ${(h - ext).toFixed(3)}`,
+      cornerCmd(w - lip, h, 0, -1, -1, 0, r),
+      `L ${(lip + ext).toFixed(3)} ${h.toFixed(3)}`,
+      cornerCmd(lip, h, 1, 0, 0, -1, r),
+      `L ${lip.toFixed(3)} ${lip.toFixed(3)}`,
+      cornerCmd(lip, 0, 0, 1, -1, 0, lipRadius),
+      "Z",
+    ].join(" ");
+
+    // 开放光学高光外描边（顶边敞开衔接菜单栏，从右凹弧双耳顺延至底边和左凹弧双耳）
+    const fullNotchRimPath = [
+      `M ${w.toFixed(3)} 0.5`,
+      cornerCmd(w - lip, 0.5, 1, 0, 0, 1, lipRadius),
+      `L ${(w - lip - 0.35).toFixed(3)} ${(h - ext).toFixed(3)}`,
+      cornerCmd(w - lip - 0.35, h - 0.35, 0, -1, -1, 0, Math.max(0, r - 0.35)),
+      `L ${(lip + ext).toFixed(3)} ${(h - 0.35).toFixed(3)}`,
+      cornerCmd(lip + 0.35, h - 0.35, 1, 0, 0, -1, Math.max(0, r - 0.35)),
+      `L ${(lip + 0.35).toFixed(3)} ${lip.toFixed(3)}`,
+      cornerCmd(lip, 0.5, 0, 1, -1, 0, lipRadius),
     ].join(" ");
 
     // 非贴顶悬浮态全四角 G2 连续曲率主体
@@ -1283,7 +1316,14 @@ function Island() {
       "Z",
     ].join(" ");
 
-    return { lip, earsPath, bodyPath, floatingPath };
+    return {
+      lip,
+      earsPath,
+      bodyPath,
+      fullNotchPath,
+      fullNotchRimPath,
+      floatingPath,
+    };
   }, [boxSize.width, boxSize.height]);
 
   async function refreshAgents() {
@@ -1391,28 +1431,17 @@ function Island() {
   };
 
   const glassSvgStops = useMemo(() => {
-    // 1:1 复制 QuotaView AppPreferences.IslandGlassDegree.shadeStops(0.45, floorOpacity: 0.18)
-    const degree = 0.45;
-    const floor = 0.18;
-    const u = (0.8 - degree) / 0.6;
-    const blackEnd = 0.06 + Math.pow(u, 1.35) * 0.64;
-    const fadeEnd = 0.68 + u * 0.30;
-    const exponent = 2.0 - u * 0.6;
-    const steps = 24;
-    const stops: { offset: string; opacity: number }[] = [
-      { offset: "0%", opacity: 1 },
+    // 悬浮通透、透视下层：仅保留极轻薄的暗玻璃微染层，确保底层窗口与桌面内容真实折射透出
+    const tint = Math.min(0.55, Math.max(0, islandPrefs.islandGlassTint));
+    const topOpacity = 0.06 + tint * 0.25;
+    const midOpacity = 0.03 + tint * 0.18;
+    const floorOpacity = 0.01 + tint * 0.12;
+    return [
+      { offset: "0%", opacity: Number(topOpacity.toFixed(3)) },
+      { offset: "45%", opacity: Number(midOpacity.toFixed(3)) },
+      { offset: "100%", opacity: Number(floorOpacity.toFixed(3)) },
     ];
-    for (let i = 0; i <= steps; i++) {
-      const t = i / steps;
-      const smooth = t * t * (3 - 2 * t);
-      const weight = Math.pow(1 - smooth, exponent);
-      const opacity = floor + (1 - floor) * weight;
-      const location = blackEnd + (fadeEnd - blackEnd) * t;
-      stops.push({ offset: `${(location * 100).toFixed(2)}%`, opacity });
-    }
-    stops.push({ offset: "100%", opacity: floor });
-    return stops;
-  }, []);
+  }, [islandPrefs.islandGlassTint]);
 
   const topNotchAttached = edge === "top" && !dragging;
 
@@ -1460,57 +1489,51 @@ function Island() {
                   <stop
                     key={idx}
                     offset={s.offset}
-                    stopColor="#000000"
+                    stopColor="#06080f"
                     stopOpacity={s.opacity}
                   />
                 ))}
               </linearGradient>
-              <linearGradient
-                id="islandGlassTopFeather"
-                gradientUnits="userSpaceOnUse"
-                x1="0"
-                y1="0"
-                x2="0"
-                y2={glassGeometry.lip + 12}
-              >
-                <stop offset="0%" stopColor="#000000" stopOpacity={1} />
-                <stop offset="60%" stopColor="#000000" stopOpacity={1} />
-                <stop offset="100%" stopColor="#000000" stopOpacity={0} />
+              <linearGradient id="islandGlassRim" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#ffffff" stopOpacity={0.28} />
+                <stop offset="40%" stopColor="#ffffff" stopOpacity={0.14} />
+                <stop offset="100%" stopColor="#ffffff" stopOpacity={0.08} />
               </linearGradient>
-              <clipPath id="islandGlassBodyClip">
-                <path d={glassGeometry.bodyPath} />
-              </clipPath>
             </defs>
           )}
-          {edge === "top" && !dragging ? (
-            isGlass && expanded ? (
+          {isGlass && expanded ? (
+            edge === "top" && !dragging ? (
+              /* 双耳一体化液态玻璃：主体与左右凹弧双耳均为通透液态玻璃，完整透视下层并带连续折射高光外描边 */
               <>
-                {/* 1:1 对齐 QuotaView IslandLiquidGlassShell：不画任何假白色 SVG stroke，完整透出底层原生 NSGlassEffectView 折射外边框 */}
-                <g clipPath="url(#islandGlassBodyClip)">
-                  <path d={glassGeometry.bodyPath} fill="url(#islandGlassFill)" stroke="none" />
-                  <rect
-                    x={glassGeometry.lip}
-                    y={0}
-                    width={Math.max(0, boxSize.width - glassGeometry.lip * 2)}
-                    height={glassGeometry.lip + 12}
-                    fill="url(#islandGlassTopFeather)"
-                  />
-                </g>
-                <path d={glassGeometry.earsPath} fill="#000000" stroke="none" />
+                <path
+                  d={glassGeometry.fullNotchPath}
+                  fill="url(#islandGlassFill)"
+                  stroke="none"
+                />
+                <path
+                  d={glassGeometry.fullNotchRimPath}
+                  fill="none"
+                  stroke="url(#islandGlassRim)"
+                  strokeWidth={0.9}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
               </>
             ) : (
+              /* 非贴顶悬浮通透态：四边完整 G2 连续曲率外框 */
               <path
-                d={notchPath}
-                fill="#000000"
-                stroke="rgba(255,255,255,0.14)"
-                strokeWidth={0.75}
+                d={glassGeometry.floatingPath}
+                fill="url(#islandGlassFill)"
+                stroke="url(#islandGlassRim)"
+                strokeWidth={0.85}
               />
             )
-          ) : isGlass && expanded ? (
+          ) : edge === "top" && !dragging ? (
             <path
-              d={glassGeometry.floatingPath}
-              fill="url(#islandGlassFill)"
-              stroke="none"
+              d={notchPath}
+              fill="#000000"
+              stroke="rgba(255,255,255,0.14)"
+              strokeWidth={0.75}
             />
           ) : (
             <rect

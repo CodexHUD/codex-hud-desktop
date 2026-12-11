@@ -310,32 +310,16 @@ export function applyPreferencesToDocument(prefs: AppPreferences) {
  * 让底层原生 NSGlassEffectView 真实折射透出。
  */
 export function buildIslandGlassGradient(
-  degreeRaw = 0.45,
+  _degreeRaw = 0.45,
   floorRaw = 0,
 ): string {
-  const d = Number.isFinite(degreeRaw)
-    ? Math.min(0.8, Math.max(0.2, degreeRaw))
-    : 0.45;
-  const floor = Number.isFinite(floorRaw)
+  const tint = Number.isFinite(floorRaw)
     ? Math.min(0.55, Math.max(0, floorRaw))
     : 0;
-  const topOpacity = 0.8;
-  const u = (0.8 - d) / 0.6;
-  const blackEnd = 0.06 + Math.pow(u, 1.35) * 0.64;
-  const fadeEnd = 0.68 + u * 0.3;
-  const exponent = 2.0 - u * 0.6;
-  const steps = 16;
-  const stops: string[] = [`rgba(0, 0, 0, ${topOpacity}) 0%`];
-  for (let i = 0; i <= steps; i++) {
-    const t = i / steps;
-    const smooth = t * t * (3 - 2 * t);
-    const weight = Math.pow(1 - smooth, exponent);
-    const opacity = floor + (topOpacity - floor) * weight;
-    const loc = (blackEnd + (fadeEnd - blackEnd) * t) * 100;
-    stops.push(`rgba(0, 0, 0, ${opacity.toFixed(3)}) ${loc.toFixed(2)}%`);
-  }
-  stops.push(`rgba(0, 0, 0, ${floor.toFixed(3)}) 100%`);
-  return `linear-gradient(180deg, ${stops.join(", ")})`;
+  const topOpacity = 0.06 + tint * 0.25;
+  const midOpacity = 0.03 + tint * 0.18;
+  const bottomOpacity = 0.01 + tint * 0.12;
+  return `linear-gradient(180deg, rgba(6, 8, 15, ${topOpacity.toFixed(3)}) 0%, rgba(6, 8, 15, ${midOpacity.toFixed(3)}) 45%, rgba(6, 8, 15, ${bottomOpacity.toFixed(3)}) 100%)`;
 }
 
 export const isMac =

@@ -323,7 +323,200 @@ struct AppAppearance {
 }
 
 #[cfg(target_os = "macos")]
-fn inset_island_glass_view(window: &WebviewWindow, is_top: bool) {
+mod macos_glass_mask {
+    use std::ffi::{c_char, c_void};
+
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    pub struct CGPoint {
+        pub x: f64,
+        pub y: f64,
+    }
+
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    pub struct CGSize {
+        pub width: f64,
+        pub height: f64,
+    }
+
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    pub struct CGRect {
+        pub origin: CGPoint,
+        pub size: CGSize,
+    }
+
+    #[link(name = "CoreGraphics", kind = "framework")]
+    extern "C" {
+        fn CGPathCreateMutable() -> *mut c_void;
+        fn CGPathMoveToPoint(path: *mut c_void, m: *const c_void, x: f64, y: f64);
+        fn CGPathAddLineToPoint(path: *mut c_void, m: *const c_void, x: f64, y: f64);
+        fn CGPathAddCurveToPoint(
+            path: *mut c_void,
+            m: *const c_void,
+            cp1x: f64,
+            cp1y: f64,
+            cp2x: f64,
+            cp2y: f64,
+            x: f64,
+            y: f64,
+        );
+        fn CGPathCloseSubpath(path: *mut c_void);
+        fn CGPathRelease(path: *const c_void);
+    }
+
+    #[link(name = "objc")]
+    extern "C" {
+        fn objc_getClass(name: *const c_char) -> *mut c_void;
+        fn sel_registerName(name: *const c_char) -> *mut c_void;
+        fn objc_msgSend();
+    }
+
+    #[inline]
+    unsafe fn msg0_ptr(obj: *mut c_void, sel: *mut c_void) -> *mut c_void {
+        let f: unsafe extern "C" fn(*mut c_void, *mut c_void) -> *mut c_void =
+            std::mem::transmute(objc_msgSend as *const ());
+        f(obj, sel)
+    }
+
+    #[inline]
+    unsafe fn msg1_ptr(obj: *mut c_void, sel: *mut c_void, arg: *mut c_void) {
+        let f: unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void) =
+            std::mem::transmute(objc_msgSend as *const ());
+        f(obj, sel, arg);
+    }
+
+    #[inline]
+    unsafe fn msg1_bool(obj: *mut c_void, sel: *mut c_void, arg: bool) {
+        let f: unsafe extern "C" fn(*mut c_void, *mut c_void, bool) =
+            std::mem::transmute(objc_msgSend as *const ());
+        f(obj, sel, arg);
+    }
+
+    #[inline]
+    unsafe fn msg1_rect(obj: *mut c_void, sel: *mut c_void, arg: CGRect) {
+        let f: unsafe extern "C" fn(*mut c_void, *mut c_void, CGRect) =
+            std::mem::transmute(objc_msgSend as *const ());
+        f(obj, sel, arg);
+    }
+
+    /// 构造与前端 SVG `fullNotchPath` 1:1 像素对齐的含双耳 G2 连续曲率 CGPath
+    unsafe fn build_notch_cg_path(w: f64, h: f64, lip: f64, bottom_radius: f64, flipped: bool) -> *mut c_void {
+        const K: f64 = 1.5286649465560913;
+        const C1_LONG: f64 = 1.0884900093078613;
+        const C2_LONG: f64 = 0.8684070110321045;
+        const P1_SHORT: f64 = 0.07491140067577362;
+        const P1_LONG: f64 = 0.6314939856529236;
+        const MID_SHORT: f64 = 0.16906000673770905;
+        const MID_LONG: f64 = 0.3728240132331848;
+
+        let map_y = |y: f64| if flipped { y } else { h - y };
+        let path = CGPathCreateMutable();
+        if path.is_null() {
+            return path;
+        }
+
+        let add_corner = |vx: f64, vy: f64, ex: f64, ey: f64, ox: f64, oy: f64, r: f64| {
+            let pt = |u: f64, v: f64| {
+                (
+                    vx + (ex * v + ox * u) * r,
+                    map_y(vy + (ey * v + oy * u) * r),
+                )
+            };
+            let (c1x, c1y) = pt(0.0, C1_LONG);
+            let (c2x, c2y) = pt(0.0, C2_LONG);
+            let (p1x, p1y) = pt(P1_SHORT, P1_LONG);
+            CGPathAddCurveToPoint(path, std::ptr::null(), c1x, c1y, c2x, c2y, p1x, p1y);
+
+            let (m1x, m1y) = pt(MID_SHORT, MID_LONG);
+            let (m2x, m2y) = pt(MID_LONG, MID_SHORT);
+            let (p2x, p2y) = pt(P1_LONG, P1_SHORT);
+            CGPathAddCurveToPoint(path, std::ptr::null(), m1x, m1y, m2x, m2y, p2x, p2y);
+
+            let (c3x, c3y) = pt(C2_LONG, 0.0);
+            let (c4x, c4y) = pt(C1_LONG, 0.0);
+            let (endx, endy) = pt(K, 0.0);
+            CGPathAddCurveToPoint(path, std::ptr::null(), c3x, c3y, c4x, c4y, endx, endy);
+        };
+
+        let lip_radius = lip / K;
+        let max_r = ((w - lip * 2.0) / (2.0 * K)).max(0.0).min((h / K).max(0.0));
+        let r = bottom_radius.min(max_r);
+        let ext = r * K;
+
+        // 顺时针一圈：左上耳尖 -> 右上耳尖 -> 右凹弧耳 -> 右边 -> 右下圆角 -> 底边 -> 左下圆角 -> 左边 -> 左凹弧耳
+        CGPathMoveToPoint(path, std::ptr::null(), 0.0, map_y(0.0));
+        CGPathAddLineToPoint(path, std::ptr::null(), w, map_y(0.0));
+        add_corner(w - lip, 0.0, 1.0, 0.0, 0.0, 1.0, lip_radius);
+        CGPathAddLineToPoint(path, std::ptr::null(), w - lip, map_y(h - ext));
+        add_corner(w - lip, h, 0.0, -1.0, -1.0, 0.0, r);
+        CGPathAddLineToPoint(path, std::ptr::null(), lip + ext, map_y(h));
+        add_corner(lip, h, 1.0, 0.0, 0.0, -1.0, r);
+        CGPathAddLineToPoint(path, std::ptr::null(), lip, map_y(lip));
+        add_corner(lip, 0.0, 0.0, 1.0, -1.0, 0.0, lip_radius);
+        CGPathCloseSubpath(path);
+        path
+    }
+
+    pub unsafe fn set_notch_mask(
+        content_view: *mut c_void,
+        w: f64,
+        h: f64,
+        lip: f64,
+        bottom_radius: f64,
+        flipped: bool,
+    ) {
+        let sel_wants = sel_registerName(b"setWantsLayer:\0".as_ptr() as *const c_char);
+        msg1_bool(content_view, sel_wants, true);
+        let sel_layer = sel_registerName(b"layer\0".as_ptr() as *const c_char);
+        let layer = msg0_ptr(content_view, sel_layer);
+        if layer.is_null() {
+            return;
+        }
+        let sel_set_mask = sel_registerName(b"setMask:\0".as_ptr() as *const c_char);
+        if w <= lip * 2.0 || h <= 0.0 {
+            msg1_ptr(layer, sel_set_mask, std::ptr::null_mut());
+            return;
+        }
+        let shape_cls = objc_getClass(b"CAShapeLayer\0".as_ptr() as *const c_char);
+        if shape_cls.is_null() {
+            return;
+        }
+        let shape = msg0_ptr(shape_cls, sel_layer);
+        if shape.is_null() {
+            return;
+        }
+        let sel_set_frame = sel_registerName(b"setFrame:\0".as_ptr() as *const c_char);
+        msg1_rect(
+            shape,
+            sel_set_frame,
+            CGRect {
+                origin: CGPoint { x: 0.0, y: 0.0 },
+                size: CGSize { width: w, height: h },
+            },
+        );
+        let cg_path = build_notch_cg_path(w, h, lip, bottom_radius, flipped);
+        if !cg_path.is_null() {
+            let sel_set_path = sel_registerName(b"setPath:\0".as_ptr() as *const c_char);
+            msg1_ptr(shape, sel_set_path, cg_path);
+            CGPathRelease(cg_path);
+            msg1_ptr(layer, sel_set_mask, shape);
+        }
+    }
+
+    pub unsafe fn clear_mask(content_view: *mut c_void) {
+        let sel_layer = sel_registerName(b"layer\0".as_ptr() as *const c_char);
+        let layer = msg0_ptr(content_view, sel_layer);
+        if !layer.is_null() {
+            let sel_set_mask = sel_registerName(b"setMask:\0".as_ptr() as *const c_char);
+            msg1_ptr(layer, sel_set_mask, std::ptr::null_mut());
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn inset_island_glass_view(window: &WebviewWindow, is_top: bool, enable_mask: bool) {
     use objc2_app_kit::{NSAutoresizingMaskOptions, NSWindow};
     let win = window.clone();
     let _ = window.run_on_main_thread(move || {
@@ -334,8 +527,15 @@ fn inset_island_glass_view(window: &WebviewWindow, is_top: bool) {
         let Some(content_view) = native.contentView() else {
             return;
         };
-        content_view.setClipsToBounds(true);
+        let content_ptr = (&*content_view as *const objc2_app_kit::NSView) as *mut std::ffi::c_void;
         let bounds = content_view.bounds();
+
+        if !enable_mask {
+            content_view.setClipsToBounds(false);
+            unsafe { macos_glass_mask::clear_mask(content_ptr) };
+            return;
+        }
+
         let subviews = content_view.subviews();
         let count = subviews.count();
         if count < 2 {
@@ -351,36 +551,47 @@ fn inset_island_glass_view(window: &WebviewWindow, is_top: bool) {
                 break;
             }
         }
-        // 对齐 QuotaView IslandLiquidGlassShell：
-        // 1. 清空 autoresizingMask，防止 AppKit 在窗口尺寸变化时把玻璃视图拉回全宽覆盖双耳；
-        // 2. 贴顶时左右内缩 lip（16pt）并向上超出 top_overshoot（26pt）被窗口顶边裁切，
-        //    保留两侧与底部 26pt `.continuous` 连续圆角的完整原生 WindowServer 液态玻璃折射外边框。
         target.setAutoresizingMask(NSAutoresizingMaskOptions::empty());
-        let inset_x = if is_top {
-            island_glass_lip(bounds.size.width, bounds.size.height)
+
+        if is_top {
+            // 双耳一体化液态玻璃：
+            // 1. NSGlassEffectView 铺满全宽并向上超出 26pt，让主体与左右双耳全部拥有原生液态玻璃折射；
+            // 2. 用与前端 SVG 1:1 像素对齐的含双耳 G2 连续曲率 CAShapeLayer 精确裁切 content_view.layer，
+            //    镂空双耳外侧直角区域，实现主体+双耳无缝一体且完全透视下层的液态玻璃外框。
+            content_view.setClipsToBounds(true);
+            let lip = island_glass_lip(bounds.size.width, bounds.size.height);
+            let top_overshoot = ISLAND_GLASS_EXPANDED_RADIUS.max(lip);
+            let mut frame = bounds;
+            frame.origin.x = 0.0;
+            frame.size.width = bounds.size.width;
+            frame.size.height = bounds.size.height + top_overshoot;
+            frame.origin.y = if content_view.isFlipped() {
+                -top_overshoot
+            } else {
+                0.0
+            };
+            target.setFrame(frame);
+            unsafe {
+                macos_glass_mask::set_notch_mask(
+                    content_ptr,
+                    bounds.size.width,
+                    bounds.size.height,
+                    lip,
+                    ISLAND_GLASS_EXPANDED_RADIUS,
+                    content_view.isFlipped(),
+                );
+            }
         } else {
-            0.0
-        };
-        let top_overshoot = if is_top {
-            ISLAND_GLASS_EXPANDED_RADIUS.max(inset_x)
-        } else {
-            0.0
-        };
-        let mut frame = bounds;
-        frame.origin.x = inset_x;
-        frame.size.width = (bounds.size.width - inset_x * 2.0).max(0.0);
-        frame.size.height = bounds.size.height + top_overshoot;
-        if content_view.isFlipped() {
-            frame.origin.y = -top_overshoot;
-        } else {
-            frame.origin.y = 0.0;
+            // 非贴顶边缘展开：全四角悬浮通透玻璃，清除双耳 mask
+            content_view.setClipsToBounds(false);
+            target.setFrame(bounds);
+            unsafe { macos_glass_mask::clear_mask(content_ptr) };
         }
-        target.setFrame(frame);
     });
 }
 
 #[cfg(not(target_os = "macos"))]
-fn inset_island_glass_view(_window: &WebviewWindow, _is_top: bool) {}
+fn inset_island_glass_view(_window: &WebviewWindow, _is_top: bool, _enable_mask: bool) {}
 
 impl AppAppearance {
     fn load(file: PathBuf) -> Self {
@@ -472,9 +683,7 @@ impl AppAppearance {
             false
         };
         if unchanged {
-            if enable_glass {
-                inset_island_glass_view(window, edge == IslandEdge::Top);
-            }
+            inset_island_glass_view(window, edge == IslandEdge::Top, enable_glass);
             return;
         }
         let _ = window.set_theme(Some(Theme::Dark));
@@ -490,9 +699,10 @@ impl AppAppearance {
                     .radius(radius)
                     .build(),
             );
-            inset_island_glass_view(window, edge == IslandEdge::Top);
+            inset_island_glass_view(window, edge == IslandEdge::Top, true);
         } else {
             let _ = window.set_effects(None);
+            inset_island_glass_view(window, edge == IslandEdge::Top, false);
         }
     }
 }
@@ -667,8 +877,8 @@ fn find_monitor_for_point(
         .map_or_else(|| window.primary_monitor(), |m| Ok(Some(m)))
 }
 
-fn effective_top_inset(edge: IslandEdge, raw_inset: f64, _glass: bool) -> f64 {
-    if edge == IslandEdge::Top {
+fn effective_top_inset(edge: IslandEdge, raw_inset: f64, glass: bool) -> f64 {
+    if edge == IslandEdge::Top && !glass {
         raw_inset
     } else {
         0.0
@@ -815,7 +1025,9 @@ fn position_island(
         window.set_size(tauri::LogicalSize::new(width, total_height))?;
         window.set_position(PhysicalPosition::new(left, top))?;
         if glass && expanded {
-            inset_island_glass_view(window, edge == IslandEdge::Top);
+            inset_island_glass_view(window, edge == IslandEdge::Top, true);
+        } else {
+            inset_island_glass_view(window, edge == IslandEdge::Top, false);
         }
         if let Ok(mut b) = bounds.lock() {
             b.left = f64::from(left);

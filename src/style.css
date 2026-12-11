@@ -6473,15 +6473,15 @@ button.agent-switch[aria-checked="true"] > span {
 
 :root[data-theme="glass"] .island-shell,
 .island-shell.is-glass {
-  --island-card: rgba(12, 12, 16, 0.44);
+  --island-card: rgba(16, 18, 26, 0.28);
   --island-card-border: rgba(255, 255, 255, 0.14);
   --island-text: #ffffff;
-  --island-muted: rgba(255, 255, 255, 0.62);
+  --island-muted: rgba(255, 255, 255, 0.68);
   --meter-track: rgba(255, 255, 255, 0.16);
   --level-ok: #38e870;
   --level-warning: #ffd447;
   --level-critical: #ff6259;
-  --level-idle: rgba(255, 255, 255, 0.48);
+  --level-idle: rgba(255, 255, 255, 0.52);
   background: transparent;
 }
 
@@ -6490,8 +6490,16 @@ button.agent-switch[aria-checked="true"] > span {
   overflow: visible;
 }
 
+.island-notch-wrap.is-glass.is-expanded .island-silhouette {
+  filter: none;
+}
+
 .island-shell.is-glass.is-top-attached.is-expanded .island-content {
   width: calc(100% - 32px);
+}
+
+.island-shell.is-glass:not(.is-top-attached).is-expanded .island-content {
+  width: calc(100% - 12px);
 }
 
 .island-shell.is-glass.is-expanded .island-dashboard,
