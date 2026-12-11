@@ -441,8 +441,34 @@ export function ModelSelect({
     modelId ? { model: modelId, effort } : undefined,
     true,
   );
+  const availableAgents = useMemo(
+    () =>
+      agentsFor(infos).filter((agent) =>
+        infos.some(
+          (info) =>
+            info.id === agent.id &&
+            info.enabled &&
+            info.installed &&
+            info.supported,
+        ),
+      ),
+    [infos],
+  );
+  const effectiveScope: AgentId | "favorites" =
+    scope === "favorites" || availableAgents.some((a) => a.id === scope)
+      ? scope
+      : (availableAgents[0]?.id ?? "favorites");
+  const effectiveFavoriteAgent =
+    favoriteAgent && availableAgents.some((a) => a.id === favoriteAgent)
+      ? favoriteAgent
+      : undefined;
   const previewAgent =
-    scope === "favorites" ? (favoriteAgent ?? agentId) : scope;
+    effectiveScope === "favorites"
+      ? (effectiveFavoriteAgent ??
+        (availableAgents.some((a) => a.id === agentId)
+          ? agentId
+          : (availableAgents[0]?.id ?? agentId)))
+      : effectiveScope;
   const switchingAgent = previewAgent !== agentId;
   const {
     option: selected,
@@ -457,22 +483,6 @@ export function ModelSelect({
   );
   const activeEffort = committed.choice.effort;
   const committedOption = committed.option;
-
-  const availableAgents = useMemo(
-    () =>
-      agentsFor(infos).filter(
-        (agent) =>
-          agent.id === agentId ||
-          infos.some(
-            (info) =>
-              info.id === agent.id &&
-              info.enabled &&
-              info.installed &&
-              info.supported,
-          ),
-      ),
-    [infos, agentId],
-  );
   const stars = useMemo(
     () =>
       new Set(
@@ -494,11 +504,11 @@ export function ModelSelect({
   const visibleModels = useMemo(() => {
     const searchText = query.toLowerCase().trim();
     return availableAgents
-      .filter((a) => scope === "favorites" || a.id === scope)
+      .filter((a) => effectiveScope === "favorites" || a.id === effectiveScope)
       .flatMap((a) =>
         modelsForAgent(infos, a.id)
           .filter((m) => {
-            if (scope === "favorites" && !stars.has(`${a.id}:${m.id}`))
+            if (effectiveScope === "favorites" && !stars.has(`${a.id}:${m.id}`))
               return false;
             return (
               !searchText ||
@@ -514,7 +524,7 @@ export function ModelSelect({
           Number(stars.has(`${b.agent}:${b.model.id}`)) -
           Number(stars.has(`${a.agent}:${a.model.id}`)),
       );
-  }, [availableAgents, infos, query, scope, stars]);
+  }, [availableAgents, effectiveScope, infos, query, stars]);
 
   const close = () => {
     setOpen(false);
@@ -550,10 +560,10 @@ export function ModelSelect({
     if (rect.top < viewport.top) scroll.scrollTop -= viewport.top - rect.top;
     else if (rect.bottom > viewport.bottom)
       scroll.scrollTop += rect.bottom - viewport.bottom;
-  }, [open, query, scope, selection.model]);
+  }, [open, query, effectiveScope, selection.model]);
 
   function browse(next: AgentId | "favorites") {
-    if (scope === next) return;
+    if (effectiveScope === next) return;
     setQuery("");
     setScope(next);
     setFavoriteAgent(undefined);
@@ -579,7 +589,7 @@ export function ModelSelect({
   }
 
   function pick(agent: AgentId, model: ModelOption) {
-    if (scope === "favorites") setFavoriteAgent(agent);
+    if (effectiveScope === "favorites") setFavoriteAgent(agent);
     if (agent === selection.agent && model.id === selection.model) return;
     const last = staged[agent] ?? remembered[agent];
     const next = resolveModelSelection(infos, agent, {
@@ -611,7 +621,11 @@ export function ModelSelect({
           else {
             setStaged({});
             setFavoriteAgent(undefined);
-            setScope(agentId);
+            setScope(
+              availableAgents.some((a) => a.id === agentId)
+                ? agentId
+                : (availableAgents[0]?.id ?? "favorites"),
+            );
             setQuery("");
             setHandoff(defaultHandoffContext);
             setOpen(true);
@@ -653,9 +667,11 @@ export function ModelSelect({
             <div className="model-picker-content">
               <div className="model-picker-heading">
                 <strong>
-                  {scope === "favorites" ? "收藏模型" : agentOf(scope).name}
+                  {effectiveScope === "favorites"
+                    ? "收藏模型"
+                    : agentOf(effectiveScope).name}
                 </strong>
-                {scope === agentId && <small>当前 Agent</small>}
+                {effectiveScope === agentId && <small>当前 Agent</small>}
               </div>
               <div className="composer-search-box">
                 <SearchIcon size={14} />
@@ -681,16 +697,16 @@ export function ModelSelect({
                 className="model-picker-list"
                 ref={list}
                 aria-label={
-                  scope === "favorites"
+                  effectiveScope === "favorites"
                     ? "收藏模型"
-                    : agentOf(scope).name + " 模型"
+                    : agentOf(effectiveScope).name + " 模型"
                 }
               >
                 {!visibleModels.length && (
                   <div className="composer-menu-empty">
                     {query
                       ? "没有匹配的模型"
-                      : scope === "favorites"
+                      : effectiveScope === "favorites"
                         ? "暂无收藏模型"
                         : "暂无可用模型"}
                   </div>
@@ -738,7 +754,8 @@ export function ModelSelect({
                     </div>
                   );
                 })}
-                {scope !== "favorites" &&
+                {effectiveScope !== "favorites" &&
+                  availableAgents.some((a) => a.id === effectiveScope) &&
                   !query &&
                   !visibleModels.some(
                     ({ model }) => model.id === "default",
@@ -749,7 +766,10 @@ export function ModelSelect({
                       aria-pressed={selection.model === "default"}
                       disabled={disabled || applying}
                       onClick={() =>
-                        pick(scope, { id: "default", label: "Agent 默认模型" })
+                        pick(effectiveScope, {
+                          id: "default",
+                          label: "Agent 默认模型",
+                        })
                       }
                     >
                       <span>Agent 默认模型</span>
@@ -760,7 +780,7 @@ export function ModelSelect({
             </div>
             <ModelPickerAgentRail
               agents={availableAgents}
-              scope={scope}
+              scope={effectiveScope}
               onBrowse={browse}
               mark={(id) =>
                 renderMark(
