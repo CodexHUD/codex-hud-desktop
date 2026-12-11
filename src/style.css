@@ -5817,13 +5817,39 @@ button.agent-switch[aria-checked="true"] > span {
   min-width: 0;
 }
 
+/* 紫色无字动态 Logo 按钮（无玻璃边、放大纯净光球） */
 .island-token-pill {
-  padding: 0 11px 0 6px;
-  gap: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  border-radius: 50%;
+  cursor: pointer;
+  transition: transform 140ms ease, filter 140ms ease;
+}
+
+.island-token-pill:hover:not(:disabled) {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  transform: scale(1.08);
+  filter: brightness(1.14);
+}
+
+.island-token-pill:active:not(:disabled) {
+  transform: scale(0.95);
 }
 
 .island-token-pill-orb {
   flex: none;
+  filter: drop-shadow(0 0 8px rgba(168, 120, 255, 0.72));
 }
 
 /* 中间 Agent Logo 组件行（点击在任务消息与 Token 用量统计之间切换） */
@@ -6014,7 +6040,115 @@ button.agent-switch[aria-checked="true"] > span {
   transition:
     background 140ms ease,
     border-color 140ms ease,
+    box-shadow 180ms ease,
     transform 120ms ease;
+}
+
+/* 工作中 / 思考中 / 待批准任务特效渐变发光边框（对齐截图 2 发光流光轮廓） */
+.island-task-card.is-working::after,
+.island-task-card.is-thinking::after,
+.island-task-card.is-awaitingConfirmation::after,
+.island-task-card.is-error::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1.5px;
+  pointer-events: none;
+  z-index: 2;
+  background-size: 220% 220%;
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  animation: islandBorderFlow 4.2s ease-in-out infinite;
+}
+
+.island-task-card.is-working::after {
+  background-image: linear-gradient(
+    110deg,
+    rgba(56, 224, 212, 0.92) 0%,
+    rgba(96, 178, 255, 0.95) 42%,
+    rgba(138, 148, 255, 0.88) 76%,
+    rgba(56, 224, 212, 0.92) 100%
+  );
+}
+
+.island-task-card.is-working {
+  box-shadow:
+    0 0 14px rgba(86, 186, 255, 0.24),
+    inset 0 0 12px rgba(72, 180, 255, 0.12);
+}
+
+.island-task-card.is-thinking::after {
+  background-image: linear-gradient(
+    110deg,
+    rgba(130, 148, 255, 0.92) 0%,
+    rgba(168, 114, 255, 0.95) 45%,
+    rgba(94, 180, 255, 0.9) 80%,
+    rgba(130, 148, 255, 0.92) 100%
+  );
+}
+
+.island-task-card.is-thinking {
+  box-shadow:
+    0 0 14px rgba(154, 116, 255, 0.26),
+    inset 0 0 12px rgba(144, 112, 255, 0.12);
+}
+
+.island-task-card.is-awaitingConfirmation::after {
+  background-image: linear-gradient(
+    110deg,
+    rgba(255, 212, 71, 0.95) 0%,
+    rgba(255, 162, 46, 0.92) 50%,
+    rgba(255, 228, 130, 0.95) 100%
+  );
+}
+
+.island-task-card.is-error::after {
+  background-image: linear-gradient(
+    110deg,
+    rgba(255, 108, 98, 0.92) 0%,
+    rgba(255, 68, 86, 0.88) 50%,
+    rgba(255, 136, 112, 0.92) 100%
+  );
+}
+
+@keyframes islandBorderFlow {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+/* 灵动岛对照 QuotaView IslandSurfaceMotion 的缓慢柔和弹出动效 */
+@keyframes islandSlowReveal {
+  0% {
+    opacity: 0;
+    transform: translateY(-10px) scaleY(0.94);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scaleY(1);
+  }
+}
+
+.island-notch-wrap.is-expanded .island-header,
+.island-notch-wrap.is-expanded .island-dashboard {
+  transform-origin: top center;
+  animation: islandSlowReveal 380ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+:root[data-reduce-motion="true"] .island-notch-wrap.is-expanded .island-header,
+:root[data-reduce-motion="true"] .island-notch-wrap.is-expanded .island-dashboard,
+:root[data-reduce-motion="true"] .island-task-card::after {
+  animation: none !important;
 }
 
 .island-task-card:hover {
@@ -6307,132 +6441,188 @@ button.agent-switch[aria-checked="true"] > span {
 }
 
 .island-notch-wrap.is-glass {
+  background: transparent;
   overflow: hidden;
-  border-radius: 17px;
-  background: rgba(0, 0, 0, 0.84);
+  border-radius: 12px;
   transition:
-    border-radius 220ms var(--ease-standard),
-    background 220ms var(--ease-standard);
+    border-radius 380ms cubic-bezier(0.22, 1, 0.36, 1),
+    background 320ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* 顶部贴边模式：顶部平直紧贴屏幕上沿（纯黑无缝衔接刘海），底部保持圆角液态玻璃 */
 .island-notch-wrap.is-glass.is-top-attached {
-  overflow: hidden;
-  border-radius: 0 0 16px 16px;
-  background: rgba(0, 0, 0, 0.88);
+  border-radius: 0 0 12px 12px;
 }
 
 .island-notch-wrap.is-glass.is-top-attached.is-expanded {
-  border-radius: 0 0 24px 24px;
-  background: var(
-    --island-glass-gradient,
-    linear-gradient(
-      180deg,
-      rgba(0, 0, 0, 1) 0%,
-      rgba(0, 0, 0, 0.96) 24%,
-      rgba(0, 0, 0, 0.68) 48%,
-      rgba(0, 0, 0, 0.34) 72%,
-      rgba(0, 0, 0, 0.18) 100%
-    )
-  );
+  border-radius: 0 0 22px 22px;
 }
 
-/* 非顶部贴边（左/右/下悬浮或拖动中）保留全圆角胶囊 */
 .island-notch-wrap.is-glass:not(.is-top-attached).is-expanded {
-  border-radius: 26px;
-  background: var(
-    --island-glass-gradient,
-    linear-gradient(
-      180deg,
-      rgba(0, 0, 0, 1) 0%,
-      rgba(0, 0, 0, 0.96) 24%,
-      rgba(0, 0, 0, 0.68) 48%,
-      rgba(0, 0, 0, 0.34) 72%,
-      rgba(0, 0, 0, 0.18) 100%
-    )
-  );
+  border-radius: 22px;
 }
 
-/* 极细 0.5px 液态玻璃边缘高光轮廓（对齐 QuotaView 原生 Liquid Glass 折射边缘） */
-.island-glass-rim {
+.island-glass-surface {
   position: absolute;
   inset: 0;
-  z-index: 4;
+  z-index: 0;
   border-radius: inherit;
   pointer-events: none;
-  box-shadow:
-    inset 0 0.5px 0 rgba(255, 255, 255, 0.24),
-    inset 0 -0.5px 0 rgba(255, 255, 255, 0.18),
-    inset 0 0 0 0.5px rgba(255, 255, 255, 0.16);
-}
-
-.island-notch-wrap.is-glass.is-top-attached .island-glass-rim {
+  background: rgba(0, 0, 0, 0.86);
   box-shadow:
     inset 0 -0.5px 0 rgba(255, 255, 255, 0.22),
     inset 0.5px 0 0 rgba(255, 255, 255, 0.14),
     inset -0.5px 0 0 rgba(255, 255, 255, 0.14);
 }
 
-.island-notch-wrap.is-glass.is-top-attached .island-glass-rim::before {
-  display: none;
-}
-
-.island-glass-rim::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  padding: 0.75px;
-  background: linear-gradient(
-    165deg,
-    rgba(255, 255, 255, 0.32) 0%,
-    rgba(255, 255, 255, 0.08) 38%,
-    rgba(255, 255, 255, 0.1) 70%,
-    rgba(255, 255, 255, 0.28) 100%
+.island-notch-wrap.is-glass.is-expanded .island-glass-surface {
+  background: var(
+    --island-glass-gradient,
+    linear-gradient(
+      180deg,
+      rgba(0, 0, 0, 1) 0%,
+      rgba(0, 0, 0, 0.96) 24%,
+      rgba(0, 0, 0, 0.68) 48%,
+      rgba(0, 0, 0, 0.34) 72%,
+      rgba(0, 0, 0, 0.18) 100%
+    )
   );
-  -webkit-mask:
-    linear-gradient(#000 0 0) content-box,
-    linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
-  opacity: 0.85;
 }
 
-.island-notch-wrap.is-glass.is-running .island-glass-rim {
-  box-shadow:
-    inset 0 0.5px 0 rgba(168, 210, 255, 0.42),
-    inset 0 0 0 0.75px rgba(114, 176, 255, 0.34);
-}
-
-.island-notch-wrap.is-glass.is-waiting .island-glass-rim {
-  box-shadow:
-    inset 0 0.5px 0 rgba(255, 232, 148, 0.54),
-    inset 0 0 0 0.75px rgba(255, 212, 71, 0.42);
-}
-
-.island-notch-wrap.is-glass.is-reset .island-glass-rim {
-  box-shadow:
-    inset 0 0.5px 0 rgba(154, 255, 190, 0.5),
-    inset 0 0 0 0.75px rgba(56, 232, 112, 0.38);
-}
-
-.island-notch-wrap.is-glass.is-dragging .island-glass-rim {
-  box-shadow:
-    inset 0 0.5px 0 rgba(180, 214, 255, 0.72),
-    inset 0 0 0 1.25px rgba(104, 164, 255, 0.78);
-}
-
+/* 液态玻璃铺满全宽，彻底消除左右 12px 透明玻璃边条 */
 .island-shell.is-glass .island-content {
   width: 100%;
+  margin: 0;
 }
 
 .island-shell.is-glass .island-row {
   padding: 0 14px;
-  gap: 6px;
 }
 
 .island-shell.is-glass .island-dashboard {
-  padding: 6px 16px 12px;
+  padding: 6px 14px 12px;
+}
+
+.island-shell.is-glass .island-token-pill {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+}
+
+/* ---------- 聊天输入框权限模式选择器（Always ask / Write / Full access） ---------- */
+.permission-picker {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.permission-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  min-height: 26px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border-l1);
+  background: var(--surface-elevated);
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease;
+}
+
+.permission-trigger:hover,
+.permission-trigger.is-open {
+  background: var(--interactive-hover);
+  border-color: var(--border-l2);
+  color: var(--text-primary);
+}
+
+.permission-trigger.is-write {
+  color: #60a5fa;
+  border-color: rgba(96, 165, 250, 0.28);
+}
+
+.permission-trigger.is-full-access {
+  color: #f59e0b;
+  border-color: rgba(245, 158, 11, 0.36);
+  background: rgba(245, 158, 11, 0.1);
+}
+
+.permission-caret {
+  opacity: 0.7;
+}
+
+.permission-menu {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 8px);
+  z-index: 60;
+  width: 248px;
+  padding: 5px;
+  border-radius: 14px;
+  background: var(--surface-menu);
+  border: 1px solid var(--border-l2);
+  box-shadow: var(--shadow-menu);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+:root[data-theme="glass"] .permission-menu {
+  background: rgba(16, 16, 20, 0.84);
+  border-color: rgba(255, 255, 255, 0.2);
+  backdrop-filter: blur(28px) saturate(170%);
+  -webkit-backdrop-filter: blur(28px) saturate(170%);
+}
+
+.permission-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+}
+
+.permission-option:hover {
+  background: var(--interactive-hover);
+}
+
+.permission-option.is-active {
+  background: var(--interactive-selected);
+}
+
+.permission-option.is-warn strong {
+  color: #fbbf24;
+}
+
+.permission-option-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.permission-option-main strong {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.permission-option-main small {
+  font-size: 11px;
+  color: var(--text-tertiary);
+  line-height: 1.3;
 }
 
 /* 液态玻璃下的任务卡片：暗色通透烟熏玻璃（对齐 QuotaView IslandTaskCardAppearance） */

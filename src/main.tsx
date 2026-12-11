@@ -34,6 +34,7 @@ import {
   type Message,
   type NativeSession,
   type OtpChannel,
+  type PermissionMode,
   type QuotaWindow,
   type UsageRange,
   type ReasoningEffort,
@@ -723,17 +724,27 @@ function Island() {
     }));
   const moreAgents = eligibleCards.length - compactCards.length;
 
+  const isAutoApprove = state.permissionMode === "full-access";
+  const effectiveApprovals = useMemo(
+    () =>
+      isAutoApprove
+        ? state.approvals.filter((a) => Boolean(a.questions && a.questions.length > 0))
+        : state.approvals,
+    [state.approvals, isAutoApprove],
+  );
+
   const allTasks = useMemo(
     () =>
       buildIslandTasks({
         sessions: state.sessions,
-        approvals: state.approvals,
+        nativeTasks: state.nativeTasks,
+        approvals: effectiveApprovals,
         workspaces: state.workspaces,
         agents: state.agents,
         now,
         dismissedAt,
       }),
-    [state.sessions, state.approvals, state.workspaces, state.agents, now, dismissedAt],
+    [state.sessions, state.nativeTasks, effectiveApprovals, state.workspaces, state.agents, now, dismissedAt],
   );
 
   const attentionCount = useMemo(
@@ -794,9 +805,9 @@ function Island() {
   const showCompactOrb =
     leadingOrbState !== "standby" || allTasks.length > 0;
 
-  // 收到新的授权请求时，自动弹出灵动岛消息状态栏让用户在任务卡片右侧直接批准
+  // 收到新的授权请求时，自动弹出灵动岛消息状态栏让用户在任务卡片右侧直接批准（Full access 自动授权时不弹出）
   useEffect(() => {
-    const currentIds = new Set(state.approvals.map((a) => a.id));
+    const currentIds = new Set(effectiveApprovals.map((a) => a.id));
     let hasNewApproval = false;
     for (const id of currentIds) {
       if (!seenApprovalsRef.current.has(id)) {
@@ -805,7 +816,7 @@ function Island() {
     }
     seenApprovalsRef.current = currentIds;
 
-    if (hasNewApproval && islandPrefs.islandAutoPopup && !draggingRef.current) {
+    if (hasNewApproval && !isAutoApprove && islandPrefs.islandAutoPopup && !draggingRef.current) {
       clearTimeout(closeTimer.current);
       setIslandView("tasks");
       setAttentionOnly(false);
@@ -814,7 +825,7 @@ function Island() {
     } else if (currentIds.size === 0 && autoPoppedRef.current) {
       setAutoPopped(false);
     }
-  }, [state.approvals, islandPrefs.islandAutoPopup]);
+  }, [effectiveApprovals, isAutoApprove, islandPrefs.islandAutoPopup]);
 
   const visibleDashboardCards = useMemo(() => {
     const enabledOnes = cards.filter(
@@ -856,7 +867,7 @@ function Island() {
       scrollInnerRef.current.parentElement.scrollTop = 0;
   };
 
-  const pending = state.approvals[0];
+  const pending = effectiveApprovals[0];
   const hasApprovals = !!pending;
   const agentCount = compactCards.length;
   const totalRunning = cards.reduce((sum, c) => sum + c.running, 0);
@@ -1208,8 +1219,9 @@ function Island() {
                   : ""
         }`}
       >
+        {/* 液态玻璃铺满窗口全宽以消除左右原生玻璃透明竖条；深/浅色保留顶部凹弧双耳 notchPath */}
         {isGlass ? (
-          <div className="island-glass-rim" aria-hidden="true" />
+          <div className="island-glass-surface" aria-hidden="true" />
         ) : (
           <svg
             className="island-silhouette"
@@ -1230,8 +1242,8 @@ function Island() {
                 y={0.5}
                 width={Math.max(1, boxSize.width - 1)}
                 height={Math.max(1, boxSize.height - 1)}
-                rx={expanded ? 20 : Math.min(17, boxSize.height / 2)}
-                ry={expanded ? 20 : Math.min(17, boxSize.height / 2)}
+                rx={expanded ? 22 : Math.min(17, boxSize.height / 2)}
+                ry={expanded ? 22 : Math.min(17, boxSize.height / 2)}
                 fill="#000000"
                 stroke={
                   dragging
@@ -1289,19 +1301,18 @@ function Island() {
                 ) : (
                   <button
                     type="button"
-                    className="island-chrome-pill island-token-pill"
+                    className="island-token-pill"
                     onClick={() => setIslandView("usage")}
-                    title="查看各 Agent Token 用量统计"
+                    title="Token 用量统计"
                     aria-label="查看 Token 用量统计"
                   >
                     <ActivityOrb
-                      state={leadingOrbState === "standby" ? "working" : leadingOrbState}
-                      size={15}
+                      state="thinking"
+                      size={24}
                       playback={expanded}
                       reduceMotion={islandPrefs.reduceMotion}
                       className="island-token-pill-orb"
                     />
-                    <span>Token 用量</span>
                   </button>
                 )}
               </div>
@@ -2972,12 +2983,14 @@ function WorkspaceApp() {
             />
           )}
 
-          {active && (
-            <span className="compose-status">
-              <i className={`status ${active.status}`} aria-hidden="true" />
-              {activeGroup ? "群聊成员各自运行" : statusLabel(active.status)}
-            </span>
-          )}
+          <PermissionModePicker
+            mode={state.permissionMode ?? "always-ask"}
+            onChange={(nextMode) => {
+              void task(() =>
+                local({ method: "permission.set", mode: nextMode }),
+              );
+            }}
+          />
         </div>
 
         <div className="actions compose-right-tools">
@@ -3806,6 +3819,109 @@ function WorkspaceApp() {
               <span>{t.message}</span>
             </div>
           ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+const PERMISSION_MODE_OPTIONS: {
+  id: PermissionMode;
+  label: string;
+  desc: string;
+  tone?: "warn";
+}[] = [
+  {
+    id: "always-ask",
+    label: "Always ask",
+    desc: "每次命令与写入操作均询问批准",
+  },
+  {
+    id: "write",
+    label: "Write",
+    desc: "自动允许文件编辑，命令执行仍需批准",
+  },
+  {
+    id: "full-access",
+    label: "Full access",
+    desc: "自动批准全部操作，灵动岛不再弹出授权",
+    tone: "warn",
+  },
+];
+
+function PermissionModePicker({
+  mode,
+  onChange,
+}: {
+  mode: PermissionMode;
+  onChange: (next: PermissionMode) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onOutside = (event: MouseEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    window.addEventListener("mousedown", onOutside);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("mousedown", onOutside);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  const current =
+    PERMISSION_MODE_OPTIONS.find((opt) => opt.id === mode) ??
+    PERMISSION_MODE_OPTIONS[0];
+
+  return (
+    <div ref={rootRef} className="permission-picker">
+      <button
+        type="button"
+        className={`permission-trigger is-${current.id} ${open ? "is-open" : ""}`}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        title={`执行权限：${current.label} — ${current.desc}`}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <ShieldAlertIcon size={12} />
+        <span>{current.label}</span>
+        <ChevronDownIcon size={11} className="permission-caret" />
+      </button>
+
+      {open && (
+        <div className="permission-menu" role="menu" aria-label="权限模式">
+          {PERMISSION_MODE_OPTIONS.map((opt) => {
+            const active = opt.id === current.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                role="menuitemradio"
+                aria-checked={active}
+                className={`permission-option ${active ? "is-active" : ""} ${
+                  opt.tone === "warn" ? "is-warn" : ""
+                }`}
+                onClick={() => {
+                  onChange(opt.id);
+                  setOpen(false);
+                }}
+              >
+                <span className="permission-option-main">
+                  <strong>{opt.label}</strong>
+                  <small>{opt.desc}</small>
+                </span>
+                {active && <CheckIcon size={13} />}
+              </button>
+            );
+          })}
         </div>
       )}
     </div>

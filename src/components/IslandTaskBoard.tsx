@@ -4,6 +4,7 @@ import {
   type AgentId,
   type AgentInfo,
   type Approval,
+  type NativeTask,
   type Session,
   type Workspace,
 } from "@codexhud/contracts";
@@ -19,6 +20,7 @@ import { shortTokens } from "./IslandUsage";
 export interface IslandTaskItem {
   id: string;
   session: Session;
+  isNativeExternal?: boolean;
   agentInfo?: AgentInfo;
   workspaceName: string;
   visualState: ActivityVisualState;
@@ -54,13 +56,14 @@ function estimateProgress(session: Session, visualState: ActivityVisualState, no
 
 export function buildIslandTasks(params: {
   sessions: Session[];
+  nativeTasks?: NativeTask[];
   approvals: Approval[];
   workspaces: Workspace[];
   agents: AgentInfo[];
   now: number;
   dismissedAt: Record<string, number>;
 }): IslandTaskItem[] {
-  const { sessions, approvals, workspaces, agents, now, dismissedAt } = params;
+  const { sessions, nativeTasks = [], approvals, workspaces, agents, now, dismissedAt } = params;
   const wsMap = new Map(workspaces.map((w) => [w.id, w.name]));
   const agentMap = new Map(agents.map((a) => [a.id, a]));
   const approvalBySession = new Map<string, Approval>();
@@ -145,6 +148,61 @@ export function buildIslandTasks(params: {
       tokenLabel: "— tok",
       approval: ap,
       progress: 0.72,
+    });
+  }
+
+  // 合并本机外部原生任务（Antigravity / Pi / Oh My Pi / Codex / Claude Code 等），避免漏显
+  const existingKeys = new Set(
+    items.map((item) => `${item.session.agent}:${item.session.title.trim()}`),
+  );
+  for (const nt of nativeTasks) {
+    const dismissed = dismissedAt[nt.id];
+    const isActive = nt.status === "thinking" || nt.status === "working";
+    if (dismissed && !isActive && nt.updatedAt <= dismissed) continue;
+    if (items.some((item) => item.id === nt.id)) continue;
+    // 若工作台已有同 Agent 同标题且更新时间非常接近的会话，避免重复展示
+    const titleKey = `${nt.agent}:${nt.title.trim()}`;
+    if (existingKeys.has(titleKey)) continue;
+
+    const visualState: ActivityVisualState =
+      nt.status === "thinking"
+        ? "thinking"
+        : nt.status === "working"
+          ? "working"
+          : nt.status === "failed"
+            ? "error"
+            : "completed";
+    const statusLabel =
+      visualState === "thinking"
+        ? "思考中"
+        : visualState === "working"
+          ? "工作中"
+          : visualState === "error"
+            ? "已中断"
+            : "已完成";
+    const agentInfo = agentMap.get(nt.agent);
+    const pseudoSession: Session = {
+      id: nt.id,
+      workspace: "",
+      agent: nt.agent,
+      model: nt.model,
+      title: nt.title,
+      status: isActive ? "running" : nt.status === "failed" ? "failed" : "idle",
+      updatedAt: nt.updatedAt,
+    };
+    items.push({
+      id: nt.id,
+      session: pseudoSession,
+      isNativeExternal: true,
+      agentInfo,
+      workspaceName: nt.detail ?? "",
+      visualState,
+      statusLabel,
+      detailText: nt.detail || agentOf(nt.agent).name,
+      modelLabel: nt.model || agentOf(nt.agent).name,
+      durationLabel: formatDuration(nt.updatedAt, now),
+      tokenLabel: nt.tokens && nt.tokens > 0 ? `${shortTokens(nt.tokens)} tok` : "— tok",
+      progress: estimateProgress(pseudoSession, visualState, now),
     });
   }
 
@@ -236,7 +294,11 @@ export function IslandTaskList({
             } ${isHovered ? "is-hovered" : ""}`}
             onMouseEnter={() => setHoveredId(task.id)}
             onMouseLeave={() => setHoveredId((prev) => (prev === task.id ? null : prev))}
-            onClick={() => onOpenSession(task.session.id)}
+            onClick={() => {
+              if (!task.isNativeExternal) {
+                onOpenSession(task.session.id);
+              }
+            }}
           >
             {isRunning && (
               <TaskProgressEffect
@@ -351,7 +413,11 @@ export function IslandTaskList({
                     <button
                       type="button"
                       className="island-approve-btn"
-                      onClick={() => onOpenSession(task.session.id)}
+                      onClick={() => {
+              if (!task.isNativeExternal) {
+                onOpenSession(task.session.id);
+              }
+            }}
                     >
                       去回答
                     </button>

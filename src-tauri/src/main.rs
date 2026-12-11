@@ -274,8 +274,8 @@ async fn local(
 
 const ISLAND_COMPACT_HEIGHT: f64 = 34.0;
 const ISLAND_INITIAL_WIDTH: f64 = 264.0;
-const ISLAND_GLASS_COMPACT_RADIUS: f64 = 17.0;
-const ISLAND_GLASS_EXPANDED_RADIUS: f64 = 24.0;
+const ISLAND_GLASS_COMPACT_RADIUS: f64 = 12.0;
+const ISLAND_GLASS_EXPANDED_RADIUS: f64 = 22.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
