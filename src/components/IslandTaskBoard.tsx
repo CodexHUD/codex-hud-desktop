@@ -229,12 +229,12 @@ export function buildIslandTasks(params: {
   // 任务消息保留策略：
   // - 第 1 条（最新）：始终保留
   // - 第 2 条：保留 20 分钟后自动清理
-  // - 第 3 条：保留 40 分钟后自动清理
+  // - 第 3 条：保留 15 分钟后自动清理
   // - 第 4 条及以后：1 分钟后自动清理
   // （进行中 / 思考中 / 等待授权的活跃任务始终保留）
   const retentionMsForIndex = (index: number) => {
     if (index === 1) return 20 * 60 * 1000;
-    if (index === 2) return 40 * 60 * 1000;
+    if (index === 2) return 15 * 60 * 1000;
     return 60 * 1000;
   };
   return sorted.filter((item, index) => {
