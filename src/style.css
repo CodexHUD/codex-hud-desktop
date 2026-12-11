@@ -3992,7 +3992,8 @@ button.agent-switch[aria-checked="true"] > span {
    斜杠指令菜单（输入框上方）
    ========================================================================== */
 
-.slash-menu {
+.slash-menu,
+.mention-menu {
   position: absolute;
   left: 10px;
   right: 10px;
@@ -4008,9 +4009,12 @@ button.agent-switch[aria-checked="true"] > span {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  max-height: 260px;
+  overflow-y: auto;
 }
 
-.slash-item {
+.slash-item,
+.mention-item {
   display: flex;
   align-items: center;
   gap: 9px;
@@ -4026,8 +4030,41 @@ button.agent-switch[aria-checked="true"] > span {
 }
 
 .slash-item:hover,
-.slash-item.is-active {
+.slash-item.is-active,
+.mention-item:hover,
+.mention-item.is-active {
   background: var(--interactive-hover);
+}
+
+.mention-name {
+  font-size: 12.5px;
+  font-weight: 560;
+}
+
+.mention-handle {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-tertiary);
+}
+
+.mention-item .status,
+.mention-item small {
+  margin-inline-start: auto;
+  font-size: 11px;
+  color: var(--text-tertiary);
+}
+
+.mention-all-badge {
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
 }
 
 .slash-cmd {
@@ -5699,6 +5736,7 @@ button.agent-switch[aria-checked="true"] > span {
 :root[data-theme="glass"] .handoff-popover,
 :root[data-theme="glass"] .composer-metric-popover,
 :root[data-theme="glass"] .slash-menu,
+:root[data-theme="glass"] .mention-menu,
 :root[data-theme="glass"] .toast-item {
   background: linear-gradient(
     180deg,

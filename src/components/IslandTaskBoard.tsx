@@ -226,9 +226,9 @@ export function buildIslandTasks(params: {
     (a, b) => rank(a.visualState) - rank(b.visualState) || b.session.updatedAt - a.session.updatedAt,
   );
 
-  // 消息列表正常保留最近 4 条消息；超出最近 4 条的已完成消息在完成 10 分钟后自动清理
-  const recentKeepCount = 4;
-  const completedAutoCleanMs = 10 * 60 * 1000;
+  // 消息列表默认保留最新的 3 条任务消息；超出前 3 条下方的已完成任务在 15 秒后自动清除
+  const recentKeepCount = 3;
+  const completedAutoCleanMs = 15 * 1000;
   return sorted.filter((item, index) => {
     if (index < recentKeepCount) return true;
     if (

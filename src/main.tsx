@@ -645,9 +645,9 @@ function Island() {
   const history = useTokenHistory(expanded && islandView === "usage", range);
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 5_000);
+    const timer = setInterval(() => setNow(Date.now()), expanded ? 1_000 : 5_000);
     return () => clearInterval(timer);
-  }, []);
+  }, [expanded]);
 
   // 同步主窗口偏好变更（包括深色 / 浅色 / 液态玻璃主题、动效风格与自动弹出设置）
   useEffect(() => {
@@ -2013,6 +2013,12 @@ function WorkspaceApp() {
   );
   const [draft, setDraft] = useState("");
   const [slashIndex, setSlashIndex] = useState(0);
+  const [mentionMatch, setMentionMatch] = useState<{
+    start: number;
+    end: number;
+    query: string;
+  } | null>(null);
+  const [mentionIndex, setMentionIndex] = useState(0);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const sendingMessage = useRef(false);
@@ -2824,27 +2830,174 @@ function WorkspaceApp() {
     setBusy(false);
   }
 
+  const groupAgentChoices = useMemo(() => {
+    const byId = new Map(state.agents.map((info) => [info.id, info]));
+    return agentsFor(state.agents).filter((agent) => {
+      const info = byId.get(agent.id);
+      return info ? info.enabled && info.supported : false;
+    });
+  }, [state.agents]);
+
+  useEffect(() => {
+    if (!newGroup) return;
+    const allowed = new Set(groupAgentChoices.map((a) => a.id));
+    setMembers((prev) => {
+      const valid = prev.filter((id) => allowed.has(id));
+      if (valid.length >= 2) return valid;
+      const next = [...valid];
+      for (const candidate of groupAgentChoices) {
+        if (!next.includes(candidate.id)) next.push(candidate.id);
+        if (next.length >= 2) break;
+      }
+      return next;
+    });
+  }, [newGroup, groupAgentChoices]);
+
+  const activeGroupMembers = useMemo(() => {
+    if (!activeGroup) return [];
+    const list: Array<{
+      sessionId: string;
+      agent: AgentId;
+      name: string;
+      status: Session["status"];
+    }> = [];
+    for (const id of activeGroup.members) {
+      const session = state.sessions.find((item) => item.id === id);
+      if (!session) continue;
+      list.push({
+        sessionId: session.id,
+        agent: session.agent,
+        name: agentOf(session.agent).name,
+        status: session.status,
+      });
+    }
+    return list;
+  }, [activeGroup, state.sessions]);
+
+  useEffect(() => {
+    setMentionMatch(null);
+    setMentionIndex(0);
+  }, [activeGroup?.id, selected]);
+
+  const mentionCandidates = useMemo(() => {
+    if (!activeGroup || !mentionMatch) return [];
+    const q = mentionMatch.query;
+    const items: Array<
+      | {
+          kind: "member";
+          key: string;
+          label: string;
+          agent: AgentId;
+          status: Session["status"];
+        }
+      | { kind: "all"; key: string; label: string; count: number }
+    > = [];
+    for (const member of activeGroupMembers) {
+      if (
+        !q ||
+        member.name.toLowerCase().includes(q) ||
+        member.agent.toLowerCase().includes(q)
+      ) {
+        items.push({
+          kind: "member",
+          key: member.sessionId,
+          label: member.name,
+          agent: member.agent,
+          status: member.status,
+        });
+      }
+    }
+    if (
+      activeGroupMembers.length > 0 &&
+      (!q ||
+        "all".includes(q) ||
+        "所有人".includes(q) ||
+        "全体成员".includes(q))
+    ) {
+      items.push({
+        kind: "all",
+        key: "__all__",
+        label: "所有人",
+        count: activeGroupMembers.length,
+      });
+    }
+    return items;
+  }, [activeGroup, activeGroupMembers, mentionMatch]);
+
+  const syncMentionAtCursor = useCallback(
+    (value: string, cursor: number) => {
+      if (!activeGroup) {
+        setMentionMatch(null);
+        return;
+      }
+      const before = value.slice(0, cursor);
+      const hit = /(^|[^A-Za-z0-9_+./@＠-])[@＠]([^\s@＠]*)$/u.exec(before);
+      if (!hit) {
+        setMentionMatch(null);
+        return;
+      }
+      const query = hit[2] ?? "";
+      setMentionMatch({
+        start: cursor - query.length - 1,
+        end: cursor,
+        query: query.toLowerCase(),
+      });
+      setMentionIndex(0);
+    },
+    [activeGroup],
+  );
+
+  const applyMentionChoice = useCallback(
+    (label: string) => {
+      if (!mentionMatch) return;
+      const inserted = `@${label} `;
+      const nextDraft = `${draft.slice(0, mentionMatch.start)}${inserted}${draft.slice(mentionMatch.end)}`;
+      const nextCursor = mentionMatch.start + inserted.length;
+      updateDraft(nextDraft);
+      setMentionMatch(null);
+      setMentionIndex(0);
+      requestAnimationFrame(() => {
+        const el = composerInput.current;
+        if (!el) return;
+        el.focus();
+        el.setSelectionRange(nextCursor, nextCursor);
+      });
+    },
+    [draft, mentionMatch, updateDraft],
+  );
+
   async function createRoom(e: FormEvent) {
     e.preventDefault();
+    if (members.length < 2) {
+      setError("请至少选择 2 个已启用的 Agent 加入群聊。");
+      return;
+    }
     let ws = chosenWorkspace;
     if (!ws) {
       ws = (await addDirectory()) ?? "";
       if (!ws) return;
     }
+    const defaultTitle = members
+      .slice(0, 3)
+      .map((id) => agentOf(id).name)
+      .join(" · ");
+    const title = roomTitle.trim() || defaultTitle || "多 Agent 群聊";
     await task(async () => {
       const result = await local<{ id: string; members: string[] }>({
         method: "group.create",
         workspace: ws,
-        title: roomTitle,
+        title,
         members,
       });
       display(result.members[0], {
         ...result,
-        title: roomTitle,
+        title,
         workspace: ws,
       });
+      setStreamScope("room");
       setNewGroup(false);
       setRoomTitle("");
+      requestAnimationFrame(() => composerInput.current?.focus());
     });
   }
 
@@ -3316,17 +3469,78 @@ function WorkspaceApp() {
     display,
   ]);
 
-  const composerLocked =
-    !!active && (active.status === "running" || active.status === "waiting");
-  const stopSession = composerLocked ? active : undefined;
-  const messageSendingLocked = busy || !!stopSession;
+  const groupAllBusy =
+    !!activeGroup &&
+    activeGroupMembers.length > 0 &&
+    activeGroupMembers.every(
+      (m) => m.status === "running" || m.status === "waiting",
+    );
+  const composerLocked = activeGroup
+    ? streamScope === "member"
+      ? !!active && (active.status === "running" || active.status === "waiting")
+      : groupAllBusy
+    : !!active && (active.status === "running" || active.status === "waiting");
+  const stopSession =
+    !activeGroup && composerLocked
+      ? active
+      : activeGroup &&
+          streamScope === "member" &&
+          active &&
+          (active.status === "running" || active.status === "waiting")
+        ? active
+        : undefined;
+  const messageSendingLocked = busy || (activeGroup ? groupAllBusy : !!stopSession);
   const canSend =
     (!!draft.trim() || pendingAttachments.length > 0) && !messageSendingLocked;
   const sendHint = prefs.sendShortcut === "enter" ? "↵ 发送" : "⌘/Ctrl+↵ 发送";
+  const groupPlaceholderHint = useMemo(() => {
+    if (!activeGroup) return "";
+    const sample = activeGroupMembers
+      .slice(0, 2)
+      .map((m) => `@${m.name}`)
+      .join("、");
+    return sample
+      ? `发给所有成员，或输入 @ 选择成员（如 ${sample}）（${sendHint}）`
+      : `发给所有成员，或输入 @ 指定成员（${sendHint}）`;
+  }, [activeGroup, activeGroupMembers, sendHint]);
 
   const composerNode = (
     <form className="compose" onSubmit={send}>
-      {slashMatches.length > 0 && (
+      {mentionCandidates.length > 0 && (
+        <div className="mention-menu" role="listbox" aria-label="选择要 @ 的群成员">
+          {mentionCandidates.map((item, idx) => (
+            <button
+              key={item.key}
+              type="button"
+              role="option"
+              aria-selected={idx === mentionIndex}
+              className={`mention-item ${idx === mentionIndex ? "is-active" : ""}`}
+              onMouseEnter={() => setMentionIndex(idx)}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                applyMentionChoice(item.label);
+              }}
+            >
+              {item.kind === "member" ? (
+                <>
+                  <Mark id={item.agent} />
+                  <strong className="mention-name">{item.label}</strong>
+                  <code className="mention-handle">@{item.agent}</code>
+                  <i className={`status ${item.status}`} />
+                </>
+              ) : (
+                <>
+                  <span className="mention-all-badge" aria-hidden="true">@</span>
+                  <strong className="mention-name">{item.label}</strong>
+                  <small>{item.count} 位入群成员</small>
+                </>
+              )}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {mentionCandidates.length === 0 && slashMatches.length > 0 && (
         <div className="slash-menu" role="listbox" aria-label="斜杠快捷指令">
           {slashMatches.map((item, idx) => (
             <button
@@ -3402,7 +3616,7 @@ function WorkspaceApp() {
           aria-label="消息"
           placeholder={
             activeGroup
-              ? `发给所有成员，或用 @codex、@claude 指定成员（${sendHint}）`
+              ? groupPlaceholderHint
               : chosenWorkspaceObj
                 ? `在 ${chosenWorkspaceObj.name} 中向 ${agentOf(currentAgent).name} 提问，支持拖拽或粘贴图片/文件…（${sendHint}）`
                 : `输入任务内容，支持拖拽或粘贴图片/文件，发送时提示选择项目目录…（${sendHint}）`
@@ -3416,14 +3630,35 @@ function WorkspaceApp() {
             }
           }}
           onChange={(e) => {
-            updateDraft(e.target.value);
+            const nextVal = e.target.value;
+            updateDraft(nextVal);
             setSlashIndex(0);
+            if (!composingMessage.current) {
+              syncMentionAtCursor(nextVal, e.target.selectionStart ?? nextVal.length);
+            }
+          }}
+          onClick={(e) => {
+            const target = e.currentTarget;
+            syncMentionAtCursor(target.value, target.selectionStart ?? target.value.length);
+          }}
+          onKeyUp={(e) => {
+            if (
+              e.key === "ArrowLeft" ||
+              e.key === "ArrowRight" ||
+              e.key === "Home" ||
+              e.key === "End"
+            ) {
+              const target = e.currentTarget;
+              syncMentionAtCursor(target.value, target.selectionStart ?? target.value.length);
+            }
           }}
           onCompositionStart={() => {
             composingMessage.current = true;
           }}
-          onCompositionEnd={() => {
+          onCompositionEnd={(e) => {
             composingMessage.current = false;
+            const target = e.currentTarget;
+            syncMentionAtCursor(target.value, target.selectionStart ?? target.value.length);
           }}
           onBlur={() => {
             composingMessage.current = false;
@@ -3434,6 +3669,32 @@ function WorkspaceApp() {
               e.nativeEvent.isComposing ||
               e.keyCode === 229
             ) return;
+            if (mentionCandidates.length > 0) {
+              if (e.key === "ArrowDown") {
+                e.preventDefault();
+                setMentionIndex((i) => (i + 1) % mentionCandidates.length);
+                return;
+              }
+              if (e.key === "ArrowUp") {
+                e.preventDefault();
+                setMentionIndex(
+                  (i) => (i - 1 + mentionCandidates.length) % mentionCandidates.length,
+                );
+                return;
+              }
+              if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) {
+                e.preventDefault();
+                if (e.repeat) return;
+                const chosen = mentionCandidates[mentionIndex] ?? mentionCandidates[0];
+                if (chosen) applyMentionChoice(chosen.label);
+                return;
+              }
+              if (e.key === "Escape") {
+                e.preventDefault();
+                setMentionMatch(null);
+                return;
+              }
+            }
             if (slashMatches.length > 0) {
               if (e.key === "ArrowDown") {
                 e.preventDefault();
@@ -4057,15 +4318,14 @@ function WorkspaceApp() {
                   <label>
                     群聊名称
                     <input
-                      placeholder="例如：前后端联调评审"
+                      placeholder="留空则按所选成员自动命名，如：前后端联调评审"
                       value={roomTitle}
                       onChange={(e) => setRoomTitle(e.target.value)}
-                      required
                       maxLength={100}
                     />
                   </label>
                   <div className="choices">
-                    {agentsFor(state.agents).map((a) => (
+                    {groupAgentChoices.map((a) => (
                       <label className="checkbox" key={a.id}>
                         <input
                           type="checkbox"
@@ -4078,6 +4338,7 @@ function WorkspaceApp() {
                             )
                           }
                         />
+                        <Mark id={a.id} />
                         {a.name}
                       </label>
                     ))}
