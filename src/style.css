@@ -6311,6 +6311,63 @@ button.agent-switch[aria-checked="true"] > span {
   font-variant-numeric: tabular-nums;
 }
 
+/* 对齐 QuotaView 卡片底部的子 Agent 汇总条 */
+.island-task-subagents {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px 7px;
+  border-top: 0.5px solid rgba(255, 255, 255, 0.08);
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.56);
+  overflow: hidden;
+}
+
+.island-task-subagents-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  font-weight: 500;
+}
+
+.island-task-subagents-head b {
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.island-task-subagents-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+}
+
+.island-task-subagents-icon .mark {
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+}
+
+.island-task-subagents-list {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.island-task-subagent-item b {
+  color: rgba(255, 255, 255, 0.84);
+  font-weight: 500;
+}
+
 /* 待批准任务卡片右侧操作按钮 */
 .island-task-approval-actions {
   display: flex;

@@ -4,6 +4,7 @@ import {
   type AgentId,
   type AgentInfo,
   type Approval,
+  type NativeSubagent,
   type NativeTask,
   type Session,
   type Workspace,
@@ -31,6 +32,7 @@ export interface IslandTaskItem {
   tokenLabel: string;
   approval?: Approval;
   progress: number;
+  subagents?: NativeSubagent[];
 }
 
 function formatDuration(updatedAt: number, now: number): string {
@@ -203,6 +205,7 @@ export function buildIslandTasks(params: {
       durationLabel: formatDuration(nt.updatedAt, now),
       tokenLabel: nt.tokens && nt.tokens > 0 ? `${shortTokens(nt.tokens)} tok` : "— tok",
       progress: estimateProgress(pseudoSession, visualState, now),
+      subagents: nt.subagents,
     });
   }
 
@@ -438,6 +441,39 @@ export function IslandTaskList({
                 </div>
               )}
             </div>
+
+            {/* 对齐 QuotaView 图 1：子 Agent 归并汇总条，不再拆分成多张独立卡片 */}
+            {task.subagents && task.subagents.length > 0 && (
+              <div className="island-task-subagents">
+                <span className="island-task-subagents-head">
+                  <span className="island-task-subagents-icon">
+                    {renderMark(task.session.agent, task.agentInfo)}
+                  </span>
+                  <span>
+                    {agentOf(task.session.agent).name} 子 Agent (
+                    <b>{task.subagents.length}</b>)
+                  </span>
+                </span>
+                <span className="island-task-subagents-list">
+                  {task.subagents.slice(0, 3).map((sub) => {
+                    const st =
+                      sub.status === "working"
+                        ? "工作中"
+                        : sub.status === "thinking"
+                          ? "思考中"
+                          : sub.status === "failed"
+                            ? "已中断"
+                            : "已完成";
+                    return (
+                      <span key={sub.id} className="island-task-subagent-item">
+                        <b>{sub.name}</b>
+                        {sub.model ? ` (${sub.model})` : ""} {st}
+                      </span>
+                    );
+                  })}
+                </span>
+              </div>
+            )}
           </div>
         );
       })}
