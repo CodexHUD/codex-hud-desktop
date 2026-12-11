@@ -1,6 +1,7 @@
 import type { AgentId, Message, TokenCounts } from "@codexhud/contracts";
 
-export type ThemePreference = "system" | "dark" | "light";
+export type ThemePreference = "system" | "dark" | "light" | "glass";
+export type ResolvedTheme = "dark" | "light" | "glass";
 export type AccentPreset =
   | "blue"
   | "emerald"
@@ -117,8 +118,8 @@ export const KEYBINDING_META: {
   },
   {
     id: "toggleTheme",
-    label: "切换深色 / 浅色主题",
-    description: "在深色与浅色外观之间快速切换",
+    label: "切换外观主题",
+    description: "在深色、浅色与液态玻璃外观之间快速切换",
     group: "外观",
   },
 ];
@@ -162,15 +163,27 @@ export function loadPreferences(): AppPreferences {
     if (!raw) {
       // 兼容旧版单一 theme key
       const legacyTheme = localStorage.getItem("theme");
-      if (legacyTheme === "light" || legacyTheme === "dark") {
+      if (
+        legacyTheme === "light" ||
+        legacyTheme === "dark" ||
+        legacyTheme === "glass"
+      ) {
         return { ...DEFAULT_PREFERENCES, theme: legacyTheme };
       }
       return { ...DEFAULT_PREFERENCES };
     }
     const parsed = JSON.parse(raw) as Partial<AppPreferences>;
+    const validTheme: ThemePreference =
+      parsed.theme === "system" ||
+      parsed.theme === "dark" ||
+      parsed.theme === "light" ||
+      parsed.theme === "glass"
+        ? parsed.theme
+        : DEFAULT_PREFERENCES.theme;
     return {
       ...DEFAULT_PREFERENCES,
       ...parsed,
+      theme: validTheme,
       // Older builds automatically saved "mod-enter" even when the user never chose it.
       sendShortcut:
         parsed.sendShortcut === "mod-enter-only" ? "mod-enter-only" : "enter",
@@ -206,13 +219,19 @@ export function countModifiedPreferences(prefs: AppPreferences): number {
   return changed;
 }
 
-export function resolveTheme(pref: ThemePreference): "dark" | "light" {
-  if (pref === "dark" || pref === "light") return pref;
+export function resolveTheme(pref: ThemePreference): ResolvedTheme {
+  if (pref === "dark" || pref === "light" || pref === "glass") return pref;
   if (typeof window !== "undefined" && window.matchMedia) {
     return window.matchMedia("(prefers-color-scheme: light)").matches
       ? "light"
       : "dark";
   }
+  return "dark";
+}
+
+export function nextQuickTheme(current: ResolvedTheme): ThemePreference {
+  if (current === "dark") return "light";
+  if (current === "light") return "glass";
   return "dark";
 }
 

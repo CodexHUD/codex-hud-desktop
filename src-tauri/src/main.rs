@@ -17,7 +17,8 @@ use std::{
     time::Duration,
 };
 use tauri::{
-    AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, RunEvent, State, WebviewUrl,
+    window::{Color, Effect, EffectState, EffectsBuilder},
+    AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, RunEvent, State, Theme, WebviewUrl,
     WebviewWindow, WebviewWindowBuilder, WindowEvent,
 };
 use tauri_plugin_opener::OpenerExt;
@@ -273,6 +274,151 @@ async fn local(
 
 const ISLAND_COMPACT_HEIGHT: f64 = 34.0;
 const ISLAND_INITIAL_WIDTH: f64 = 264.0;
+const ISLAND_GLASS_COMPACT_RADIUS: f64 = 17.0;
+const ISLAND_GLASS_EXPANDED_RADIUS: f64 = 24.0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum AppTheme {
+    Dark,
+    Light,
+    Glass,
+}
+
+impl Default for AppTheme {
+    fn default() -> Self {
+        Self::Dark
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+struct StoredAppearance {
+    theme: AppTheme,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AppearanceSyncEvent {
+    theme: AppTheme,
+    accent: Option<String>,
+    contrast: Option<u8>,
+    reduce_motion: Option<bool>,
+}
+
+struct AppAppearance {
+    file: PathBuf,
+    theme: Mutex<AppTheme>,
+    main_applied: Mutex<Option<AppTheme>>,
+    island_applied: Mutex<Option<(bool, u32)>>,
+}
+
+impl AppAppearance {
+    fn load(file: PathBuf) -> Self {
+        let saved = fs::read(&file)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<StoredAppearance>(&bytes).ok())
+            .map(|s| s.theme)
+            .unwrap_or_default();
+        Self {
+            file,
+            theme: Mutex::new(saved),
+            main_applied: Mutex::new(None),
+            island_applied: Mutex::new(None),
+        }
+    }
+
+    fn get(&self) -> AppTheme {
+        self.theme.lock().map(|g| *g).unwrap_or_default()
+    }
+
+    fn set_and_save(&self, theme: AppTheme) -> std::io::Result<AppTheme> {
+        let prev = {
+            let mut guard = self.theme.lock().unwrap_or_else(|e| e.into_inner());
+            let old = *guard;
+            *guard = theme;
+            old
+        };
+        if prev != theme || !self.file.is_file() {
+            if let Some(parent) = self.file.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            let temporary = self.file.with_extension("tmp");
+            fs::write(&temporary, serde_json::to_vec(&StoredAppearance { theme })?)?;
+            fs::rename(temporary, &self.file)?;
+        }
+        Ok(prev)
+    }
+
+    fn apply_main(&self, window: &WebviewWindow, theme: AppTheme) {
+        if let Ok(mut applied) = self.main_applied.lock() {
+            if *applied == Some(theme) {
+                return;
+            }
+            *applied = Some(theme);
+        }
+        match theme {
+            AppTheme::Glass => {
+                let _ = window.set_theme(Some(Theme::Dark));
+                let _ = window.set_effects(
+                    EffectsBuilder::new()
+                        .effects([
+                            Effect::LiquidGlassRegular,
+                            Effect::HudWindow,
+                            Effect::Acrylic,
+                        ])
+                        .state(EffectState::Active)
+                        .color(Color(16, 19, 30, 82))
+                        .build(),
+                );
+            }
+            AppTheme::Light => {
+                let _ = window.set_effects(None);
+                let _ = window.set_theme(Some(Theme::Light));
+            }
+            AppTheme::Dark => {
+                let _ = window.set_effects(None);
+                let _ = window.set_theme(Some(Theme::Dark));
+            }
+        }
+    }
+
+    fn apply_island(&self, window: &WebviewWindow, theme: AppTheme, expanded: bool) {
+        let is_glass = theme == AppTheme::Glass;
+        let radius = if is_glass {
+            if expanded {
+                ISLAND_GLASS_EXPANDED_RADIUS
+            } else {
+                ISLAND_GLASS_COMPACT_RADIUS
+            }
+        } else {
+            0.0
+        };
+        let key = (is_glass, radius.round() as u32);
+        if let Ok(mut applied) = self.island_applied.lock() {
+            if *applied == Some(key) {
+                return;
+            }
+            *applied = Some(key);
+        }
+        let _ = window.set_theme(Some(Theme::Dark));
+        if is_glass {
+            let _ = window.set_effects(
+                EffectsBuilder::new()
+                    .effects([
+                        Effect::LiquidGlassClear,
+                        Effect::HudWindow,
+                        Effect::Acrylic,
+                    ])
+                    .state(EffectState::Active)
+                    .radius(radius)
+                    .color(Color(14, 17, 28, 66))
+                    .build(),
+            );
+        } else {
+            let _ = window.set_effects(None);
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -444,8 +590,8 @@ fn find_monitor_for_point(
         .map_or_else(|| window.primary_monitor(), |m| Ok(Some(m)))
 }
 
-fn effective_top_inset(edge: IslandEdge, raw_inset: f64) -> f64 {
-    if edge == IslandEdge::Top {
+fn effective_top_inset(edge: IslandEdge, raw_inset: f64, glass: bool) -> f64 {
+    if !glass && edge == IslandEdge::Top {
         raw_inset
     } else {
         0.0
@@ -510,16 +656,17 @@ fn position_island(
     width: f64,
     height: f64,
     expanded: bool,
+    glass: bool,
 ) -> Result<IslandLayout, tauri::Error> {
     let resolved_anchor = anchor.unwrap_or_default();
     let edge = resolved_anchor.edge;
-    let top_inset = effective_top_inset(edge, raw_inset);
+    let top_inset = effective_top_inset(edge, raw_inset, glass);
     let total_height = height + top_inset;
 
     if let Ok(b) = bounds.lock() {
         if b.dragging {
             return Ok(IslandLayout {
-                top_inset: effective_top_inset(b.edge, raw_inset),
+                top_inset: effective_top_inset(b.edge, raw_inset, glass),
                 edge: b.edge,
             });
         }
@@ -537,6 +684,7 @@ fn position_island(
         let total_height = total_height.min(max_h);
         let physical_width = (width * scale).round() as i32;
         let physical_height = (total_height * scale).round() as i32;
+        let glass_edge_gap = if glass { (6.0 * scale).round() as i32 } else { 0 };
 
         let screen_left = position.x;
         let screen_right = position.x + size.width as i32;
@@ -551,38 +699,47 @@ fn position_island(
                 let desired_x = screen_left as f64 + f64::from(size.width) * ratio
                     - f64::from(physical_width) * 0.5;
                 let clamped_x = desired_x.round().clamp(
-                    f64::from(screen_left),
-                    f64::from((screen_right - physical_width).max(screen_left)),
+                    f64::from(screen_left + glass_edge_gap),
+                    f64::from((screen_right - physical_width - glass_edge_gap).max(screen_left)),
                 ) as i32;
-                (clamped_x, position.y)
+                let y = if glass {
+                    if raw_inset > 0.0 {
+                        position.y + ((raw_inset + 2.0) * scale).round() as i32
+                    } else {
+                        position.y + glass_edge_gap
+                    }
+                } else {
+                    position.y
+                };
+                (clamped_x, y)
             }
             IslandEdge::Bottom => {
                 let desired_x = work_left as f64 + f64::from(work.size.width) * ratio
                     - f64::from(physical_width) * 0.5;
                 let clamped_x = desired_x.round().clamp(
-                    f64::from(work_left),
-                    f64::from((work_right - physical_width).max(work_left)),
+                    f64::from(work_left + glass_edge_gap),
+                    f64::from((work_right - physical_width - glass_edge_gap).max(work_left)),
                 ) as i32;
-                let y = (work_bottom - physical_height).max(work_top);
+                let y = (work_bottom - physical_height - glass_edge_gap).max(work_top);
                 (clamped_x, y)
             }
             IslandEdge::Left => {
                 let desired_y = work_top as f64 + f64::from(work.size.height) * ratio
                     - f64::from(physical_height) * 0.5;
                 let clamped_y = desired_y.round().clamp(
-                    f64::from(work_top),
-                    f64::from((work_bottom - physical_height).max(work_top)),
+                    f64::from(work_top + glass_edge_gap),
+                    f64::from((work_bottom - physical_height - glass_edge_gap).max(work_top)),
                 ) as i32;
-                (work_left, clamped_y)
+                (work_left + glass_edge_gap, clamped_y)
             }
             IslandEdge::Right => {
                 let desired_y = work_top as f64 + f64::from(work.size.height) * ratio
                     - f64::from(physical_height) * 0.5;
                 let clamped_y = desired_y.round().clamp(
-                    f64::from(work_top),
-                    f64::from((work_bottom - physical_height).max(work_top)),
+                    f64::from(work_top + glass_edge_gap),
+                    f64::from((work_bottom - physical_height - glass_edge_gap).max(work_top)),
                 ) as i32;
-                let x = (work_right - physical_width).max(work_left);
+                let x = (work_right - physical_width - glass_edge_gap).max(work_left);
                 (x, clamped_y)
             }
         };
@@ -684,6 +841,7 @@ fn island_size(
     inset: State<'_, IslandInset>,
     geometry: State<'_, IslandGeometry>,
     tracker: State<'_, IslandTracker>,
+    appearance: State<'_, AppAppearance>,
     expanded: bool,
     agent_count: u32,
     has_approvals: bool,
@@ -708,7 +866,8 @@ fn island_size(
         };
         (width + approval_width, ISLAND_COMPACT_HEIGHT)
     };
-    position_island(
+    let theme = appearance.get();
+    let layout = position_island(
         &window,
         &tracker.bounds,
         geometry.get(),
@@ -716,8 +875,11 @@ fn island_size(
         width,
         height,
         expanded,
+        theme == AppTheme::Glass,
     )
-    .map_err(|e| e.to_string())
+    .map_err(|e| e.to_string())?;
+    appearance.apply_island(&window, theme, expanded);
+    Ok(layout)
 }
 
 #[tauri::command]
@@ -748,6 +910,7 @@ fn island_drag_end(
     inset: State<'_, IslandInset>,
     geometry: State<'_, IslandGeometry>,
     tracker: State<'_, IslandTracker>,
+    appearance: State<'_, AppAppearance>,
 ) -> Result<IslandLayout, String> {
     if window.label() != "island" {
         return Err("Island window required".into());
@@ -791,7 +954,8 @@ fn island_drag_end(
         .set_and_save(Some(anchor))
         .map_err(|e| e.to_string())?;
 
-    position_island(
+    let theme = appearance.get();
+    let layout = position_island(
         &window,
         &tracker.bounds,
         Some(anchor),
@@ -799,8 +963,11 @@ fn island_drag_end(
         snapshot.logical_width,
         snapshot.logical_height,
         false,
+        theme == AppTheme::Glass,
     )
-    .map_err(|e| e.to_string())
+    .map_err(|e| e.to_string())?;
+    appearance.apply_island(&window, theme, false);
+    Ok(layout)
 }
 
 #[tauri::command]
@@ -810,6 +977,7 @@ fn island_reset_position(
     inset: State<'_, IslandInset>,
     geometry: State<'_, IslandGeometry>,
     tracker: State<'_, IslandTracker>,
+    appearance: State<'_, AppAppearance>,
 ) -> Result<IslandLayout, String> {
     if !matches!(window.label(), "main" | "island") {
         return Err("Unauthorized window".into());
@@ -819,6 +987,7 @@ fn island_reset_position(
         .get_webview_window("island")
         .ok_or("Island is unavailable")?;
     let snapshot = tracker.bounds.lock().map(|b| *b).unwrap_or_default();
+    let theme = appearance.get();
     let layout = position_island(
         &island,
         &tracker.bounds,
@@ -827,10 +996,63 @@ fn island_reset_position(
         snapshot.logical_width,
         snapshot.logical_height,
         snapshot.expanded,
+        theme == AppTheme::Glass,
     )
     .map_err(|e| e.to_string())?;
+    appearance.apply_island(&island, theme, snapshot.expanded);
     let _ = island.emit("island-layout", layout);
     Ok(layout)
+}
+
+#[tauri::command]
+fn set_app_appearance(
+    app: AppHandle,
+    window: WebviewWindow,
+    inset: State<'_, IslandInset>,
+    geometry: State<'_, IslandGeometry>,
+    tracker: State<'_, IslandTracker>,
+    appearance: State<'_, AppAppearance>,
+    theme: AppTheme,
+    accent: Option<String>,
+    contrast: Option<u8>,
+    reduce_motion: Option<bool>,
+) -> Result<(), String> {
+    if window.label() != "main" {
+        return Err("Workspace window required".into());
+    }
+    let prev = appearance
+        .set_and_save(theme)
+        .map_err(|e| e.to_string())?;
+    appearance.apply_main(&window, theme);
+
+    if let Some(island) = app.get_webview_window("island") {
+        let snapshot = tracker.bounds.lock().map(|b| *b).unwrap_or_default();
+        if (prev == AppTheme::Glass) != (theme == AppTheme::Glass) {
+            if let Ok(layout) = position_island(
+                &island,
+                &tracker.bounds,
+                geometry.get(),
+                inset.0,
+                snapshot.logical_width,
+                snapshot.logical_height,
+                snapshot.expanded,
+                theme == AppTheme::Glass,
+            ) {
+                let _ = island.emit("island-layout", layout);
+            }
+        }
+        appearance.apply_island(&island, theme, snapshot.expanded);
+        let _ = island.emit(
+            "appearance-changed",
+            AppearanceSyncEvent {
+                theme,
+                accent,
+                contrast,
+                reduce_motion,
+            },
+        );
+    }
+    Ok(())
 }
 
 #[cfg(target_os = "macos")]
@@ -1122,7 +1344,8 @@ fn main() {
             terminal::terminal_write,
             terminal::terminal_resize,
             terminal::terminal_close,
-            island_visibility
+            island_visibility,
+            set_app_appearance
         ])
         .on_window_event(|window, event| {
             if window.label() != "main" {
@@ -1171,9 +1394,12 @@ fn main() {
             let island_only = std::env::args().any(|arg| arg == "--island-only");
             let app_data_dir = data_dir(app.handle())?;
             app.manage(start_host(app.handle())?);
+            let appearance = AppAppearance::load(app_data_dir.join("appearance.json"));
+            let initial_theme = appearance.get();
             let geometry = WorkbenchGeometry::load(app_data_dir.join("window-size.json"));
             if let Some(window) = app.get_webview_window("main") {
                 geometry.restore(&window);
+                appearance.apply_main(&window, initial_theme);
             }
             app.manage(geometry);
             let island_geometry = IslandGeometry::load(app_data_dir.join("island-position.json"));
@@ -1209,7 +1435,10 @@ fn main() {
                 ISLAND_INITIAL_WIDTH,
                 ISLAND_COMPACT_HEIGHT,
                 false,
+                initial_theme == AppTheme::Glass,
             )?;
+            appearance.apply_island(&island, initial_theme, false);
+            app.manage(appearance);
             island.show()?;
             spawn_island_hover_tracker(
                 app.handle().clone(),
@@ -1306,6 +1535,26 @@ mod tests {
         // 重置位置
         reloaded.set_and_save(None).unwrap();
         assert!(IslandGeometry::load(path).get().is_none());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn app_appearance_persists_glass_and_updates_top_inset() {
+        let dir =
+            std::env::temp_dir().join(format!("codexhud-appearance-{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&dir).unwrap();
+        let path = dir.join("appearance.json");
+        let loaded = AppAppearance::load(path.clone());
+        assert_eq!(loaded.get(), AppTheme::Dark);
+
+        loaded.set_and_save(AppTheme::Glass).unwrap();
+        let reloaded = AppAppearance::load(path.clone());
+        assert_eq!(reloaded.get(), AppTheme::Glass);
+
+        assert_eq!(effective_top_inset(IslandEdge::Top, 38.0, false), 38.0);
+        assert_eq!(effective_top_inset(IslandEdge::Top, 38.0, true), 0.0);
+        assert_eq!(effective_top_inset(IslandEdge::Bottom, 38.0, false), 0.0);
+
         fs::remove_dir_all(dir).unwrap();
     }
 }

@@ -97,9 +97,11 @@ import {
   isMac,
   loadPreferences,
   matchesShortcut,
+  nextQuickTheme,
   resolveTheme,
   savePreferences,
   type AppPreferences,
+  type ResolvedTheme,
   type ShortcutCommandId,
 } from "./preferences";
 import {
@@ -115,6 +117,7 @@ import {
   ExternalWindowIcon,
   FolderIcon,
   GitBranchIcon,
+  GlassIcon,
   HistoryIcon,
   MoonIcon,
   MoreIcon,
@@ -578,6 +581,12 @@ function HandoffBadge({
 
 function Island() {
   const { state } = useLocal();
+  const [islandTheme, setIslandTheme] = useState<ResolvedTheme>(() => {
+    const initial = loadPreferences();
+    applyPreferencesToDocument(initial);
+    return resolveTheme(initial.theme);
+  });
+  const isGlass = islandTheme === "glass";
   const [expanded, setExpanded] = useState(false);
   const [range, setRange] = useState<UsageRange>("24h");
   const history = useTokenHistory(expanded, range);
@@ -585,6 +594,47 @@ function Island() {
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 5_000);
     return () => clearInterval(timer);
+  }, []);
+
+  // 同步主窗口偏好变更（包括深色 / 浅色 / 苹果 26 液态玻璃主题与强调色）
+  useEffect(() => {
+    const syncFromStorage = () => {
+      const next = loadPreferences();
+      applyPreferencesToDocument(next);
+      setIslandTheme(resolveTheme(next.theme));
+    };
+    syncFromStorage();
+    const onStorage = (event: StorageEvent) => {
+      if (!event.key || event.key === "codexhud.preferences.v1") {
+        syncFromStorage();
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    const mq = window.matchMedia?.("(prefers-color-scheme: light)");
+    const onMedia = () => syncFromStorage();
+    mq?.addEventListener("change", onMedia);
+    const unlistenAppearance = listen<{
+      theme: ResolvedTheme;
+      accent?: string;
+      contrast?: number;
+      reduceMotion?: boolean;
+    }>("appearance-changed", (event) => {
+      const root = document.documentElement;
+      root.dataset.theme = event.payload.theme;
+      if (event.payload.accent) root.dataset.accent = event.payload.accent;
+      if (event.payload.contrast !== undefined) {
+        root.dataset.contrast = String(event.payload.contrast);
+      }
+      if (event.payload.reduceMotion !== undefined) {
+        root.dataset.reduceMotion = event.payload.reduceMotion ? "true" : "false";
+      }
+      setIslandTheme(event.payload.theme);
+    });
+    return () => {
+      window.removeEventListener("storage", onStorage);
+      mq?.removeEventListener("change", onMedia);
+      void unlistenAppearance.then((off) => off());
+    };
   }, []);
   const resets = state.quotaResets ?? [];
   const latestReset =
@@ -700,7 +750,7 @@ function Island() {
 
   const panelWidth = 620;
   const stripWidth =
-    48 +
+    (isGlass ? 30 : 48) +
     compactCards.reduce(
       (width, { quota, balance }) => width + (quota || balance ? 65 : 26),
       0,
@@ -829,7 +879,7 @@ function Island() {
     const observer = new ResizeObserver(updateHeight);
     for (const element of [strip, inner, footer]) observer.observe(element);
     return () => observer.disconnect();
-  }, [expanded]);
+  }, [expanded, isGlass]);
 
   useEffect(() => {
     if (dragging) return;
@@ -903,8 +953,10 @@ function Island() {
 
   return (
     <main
-      className={`island-shell is-edge-${edge} ${dragging ? "is-dragging" : ""}`}
-      style={{ paddingTop: edge === "top" ? topInset : 0 }}
+      className={`island-shell is-edge-${edge} ${isGlass ? "is-glass" : ""} ${
+        expanded ? "is-expanded" : "is-compact"
+      } ${dragging ? "is-dragging" : ""}`}
+      style={{ paddingTop: !isGlass && edge === "top" ? topInset : 0 }}
       onMouseDown={handleIslandMouseDown}
       onMouseEnter={() => {
         if (!nativeHoverSeen.current) scheduleOpen();
@@ -915,7 +967,9 @@ function Island() {
     >
       <div
         ref={wrapRef}
-        className={`island-notch-wrap ${
+        className={`island-notch-wrap ${isGlass ? "is-glass" : ""} ${
+          expanded ? "is-expanded" : "is-compact"
+        } ${
           dragging
             ? "is-dragging"
             : hasApprovals
@@ -927,37 +981,41 @@ function Island() {
                   : ""
         }`}
       >
-        <svg
-          className="island-silhouette"
-          viewBox={`0 0 ${boxSize.width} ${boxSize.height}`}
-          preserveAspectRatio="none"
-          aria-hidden="true"
-        >
-          {edge === "top" && !dragging ? (
-            <path
-              d={notchPath}
-              fill="#000000"
-              stroke="rgba(255,255,255,0.14)"
-              strokeWidth={0.75}
-            />
-          ) : (
-            <rect
-              x={0.5}
-              y={0.5}
-              width={Math.max(1, boxSize.width - 1)}
-              height={Math.max(1, boxSize.height - 1)}
-              rx={expanded ? 18 : Math.min(17, boxSize.height / 2)}
-              ry={expanded ? 18 : Math.min(17, boxSize.height / 2)}
-              fill="#000000"
-              stroke={
-                dragging
-                  ? "rgba(104, 164, 255, 0.72)"
-                  : "rgba(255,255,255,0.16)"
-              }
-              strokeWidth={dragging ? 1.25 : 0.75}
-            />
-          )}
-        </svg>
+        {isGlass ? (
+          <div className="island-glass-rim" aria-hidden="true" />
+        ) : (
+          <svg
+            className="island-silhouette"
+            viewBox={`0 0 ${boxSize.width} ${boxSize.height}`}
+            preserveAspectRatio="none"
+            aria-hidden="true"
+          >
+            {edge === "top" && !dragging ? (
+              <path
+                d={notchPath}
+                fill="#000000"
+                stroke="rgba(255,255,255,0.14)"
+                strokeWidth={0.75}
+              />
+            ) : (
+              <rect
+                x={0.5}
+                y={0.5}
+                width={Math.max(1, boxSize.width - 1)}
+                height={Math.max(1, boxSize.height - 1)}
+                rx={expanded ? 18 : Math.min(17, boxSize.height / 2)}
+                ry={expanded ? 18 : Math.min(17, boxSize.height / 2)}
+                fill="#000000"
+                stroke={
+                  dragging
+                    ? "rgba(104, 164, 255, 0.72)"
+                    : "rgba(255,255,255,0.16)"
+                }
+                strokeWidth={dragging ? 1.25 : 0.75}
+              />
+            )}
+          </svg>
+        )}
 
         <div className="island-content">
           <div className="island-row">
@@ -1312,7 +1370,7 @@ const SLASH_COMMANDS: SlashCommandItem[] = [
 
 function WorkspaceApp() {
   const [prefs, setPrefs] = useState<AppPreferences>(loadPreferences);
-  const [resolvedTheme, setResolvedTheme] = useState<"dark" | "light">(() =>
+  const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>(() =>
     resolveTheme(loadPreferences().theme),
   );
   const [sidebarCollapsed, setSidebarCollapsed] = useState(
@@ -1422,18 +1480,25 @@ function WorkspaceApp() {
     });
   }, []);
 
-  // 应用全部外观/排版偏好并同步跟随系统主题变化
+  // 应用全部外观/排版偏好、同步原生窗口玻璃材质并监听系统主题变化
   useEffect(() => {
-    applyPreferencesToDocument(prefs);
+    const syncNativeAppearance = () => {
+      applyPreferencesToDocument(prefs);
+      const next = resolveTheme(prefs.theme);
+      setResolvedTheme(next);
+      void invoke("set_app_appearance", {
+        theme: next,
+        accent: prefs.accent,
+        contrast: prefs.contrast,
+        reduceMotion: prefs.reduceMotion,
+      }).catch(() => {});
+    };
+    syncNativeAppearance();
     savePreferences(prefs);
-    setResolvedTheme(resolveTheme(prefs.theme));
 
     if (prefs.theme !== "system" || !window.matchMedia) return;
     const mq = window.matchMedia("(prefers-color-scheme: light)");
-    const onChange = () => {
-      applyPreferencesToDocument(prefs);
-      setResolvedTheme(resolveTheme(prefs.theme));
-    };
+    const onChange = () => syncNativeAppearance();
     mq.addEventListener("change", onChange);
     return () => mq.removeEventListener("change", onChange);
   }, [prefs]);
@@ -1609,6 +1674,8 @@ function WorkspaceApp() {
   );
 
   const search = sessionSearch.trim().toLocaleLowerCase();
+  const turnProgress = active?.status === "running" && state.selected?.id === selected
+    ? state.selected?.progress : undefined;
 
   useEffect(() => {
     void invoke("island_visibility", { visible: island }).catch(() => {});
@@ -2002,7 +2069,7 @@ function WorkspaceApp() {
         setView((v) => (v === "settings" ? "chat" : "settings"));
       } else if (matchesShortcut(event, kb.toggleTheme)) {
         event.preventDefault();
-        updatePrefs({ theme: resolvedTheme === "dark" ? "light" : "dark" });
+        updatePrefs({ theme: nextQuickTheme(resolvedTheme) });
       }
     }
     window.addEventListener("keydown", onKeyDown);
@@ -2408,17 +2475,36 @@ function WorkspaceApp() {
       },
       {
         id: "cmd:toggle-theme",
-        title: resolvedTheme === "dark" ? "切换浅色外观" : "切换深色外观",
+        title:
+          resolvedTheme === "dark"
+            ? "切换浅色外观"
+            : resolvedTheme === "light"
+              ? "切换液态玻璃外观 (macOS 26)"
+              : "切换深色外观",
         group: "外观与视图",
         shortcut: prefs.keybindings.toggleTheme,
         icon:
           resolvedTheme === "dark" ? (
             <SunIcon size={14} />
+          ) : resolvedTheme === "light" ? (
+            <GlassIcon size={14} />
           ) : (
             <MoonIcon size={14} />
           ),
+        run: () => updatePrefs({ theme: nextQuickTheme(resolvedTheme) }),
+      },
+      {
+        id: "cmd:theme-glass",
+        title:
+          resolvedTheme === "glass"
+            ? "退出液态玻璃外观"
+            : "开启苹果 26 液态玻璃外观（主界面 + 灵动岛）",
+        group: "外观与视图",
+        icon: <GlassIcon size={14} />,
         run: () =>
-          updatePrefs({ theme: resolvedTheme === "dark" ? "light" : "dark" }),
+          updatePrefs({
+            theme: resolvedTheme === "glass" ? "dark" : "glass",
+          }),
       },
       {
         id: "cmd:toggle-sidebar",
@@ -3005,19 +3091,31 @@ function WorkspaceApp() {
             </button>
             <button
               type="button"
-              className="icon-btn"
-              title={resolvedTheme === "dark" ? "切换浅色主题" : "切换深色主题"}
+              className={`icon-btn ${resolvedTheme === "glass" ? "is-selected" : ""}`}
+              title={
+                resolvedTheme === "dark"
+                  ? "切换浅色主题"
+                  : resolvedTheme === "light"
+                    ? "切换液态玻璃主题"
+                    : "切换深色主题"
+              }
               aria-label={
-                resolvedTheme === "dark" ? "切换浅色主题" : "切换深色主题"
+                resolvedTheme === "dark"
+                  ? "切换浅色主题"
+                  : resolvedTheme === "light"
+                    ? "切换液态玻璃主题"
+                    : "切换深色主题"
               }
               onClick={() =>
                 updatePrefs({
-                  theme: resolvedTheme === "dark" ? "light" : "dark",
+                  theme: nextQuickTheme(resolvedTheme),
                 })
               }
             >
               {resolvedTheme === "dark" ? (
                 <SunIcon size={15} />
+              ) : resolvedTheme === "light" ? (
+                <GlassIcon size={15} />
               ) : (
                 <MoonIcon size={15} />
               )}
@@ -3317,6 +3415,13 @@ function WorkspaceApp() {
                             }}
                           />
                         ))}
+                        {turnProgress && (
+                          <div className="turn-progress">
+                            <span className="status running" aria-hidden="true" />
+                            <span role="status">{turnProgress.message}</span>
+                            <small>{Math.max(0, Math.floor((Date.now() - turnProgress.since) / 1000))} 秒</small>
+                          </div>
+                        )}
                       </div>
                     </div>
 

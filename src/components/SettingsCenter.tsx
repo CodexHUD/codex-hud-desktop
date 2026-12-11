@@ -15,6 +15,7 @@ import {
   CpuIcon,
   FileDiffIcon,
   FolderIcon,
+  GlassIcon,
   InfoIcon,
   KeyboardIcon,
   MoonIcon,
@@ -81,10 +82,10 @@ export const SETTINGS_SECTIONS: SectionMeta[] = [
   {
     id: "appearance",
     title: "外观与排版",
-    description: "主题风格、强调色板、界面对比度、字体尺寸与聊天列宽。",
+    description: "主题风格（含液态玻璃）、强调色板、界面对比度、字体尺寸与聊天列宽。",
     group: "偏好配置",
     icon: PaletteIcon,
-    keywords: "外观 主题 深色 浅色 跟随系统 强调色 颜色 对比度 字号 代码字体 宽屏 动效",
+    keywords: "外观 主题 深色 浅色 液态玻璃 玻璃 glass liquid macos 26 透明 毛玻璃 跟随系统 强调色 颜色 对比度 字号 代码字体 宽屏 动效",
   },
   {
     id: "chat",
@@ -643,7 +644,9 @@ export function SettingsCenter({
                   <div className="setting-row">
                     <div className="setting-name">
                       <b>外观模式</b>
-                      <small>选择深色、浅色或自动跟随操作系统外观。</small>
+                      <small>
+                        选择深色、浅色、跟随系统，或开启苹果 26 液态玻璃（主界面与灵动岛同步生效）。
+                      </small>
                     </div>
                     <div className="segmented-group">
                       {(
@@ -651,6 +654,7 @@ export function SettingsCenter({
                           { id: "system", label: "跟随系统" },
                           { id: "dark", label: "深色", icon: MoonIcon },
                           { id: "light", label: "浅色", icon: SunIcon },
+                          { id: "glass", label: "液态玻璃", icon: GlassIcon },
                         ] as {
                           id: ThemePreference;
                           label: string;
@@ -662,6 +666,7 @@ export function SettingsCenter({
                           <button
                             type="button"
                             key={opt.id}
+                            aria-pressed={prefs.theme === opt.id}
                             className={`segmented-btn ${
                               prefs.theme === opt.id ? "chosen" : ""
                             }`}

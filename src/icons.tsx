@@ -496,3 +496,15 @@ export function SplitColumnsIcon(props: IconProps) {
     </Svg>
   );
 }
+
+/** 苹果 26 液态玻璃 / 棱镜透光图标 */
+export function GlassIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <rect x="3.5" y="4.5" width="17" height="15" rx="4.5" />
+      <path d="M8.5 9.5 11.5 6.5" />
+      <path d="M8 14.5 15 7.5" />
+      <circle cx="15.5" cy="14.5" r="1.25" fill="currentColor" stroke="none" />
+    </Svg>
+  );
+}

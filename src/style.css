@@ -2101,6 +2101,16 @@ small,
   gap: 20px;
 }
 
+.turn-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.turn-progress small { flex: none; color: var(--text-tertiary); font-variant-numeric: tabular-nums; }
+
 .to-bottom-btn {
   position: absolute;
   inset-inline-start: 50%;
@@ -5190,3 +5200,890 @@ button.agent-switch[aria-checked="true"] > span {
 .island-reset-log li { display: flex; align-items: baseline; gap: 8px; font-size: 11px; }
 .island-reset-log time { margin-left: auto; color: var(--island-muted); }
 .island-account-plan { color: var(--island-text); }
+
+/* ==========================================================================
+   Apple macOS 26 Liquid Glass 主题系统（主工作台 UI + 灵动岛同步生效）
+   配合原生 NSGlassEffectView（macOS 26+）/ NSVisualEffectView / Windows Acrylic
+   ========================================================================== */
+
+:root[data-theme="glass"] {
+  color-scheme: dark;
+
+  /* 通透深色烟熏液态玻璃语义 Token（底层原生 NSGlassEffectView 负责真实壁纸模糊与透镜折射） */
+  --bg-base: rgba(11, 13, 21, 0.24);
+  --bg-sidebar: rgba(10, 12, 22, 0.34);
+  --surface-panel: rgba(17, 20, 31, 0.48);
+  --surface-elevated: rgba(255, 255, 255, 0.095);
+  --surface-composer: rgba(18, 22, 34, 0.54);
+  --surface-recessed: rgba(8, 10, 18, 0.38);
+  --surface-bubble: rgba(94, 148, 255, 0.22);
+  --surface-menu: rgba(18, 21, 33, 0.72);
+  --surface-backdrop: rgba(6, 8, 14, 0.42);
+  --surface-mark: rgba(255, 255, 255, 0.11);
+  --surface-segment: rgba(255, 255, 255, 0.085);
+  --surface-segment-active: rgba(255, 255, 255, 0.21);
+
+  --border-l1: rgba(255, 255, 255, 0.11);
+  --border-l2: rgba(255, 255, 255, 0.17);
+  --border-l3: rgba(255, 255, 255, 0.28);
+
+  --text-primary: #f7f8fc;
+  --text-secondary: rgba(232, 236, 246, 0.72);
+  --text-tertiary: rgba(210, 217, 234, 0.5);
+  --text-inverted: #0d1017;
+
+  --interactive-hover: rgba(255, 255, 255, 0.11);
+  --interactive-active: rgba(255, 255, 255, 0.18);
+  --interactive-selected: rgba(255, 255, 255, 0.15);
+
+  --btn-primary-bg: rgba(255, 255, 255, 0.92);
+  --btn-primary-hover: #ffffff;
+  --btn-primary-fg: #0f1219;
+
+  --level-ok: #38e870;
+  --level-ok-soft: rgba(56, 232, 112, 0.17);
+  --level-warning: #ffd447;
+  --level-warning-soft: rgba(255, 212, 71, 0.18);
+  --level-critical: #ff6259;
+  --level-critical-soft: rgba(255, 98, 89, 0.2);
+  --level-running: #72b0ff;
+  --level-idle: rgba(210, 217, 234, 0.46);
+  --meter-track: rgba(255, 255, 255, 0.15);
+
+  --diff-add-bg: rgba(52, 211, 120, 0.16);
+  --diff-add-gutter: rgba(52, 211, 120, 0.24);
+  --diff-add-text: #86f2b4;
+  --diff-del-bg: rgba(255, 96, 88, 0.16);
+  --diff-del-gutter: rgba(255, 96, 88, 0.24);
+  --diff-del-text: #ffa6a0;
+
+  --glass-border: rgba(255, 255, 255, 0.15);
+  --glass-border-strong: rgba(255, 255, 255, 0.26);
+  --glass-card-bg: linear-gradient(
+    180deg,
+    rgba(22, 26, 40, 0.52) 0%,
+    rgba(13, 16, 26, 0.42) 100%
+  );
+  --glass-pill-bg: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.14) 0%,
+    rgba(255, 255, 255, 0.065) 100%
+  );
+  --glass-pill-bg-active: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.26) 0%,
+    rgba(255, 255, 255, 0.14) 100%
+  );
+  --glass-card-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    inset 0 -0.5px 0 rgba(255, 255, 255, 0.06),
+    0 10px 30px rgba(0, 0, 0, 0.24);
+  --glass-pill-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    inset 0 -0.5px 0 rgba(255, 255, 255, 0.08),
+    0 4px 14px rgba(0, 0, 0, 0.22);
+
+  --shadow-panel: var(--glass-card-shadow);
+  --shadow-menu:
+    inset 0 1px 0 rgba(255, 255, 255, 0.26),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.12),
+    0 18px 46px rgba(0, 0, 0, 0.45);
+  --shadow-composer:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    inset 0 -0.5px 0 rgba(255, 255, 255, 0.07),
+    0 12px 34px rgba(0, 0, 0, 0.28);
+
+  --scrollbar-thumb: rgba(255, 255, 255, 0.22);
+  --scrollbar-thumb-hover: rgba(255, 255, 255, 0.36);
+}
+
+/* 对比度微调兼容 */
+:root[data-theme="glass"][data-contrast="0"] {
+  --bg-base: rgba(11, 13, 21, 0.16);
+  --bg-sidebar: rgba(10, 12, 22, 0.24);
+  --surface-panel: rgba(17, 20, 31, 0.36);
+  --glass-border: rgba(255, 255, 255, 0.12);
+}
+
+:root[data-theme="glass"][data-contrast="2"] {
+  --bg-base: rgba(10, 12, 20, 0.44);
+  --bg-sidebar: rgba(9, 11, 19, 0.52);
+  --surface-panel: rgba(16, 19, 30, 0.68);
+  --glass-border: rgba(255, 255, 255, 0.26);
+  --glass-border-strong: rgba(255, 255, 255, 0.4);
+  --text-secondary: rgba(240, 244, 255, 0.84);
+}
+
+/* ---------- 1. 主工作台整体玻璃画布与结构分层 ---------- */
+
+:root[data-theme="glass"] .frame {
+  position: relative;
+  background:
+    radial-gradient(
+      120% 70% at 15% 0%,
+      rgba(160, 185, 255, 0.09) 0%,
+      rgba(160, 185, 255, 0) 56%
+    ),
+    radial-gradient(
+      90% 60% at 88% 100%,
+      rgba(148, 125, 255, 0.08) 0%,
+      rgba(148, 125, 255, 0) 60%
+    ),
+    var(--bg-base);
+}
+
+/* 防止主内容区与顶栏重复叠底色导致透明玻璃变浑浊 */
+:root[data-theme="glass"] .main,
+:root[data-theme="glass"] .topbar,
+:root[data-theme="glass"] .settings-shell,
+:root[data-theme="glass"] .settings-tabs {
+  background: transparent;
+}
+
+:root[data-theme="glass"] .topbar {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+:root[data-theme="glass"] .sidebar {
+  background: linear-gradient(
+    180deg,
+    rgba(12, 15, 25, 0.4) 0%,
+    rgba(9, 11, 20, 0.3) 100%
+  );
+  border-right: 1px solid rgba(255, 255, 255, 0.11);
+  box-shadow: inset -1px 0 0 rgba(255, 255, 255, 0.04);
+}
+
+:root[data-theme="glass"] .workbench-leading {
+  background: rgba(12, 15, 25, 0.4);
+  border-right: 1px solid rgba(255, 255, 255, 0.11);
+}
+
+:root[data-theme="glass"] .frame.sidebar-collapsed .workbench-leading {
+  background: transparent;
+  border-right: 0;
+}
+
+:root[data-theme="glass"] .workbench-right,
+:root[data-theme="glass"] .git-panel,
+:root[data-theme="glass"] .project-files,
+:root[data-theme="glass"] .settings-nav-rail {
+  background: linear-gradient(
+    180deg,
+    rgba(13, 16, 27, 0.42) 0%,
+    rgba(9, 12, 22, 0.32) 100%
+  );
+}
+
+:root[data-theme="glass"] .workbench-right {
+  border-left: 1px solid rgba(255, 255, 255, 0.11);
+}
+
+:root[data-theme="glass"] .settings-nav-rail {
+  border-right: 1px solid rgba(255, 255, 255, 0.11);
+}
+
+/* ---------- 2. 苹果 26 液态玻璃按钮、胶囊分段控件与交互态 ---------- */
+
+/* 使用 :where 保持与基础 button 相同的低优先级 (0,0,1)，不误伤语义色按钮或透明行按钮 */
+:where(:root[data-theme="glass"]) button {
+  background: var(--glass-pill-bg);
+  transition:
+    background 140ms var(--ease-standard),
+    border-color 140ms var(--ease-standard),
+    box-shadow 140ms var(--ease-standard),
+    color 140ms var(--ease-standard),
+    transform 120ms var(--ease-standard);
+}
+
+:where(:root[data-theme="glass"]) button:hover:not(:disabled) {
+  background: var(--glass-pill-bg-active);
+}
+
+:where(:root[data-theme="glass"]) button:not([class]),
+:root[data-theme="glass"] button.chosen,
+:root[data-theme="glass"] .settings-reset-btn,
+:root[data-theme="glass"] .kb-cap-btn {
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+
+:where(:root[data-theme="glass"]) button:not([class]):hover:not(:disabled),
+:root[data-theme="glass"] .settings-reset-btn:hover:not(:disabled),
+:root[data-theme="glass"] .kb-cap-btn:hover:not(:disabled) {
+  border-color: rgba(255, 255, 255, 0.25);
+  box-shadow: var(--glass-pill-shadow);
+}
+
+:root[data-theme="glass"] button.primary {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.96) 0%,
+    rgba(232, 238, 250, 0.88) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.5);
+  box-shadow:
+    inset 0 1px 0 #ffffff,
+    0 4px 16px rgba(0, 0, 0, 0.26);
+  color: var(--btn-primary-fg);
+}
+
+:root[data-theme="glass"] button.primary:hover:not(:disabled) {
+  background: #ffffff;
+  box-shadow:
+    inset 0 1px 0 #ffffff,
+    0 6px 20px rgba(255, 255, 255, 0.16);
+}
+
+:root[data-theme="glass"] .compose-send-btn {
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.36),
+    0 4px 14px color-mix(in srgb, var(--accent) 40%, transparent);
+}
+
+:root[data-theme="glass"] .btn-allow {
+  background: linear-gradient(180deg, #3ef27c 0%, #24c95c 100%);
+  border: 1px solid rgba(180, 255, 205, 0.45);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.42),
+    0 4px 14px rgba(48, 224, 110, 0.34);
+  color: #072212;
+}
+
+:root[data-theme="glass"] .to-bottom-btn {
+  border-radius: 999px;
+  background: rgba(20, 24, 38, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow: var(--glass-pill-shadow);
+  backdrop-filter: blur(22px) saturate(180%);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+}
+
+:root[data-theme="glass"] button.ghost,
+:root[data-theme="glass"] button.subtle,
+:root[data-theme="glass"] button.icon-btn {
+  background: transparent;
+  border: 1px solid transparent;
+  box-shadow: none;
+}
+
+:root[data-theme="glass"] button.icon-btn {
+  border-radius: 999px;
+}
+
+:root[data-theme="glass"] button.icon-btn:hover:not(:disabled),
+:root[data-theme="glass"] button.ghost:hover:not(:disabled),
+:root[data-theme="glass"] button.subtle:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+:root[data-theme="glass"] button.icon-btn.is-selected,
+:root[data-theme="glass"] button.ghost.is-active,
+:root[data-theme="glass"] .topbar-tools button:is([aria-pressed="true"], [aria-expanded="true"]) {
+  background: var(--glass-pill-bg-active);
+  border-color: var(--glass-border-strong);
+  box-shadow: var(--glass-pill-shadow);
+  color: var(--text-primary);
+}
+
+/* 侧边栏与设置导航选中态：液态玻璃高亮胶囊 */
+:root[data-theme="glass"] .side-item,
+:root[data-theme="glass"] .settings-nav-item {
+  border-radius: 10px;
+}
+
+:root[data-theme="glass"] .side-item:hover:not(:disabled),
+:root[data-theme="glass"] .settings-nav-item:hover {
+  background: rgba(255, 255, 255, 0.085);
+  border-color: rgba(255, 255, 255, 0.1);
+}
+
+:root[data-theme="glass"] .side-item.selected,
+:root[data-theme="glass"] .settings-nav-item.is-active {
+  background: var(--glass-pill-bg-active);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    0 4px 14px rgba(0, 0, 0, 0.2);
+  color: #ffffff;
+}
+
+/* 圆润胶囊分段选择器（对齐参考图：每天 / 每周 / 累计 与顶部 Agent 标签） */
+:root[data-theme="glass"] .segmented-group {
+  border-radius: 999px;
+  padding: 3px;
+  background: rgba(12, 15, 24, 0.42);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.26);
+  backdrop-filter: blur(16px) saturate(160%);
+  -webkit-backdrop-filter: blur(16px) saturate(160%);
+}
+
+:root[data-theme="glass"] .segmented-btn {
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  box-shadow: none;
+  padding: 0 12px;
+}
+
+:root[data-theme="glass"] .segmented-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: transparent;
+  box-shadow: none;
+}
+
+:root[data-theme="glass"] .segmented-btn.chosen {
+  background: var(--glass-pill-bg-active);
+  border-color: rgba(255, 255, 255, 0.28);
+  box-shadow: var(--glass-pill-shadow);
+  color: #ffffff;
+}
+
+:root[data-theme="glass"] .accent-swatch {
+  background: rgba(255, 255, 255, 0.075);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+
+:root[data-theme="glass"] .accent-swatch.is-active {
+  background: color-mix(in srgb, var(--accent) 26%, rgba(255, 255, 255, 0.12));
+  border-color: color-mix(in srgb, var(--accent) 62%, rgba(255, 255, 255, 0.35));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 2px 12px color-mix(in srgb, var(--accent) 28%, transparent);
+}
+
+:root[data-theme="glass"] button.agent-switch {
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.32);
+}
+
+:root[data-theme="glass"] button.agent-switch[aria-checked="true"] {
+  background: linear-gradient(180deg, #3be673 0%, #24c95c 100%);
+  border-color: rgba(160, 255, 190, 0.45);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    0 0 14px rgba(56, 232, 112, 0.35);
+}
+
+/* ---------- 3. Bento 玻璃卡片、输入框、消息与用量仪表 ---------- */
+
+:root[data-theme="glass"] .settings-list,
+:root[data-theme="glass"] .settings-card,
+:root[data-theme="glass"] .usage-card,
+:root[data-theme="glass"] .usage-overview-card,
+:root[data-theme="glass"] .room-form,
+:root[data-theme="glass"] .approval {
+  background: var(--glass-card-bg);
+  border: 1px solid var(--glass-border);
+  border-radius: 16px;
+  box-shadow: var(--glass-card-shadow);
+  backdrop-filter: blur(22px) saturate(165%);
+  -webkit-backdrop-filter: blur(22px) saturate(165%);
+}
+
+:root[data-theme="glass"] .setting-row + .setting-row {
+  border-top: 1px solid rgba(255, 255, 255, 0.065);
+}
+
+:root[data-theme="glass"] .compose {
+  border-radius: 24px;
+  background: linear-gradient(
+    180deg,
+    rgba(24, 28, 42, 0.56) 0%,
+    rgba(14, 17, 28, 0.5) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  box-shadow: var(--shadow-composer);
+  backdrop-filter: blur(28px) saturate(185%);
+  -webkit-backdrop-filter: blur(28px) saturate(185%);
+}
+
+:root[data-theme="glass"] .compose:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 55%, rgba(255, 255, 255, 0.35));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 0 0 1.5px color-mix(in srgb, var(--accent) 42%, transparent),
+    0 14px 36px rgba(0, 0, 0, 0.32);
+}
+
+:root[data-theme="glass"] .composer-metrics-tray {
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.075);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+
+:root[data-theme="glass"] .model-chip-trigger {
+  border-radius: 999px;
+}
+
+:root[data-theme="glass"] .model-chip-trigger:hover:not(:disabled),
+:root[data-theme="glass"] .model-chip-trigger.is-open {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.18);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+/* 输入框与搜索框 */
+:root[data-theme="glass"] .sidebar .session-search,
+:root[data-theme="glass"] .settings-nav-search input,
+:root[data-theme="glass"] .file-panel-search,
+:root[data-theme="glass"] .composer-search-box,
+:root[data-theme="glass"] .kb-cap-btn {
+  background: rgba(10, 13, 22, 0.42);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.22);
+}
+
+:root[data-theme="glass"] .sidebar .session-search,
+:root[data-theme="glass"] .settings-nav-search input,
+:root[data-theme="glass"] .file-panel-search {
+  border-radius: 10px;
+}
+
+/* 聊天气泡、工具卡片与代码块 */
+:root[data-theme="glass"] .message.user .message-body,
+:root[data-theme="glass"] .message-bubble-user {
+  background: linear-gradient(
+    180deg,
+    rgba(98, 152, 255, 0.28) 0%,
+    rgba(72, 122, 232, 0.18) 100%
+  );
+  border: 1px solid rgba(154, 192, 255, 0.28);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    0 6px 20px rgba(0, 0, 0, 0.18);
+  backdrop-filter: blur(16px) saturate(160%);
+  -webkit-backdrop-filter: blur(16px) saturate(160%);
+}
+
+:root[data-theme="glass"] .message-markdown pre,
+:root[data-theme="glass"] .message-tool-output,
+:root[data-theme="glass"] .approval-surface,
+:root[data-theme="glass"] .agent-models-body,
+:root[data-theme="glass"] .agent-add form {
+  background: rgba(8, 10, 18, 0.46);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+:root[data-theme="glass"] .file-panel-preview,
+:root[data-theme="glass"] .file-panel-preview-bar,
+:root[data-theme="glass"] .file-panel-code pre[aria-hidden="true"] {
+  background: rgba(10, 13, 22, 0.36);
+}
+
+:root[data-theme="glass"] .file-panel-preview-bar {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+/* 内置终端半透明液态玻璃化 */
+:root[data-theme="glass"] .project-terminal {
+  background: rgba(9, 11, 19, 0.42);
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+}
+
+:root[data-theme="glass"] .project-terminal-bar {
+  background: rgba(18, 22, 34, 0.48);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+}
+
+:root[data-theme="glass"] .project-terminal-tabs button[aria-selected="true"] {
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+}
+
+/* ---------- 4. 所有弹出层、菜单、命令面板、弹窗与 Toast ---------- */
+
+:root[data-theme="glass"] .composer-menu,
+:root[data-theme="glass"] .composer-menu.workspace-menu,
+:root[data-theme="glass"] .sidebar-context-menu,
+:root[data-theme="glass"] .sidebar-rename-dialog,
+:root[data-theme="glass"] .palette-dialog,
+:root[data-theme="glass"] .handoff-modal,
+:root[data-theme="glass"] .handoff-popover,
+:root[data-theme="glass"] .composer-metric-popover,
+:root[data-theme="glass"] .slash-menu,
+:root[data-theme="glass"] .toast-item {
+  background: linear-gradient(
+    180deg,
+    rgba(25, 29, 44, 0.78) 0%,
+    rgba(14, 17, 28, 0.72) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 18px;
+  box-shadow: var(--shadow-menu);
+  backdrop-filter: blur(36px) saturate(190%);
+  -webkit-backdrop-filter: blur(36px) saturate(190%);
+}
+
+:root[data-theme="glass"] .toast-item {
+  border-radius: 999px;
+}
+
+:root[data-theme="glass"] .model-picker-rail {
+  background: rgba(8, 10, 18, 0.36);
+  border-right: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+:root[data-theme="glass"] .sheet-backdrop,
+:root[data-theme="glass"] .palette-backdrop {
+  background: rgba(6, 8, 15, 0.38);
+  backdrop-filter: blur(10px) saturate(140%);
+  -webkit-backdrop-filter: blur(10px) saturate(140%);
+}
+
+/* 鲜活通透发光进度条（复刻参考图荧光绿额度条） */
+:root[data-theme="glass"] .quota-bar-track {
+  height: 6px;
+  background: rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.3);
+}
+
+:root[data-theme="glass"] .quota-bar-fill.level-ok {
+  background: linear-gradient(90deg, #1ed760 0%, #3ef27c 100%);
+  box-shadow: 0 0 10px rgba(48, 232, 114, 0.48);
+}
+
+:root[data-theme="glass"] .quota-bar-fill.level-warning {
+  background: linear-gradient(90deg, #f5b920 0%, #ffe066 100%);
+  box-shadow: 0 0 10px rgba(255, 212, 71, 0.42);
+}
+
+:root[data-theme="glass"] .quota-bar-fill.level-critical {
+  background: linear-gradient(90deg, #f04438 0%, #ff7a70 100%);
+  box-shadow: 0 0 10px rgba(255, 98, 89, 0.45);
+}
+
+/* ==========================================================================
+   5. 灵动岛组件 Apple macOS 26 Liquid Glass（参考图完整复刻）
+   ========================================================================== */
+
+:root[data-theme="glass"] .island-shell,
+.island-shell.is-glass {
+  --island-card: rgba(18, 21, 33, 0.46);
+  --island-card-border: rgba(255, 255, 255, 0.15);
+  --island-text: #f7f9fd;
+  --island-muted: rgba(226, 232, 246, 0.68);
+  --meter-track: rgba(255, 255, 255, 0.16);
+  --level-ok: #38e870;
+  --level-warning: #ffd447;
+  --level-critical: #ff6259;
+  --level-idle: rgba(215, 222, 238, 0.5);
+  background: transparent;
+}
+
+.island-notch-wrap.is-glass {
+  overflow: hidden;
+  border-radius: 17px;
+  background: linear-gradient(
+    180deg,
+    rgba(28, 33, 48, 0.42) 0%,
+    rgba(14, 17, 28, 0.48) 100%
+  );
+  transition:
+    border-radius 180ms var(--ease-standard),
+    background 180ms var(--ease-standard);
+}
+
+.island-notch-wrap.is-glass.is-expanded {
+  border-radius: 24px;
+  background: linear-gradient(
+    180deg,
+    rgba(14, 17, 26, 0.58) 0%,
+    rgba(16, 20, 32, 0.42) 52%,
+    rgba(22, 26, 40, 0.34) 100%
+  );
+}
+
+/* 顶部至边缘的苹果 26 液态玻璃镜面反射轮廓（Specular Glass Rim） */
+.island-glass-rim {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.38),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.14),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.18);
+}
+
+.island-glass-rim::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  background: linear-gradient(
+    138deg,
+    rgba(255, 255, 255, 0.52) 0%,
+    rgba(255, 255, 255, 0.14) 36%,
+    rgba(180, 206, 255, 0.12) 66%,
+    rgba(255, 255, 255, 0.36) 100%
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  opacity: 0.9;
+}
+
+.island-notch-wrap.is-glass.is-running .island-glass-rim {
+  box-shadow:
+    inset 0 1px 0 rgba(168, 206, 255, 0.55),
+    inset 0 0 0 1px rgba(114, 176, 255, 0.42),
+    inset 0 0 18px rgba(104, 164, 255, 0.16);
+}
+
+.island-notch-wrap.is-glass.is-waiting .island-glass-rim {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 232, 148, 0.6),
+    inset 0 0 0 1px rgba(255, 212, 71, 0.48),
+    inset 0 0 18px rgba(255, 212, 71, 0.18);
+}
+
+.island-notch-wrap.is-glass.is-reset .island-glass-rim {
+  box-shadow:
+    inset 0 1px 0 rgba(154, 255, 190, 0.58),
+    inset 0 0 0 1px rgba(56, 232, 112, 0.46),
+    inset 0 0 18px rgba(56, 232, 112, 0.16);
+}
+
+.island-notch-wrap.is-glass.is-dragging .island-glass-rim {
+  box-shadow:
+    inset 0 1px 0 rgba(180, 214, 255, 0.72),
+    inset 0 0 0 1.25px rgba(104, 164, 255, 0.78),
+    inset 0 0 22px rgba(104, 164, 255, 0.24);
+}
+
+/* 玻璃态下灵动岛无左右 12px 黑色刘海凹弧外扩，内容完整铺满胶囊/卡片 */
+.island-shell.is-glass .island-content {
+  width: 100%;
+}
+
+.island-shell.is-glass .island-row {
+  padding: 0 14px;
+  gap: 6px;
+}
+
+.island-shell.is-glass.is-expanded .island-row {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.island-shell.is-glass .mark {
+  background: rgba(255, 255, 255, 0.13);
+  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.25);
+}
+
+.island-shell.is-glass .mark.ring > span {
+  background: rgba(12, 15, 24, 0.64);
+}
+
+.island-shell.is-glass .island-agent .status {
+  border-color: rgba(16, 20, 32, 0.86);
+  box-shadow: 0 0 6px currentColor;
+}
+
+.island-shell.is-glass .island-badge {
+  background: linear-gradient(180deg, #ffe169 0%, #f5be22 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.5),
+    0 2px 8px rgba(255, 210, 63, 0.35);
+}
+
+.island-shell.is-glass .island-dashboard {
+  padding: 10px 14px 12px;
+}
+
+/* 灵动岛展开态 Bento 玻璃卡片（对齐参考图圆润暗色玻璃卡） */
+.island-shell.is-glass .island-card {
+  border-radius: 16px;
+  padding: 10px 12px;
+  background: linear-gradient(
+    180deg,
+    rgba(19, 23, 35, 0.52) 0%,
+    rgba(12, 15, 25, 0.42) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    inset 0 -0.5px 0 rgba(255, 255, 255, 0.05),
+    0 6px 18px rgba(0, 0, 0, 0.22);
+  backdrop-filter: blur(18px) saturate(165%);
+  -webkit-backdrop-filter: blur(18px) saturate(165%);
+}
+
+.island-shell.is-glass .island-grid {
+  gap: 10px;
+}
+
+.island-shell.is-glass .island-grid .island-card {
+  padding: 10px 11px;
+  gap: 6px;
+}
+
+.island-shell.is-glass .island-approval .approval {
+  border-radius: 16px;
+  background: linear-gradient(
+    180deg,
+    rgba(36, 30, 18, 0.54) 0%,
+    rgba(22, 19, 14, 0.46) 100%
+  );
+  border: 1px solid rgba(255, 212, 71, 0.34);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 235, 165, 0.26),
+    0 6px 20px rgba(0, 0, 0, 0.24);
+}
+
+.island-shell.is-glass .island-approval .approval-surface {
+  background: rgba(8, 10, 18, 0.44);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+/* 灵动岛内部分段器（复刻参考图：每天 / 每周 / 累计 玻璃胶囊） */
+.island-shell.is-glass .island-segments {
+  padding: 2px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.24);
+}
+
+.island-shell.is-glass .island-segments button {
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  box-shadow: none;
+  padding: 0 8px;
+}
+
+.island-shell.is-glass .island-segments button[aria-pressed="true"] {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.28) 0%,
+    rgba(255, 255, 255, 0.14) 100%
+  );
+  border-color: rgba(255, 255, 255, 0.3);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    0 2px 8px rgba(0, 0, 0, 0.22);
+  color: #ffffff;
+}
+
+.island-shell.is-glass .island-status-tag {
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.island-shell.is-glass .island-status-tag.is-run {
+  background: rgba(114, 176, 255, 0.22);
+  border-color: rgba(145, 198, 255, 0.35);
+  color: #a8d0ff;
+}
+
+.island-shell.is-glass .island-status-tag.is-warn {
+  background: rgba(255, 212, 71, 0.22);
+  border-color: rgba(255, 224, 120, 0.38);
+  color: #ffe078;
+}
+
+/* 灵动岛底部玻璃工具栏（复刻参考图右下角圆形液态玻璃按钮与胶囊） */
+.island-shell.is-glass .island-footer {
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.island-shell.is-glass .island-footer-group,
+.island-shell.is-glass .island-footer-center {
+  gap: 6px;
+}
+
+.island-shell.is-glass .island-foot-icon {
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
+  border-radius: 999px;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.15) 0%,
+    rgba(255, 255, 255, 0.07) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.3),
+    0 2px 10px rgba(0, 0, 0, 0.22);
+  color: rgba(242, 246, 255, 0.88);
+}
+
+.island-shell.is-glass .island-foot-icon:hover:not(:disabled) {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.26) 0%,
+    rgba(255, 255, 255, 0.13) 100%
+  );
+  border-color: rgba(255, 255, 255, 0.34);
+  color: #ffffff;
+}
+
+.island-shell.is-glass .island-foot-pill {
+  height: 26px;
+  min-height: 26px;
+  padding: 0 11px;
+  border-radius: 999px;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.15) 0%,
+    rgba(255, 255, 255, 0.07) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 2px 10px rgba(0, 0, 0, 0.2);
+  color: rgba(242, 246, 255, 0.88);
+  font-size: 11px;
+}
+
+.island-shell.is-glass .island-foot-pill:hover:not(:disabled) {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.25) 0%,
+    rgba(255, 255, 255, 0.12) 100%
+  );
+  border-color: rgba(255, 255, 255, 0.34);
+  color: #ffffff;
+}
+
+.island-shell.is-glass .legend-chip:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.island-shell.is-glass .legend-chip.is-pinned {
+  background: rgba(255, 255, 255, 0.2);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+}
+
+.island-shell.is-glass .token-curve-dot {
+  box-shadow:
+    0 0 0 1.5px rgba(14, 17, 28, 0.88),
+    0 0 8px currentColor;
+}
+
+.island-shell.is-glass .island-token-tooltip {
+  --surface-elevated: rgba(22, 26, 40, 0.82);
+  --border-l3: rgba(255, 255, 255, 0.24);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+}

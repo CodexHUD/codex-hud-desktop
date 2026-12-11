@@ -337,18 +337,32 @@ function TerminalSurface({ path, active }: { path: string; active: boolean }) {
     const element = surface.current;
     if (!element) return;
     const fit = new FitAddon();
-    const term = new Terminal({
-      theme: {
-        background: "#101216",
-        foreground: "#e1e5ea",
+    const resolveTerminalTheme = () => {
+      const isGlass = document.documentElement.dataset.theme === "glass";
+      return {
+        background: isGlass ? "rgba(10, 12, 20, 0.34)" : "#101216",
+        foreground: "#eef2f8",
         cursor: "#a1caff",
-        selectionBackground: "#3d5475",
-      },
+        selectionBackground: isGlass
+          ? "rgba(104, 164, 255, 0.36)"
+          : "#3d5475",
+      };
+    };
+    const term = new Terminal({
+      allowTransparency: true,
+      theme: resolveTerminalTheme(),
       fontFamily: '"SF Mono", Menlo, Consolas, monospace',
       fontSize: 12,
       scrollback: 4000,
       cursorBlink: true,
       disableStdin: true,
+    });
+    const themeObserver = new MutationObserver(() => {
+      term.options.theme = resolveTerminalTheme();
+    });
+    themeObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-theme"],
     });
     terminal.current = term;
     term.loadAddon(fit);
@@ -421,6 +435,7 @@ function TerminalSurface({ path, active }: { path: string; active: boolean }) {
 
     return () => {
       disposed = true;
+      themeObserver.disconnect();
       observer.disconnect();
       input.dispose();
       resize.dispose();
