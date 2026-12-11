@@ -313,7 +313,7 @@ struct AppAppearance {
 }
 
 #[cfg(target_os = "macos")]
-fn inset_island_glass_view(window: &WebviewWindow, inset_x: f64) {
+fn inset_island_glass_view(window: &WebviewWindow, inset_x: f64, top_overshoot: f64) {
     use objc2_app_kit::NSWindow;
     let Ok(ns_win_ptr) = window.ns_window() else {
         return;
@@ -322,22 +322,30 @@ fn inset_island_glass_view(window: &WebviewWindow, inset_x: f64) {
     let Some(content_view) = native.contentView() else {
         return;
     };
+    content_view.setClipsToBounds(true);
     let bounds = content_view.bounds();
     let subviews = content_view.subviews();
     if subviews.count() < 2 {
         return;
     }
-    // Tauri set_effects 将原生 NSGlassEffectView / NSVisualEffectView 置于底层（index 0），
-    // 左右各内缩 12pt，为前端顶部左右凹弧翘边双耳留出完全透明区域（复刻 QuotaView IslandLiquidGlassShell）
+    // 对齐 QuotaView IslandLiquidGlassShell：
+    // 底层原生 NSGlassEffectView 左右内缩 12pt（为顶部凹弧纯黑双耳留出空间），
+    // 并向上超出 top_overshoot（26pt）被窗口顶边裁切，保留两侧与底部 26pt 连续圆角的完整原生液态玻璃折射边缘
     let effect_view = subviews.objectAtIndex(0);
     let mut frame = bounds;
     frame.origin.x = inset_x;
     frame.size.width = (bounds.size.width - inset_x * 2.0).max(0.0);
+    frame.size.height = bounds.size.height + top_overshoot;
+    if content_view.isFlipped() {
+        frame.origin.y = -top_overshoot;
+    } else {
+        frame.origin.y = 0.0;
+    }
     effect_view.setFrame(frame);
 }
 
 #[cfg(not(target_os = "macos"))]
-fn inset_island_glass_view(_window: &WebviewWindow, _inset_x: f64) {}
+fn inset_island_glass_view(_window: &WebviewWindow, _inset_x: f64, _top_overshoot: f64) {}
 
 impl AppAppearance {
     fn load(file: PathBuf) -> Self {
@@ -437,7 +445,7 @@ impl AppAppearance {
                     .radius(radius)
                     .build(),
             );
-            inset_island_glass_view(window, 12.0);
+            inset_island_glass_view(window, 12.0, ISLAND_GLASS_EXPANDED_RADIUS);
         } else {
             let _ = window.set_effects(None);
         }
@@ -762,9 +770,15 @@ fn position_island(
         window.set_size(tauri::LogicalSize::new(width, total_height))?;
         window.set_position(PhysicalPosition::new(left, top))?;
         if glass && expanded {
+            let is_top = edge == IslandEdge::Top;
             inset_island_glass_view(
                 window,
-                if edge == IslandEdge::Top { 12.0 } else { 0.0 },
+                if is_top { 12.0 } else { 0.0 },
+                if is_top {
+                    ISLAND_GLASS_EXPANDED_RADIUS
+                } else {
+                    0.0
+                },
             );
         }
         if let Ok(mut b) = bounds.lock() {

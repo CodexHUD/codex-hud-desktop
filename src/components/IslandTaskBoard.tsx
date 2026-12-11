@@ -96,7 +96,7 @@ export function buildIslandTasks(params: {
       statusLabel = visualState === "thinking" ? "思考中" : "工作中";
     } else if (session.status === "failed") {
       visualState = "error";
-      statusLabel = "已中断";
+      statusLabel = "失败";
     } else {
       visualState = "completed";
       statusLabel = "已完成";
@@ -180,7 +180,7 @@ export function buildIslandTasks(params: {
         : visualState === "working"
           ? "工作中"
           : visualState === "error"
-            ? "已中断"
+            ? "失败"
             : "已完成";
     const agentInfo = agentMap.get(nt.agent);
     const pseudoSession: Session = {
@@ -460,7 +460,7 @@ export function IslandTaskList({
                         : sub.status === "thinking"
                           ? "思考中"
                           : sub.status === "failed"
-                            ? "已中断"
+                            ? "失败"
                             : "已完成";
                     return (
                       <span key={sub.id} className="island-task-subagent-item">

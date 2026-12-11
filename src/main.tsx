@@ -1177,6 +1177,26 @@ function Island() {
     12,
     expanded ? 26 : 12,
   );
+  // 对齐 QuotaView IslandNotchEarsShape：液态玻璃展开贴顶时仅绘制左右 12px 纯黑凹弧双耳，
+  // 中间主体由底层原生 NSGlassEffectView 呈现真实光学折射边缘
+  const glassTopEarsPath = useMemo(() => {
+    const w = boxSize.width;
+    const lip = 12;
+    if (w <= lip * 2) return "";
+    const overlap = 1;
+    return [
+      `M 0 0 L ${lip + overlap} 0 L ${lip + overlap} ${lip} L ${lip} ${lip} Q ${lip} 0 0 0 Z`,
+      `M ${w - lip - overlap} 0 L ${w} 0 Q ${w - lip} 0 ${w - lip} ${lip} L ${w - lip - overlap} ${lip} Z`,
+    ].join(" ");
+  }, [boxSize.width]);
+  const glassBodyPath = useMemo(() => {
+    const w = boxSize.width;
+    const h = boxSize.height;
+    const lip = 12;
+    const r = Math.min(26, Math.max(0, (w - lip * 2) / 2), h);
+    if (w <= lip * 2 || h <= 0) return "";
+    return `M ${lip} 0 H ${w - lip} V ${h - r} Q ${w - lip} ${h} ${w - lip - r} ${h} H ${lip + r} Q ${lip} ${h} ${lip} ${h - r} Z`;
+  }, [boxSize.width, boxSize.height]);
 
   async function refreshAgents() {
     if (refreshing) return;
@@ -1356,40 +1376,39 @@ function Island() {
                   />
                 ))}
               </linearGradient>
-              <linearGradient id="islandGlassStroke" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#ffffff" stopOpacity={0.14} />
-                <stop offset="45%" stopColor="#d8e8ff" stopOpacity={0.28} />
-                <stop offset="82%" stopColor="#eef6ff" stopOpacity={0.56} />
-                <stop offset="100%" stopColor="#ffffff" stopOpacity={0.72} />
+              <linearGradient id="islandGlassTopFeather" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#000000" stopOpacity={1} />
+                <stop offset="60%" stopColor="#000000" stopOpacity={1} />
+                <stop offset="100%" stopColor="#000000" stopOpacity={0} />
               </linearGradient>
-              <linearGradient id="islandGlassInnerGlow" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#ffffff" stopOpacity={0.0} />
-                <stop offset="65%" stopColor="#cce4ff" stopOpacity={0.1} />
-                <stop offset="100%" stopColor="#ffffff" stopOpacity={0.22} />
-              </linearGradient>
+              <clipPath id="islandGlassBodyClip">
+                <path d={glassBodyPath} />
+              </clipPath>
             </defs>
           )}
           {edge === "top" && !dragging ? (
-            <>
+            isGlass && expanded ? (
+              <>
+                {/* 对齐 QuotaView IslandLiquidGlassShell：不画任何假白色 SVG stroke，完整透出原生 NSGlassEffectView 折射边框 */}
+                <path d={glassBodyPath} fill="url(#islandGlassFill)" stroke="none" />
+                <rect
+                  x={12}
+                  y={0}
+                  width={Math.max(0, boxSize.width - 24)}
+                  height={24}
+                  fill="url(#islandGlassTopFeather)"
+                  clipPath="url(#islandGlassBodyClip)"
+                />
+                <path d={glassTopEarsPath} fill="#000000" stroke="none" />
+              </>
+            ) : (
               <path
                 d={notchPath}
-                fill={isGlass && expanded ? "url(#islandGlassFill)" : "#000000"}
-                stroke={
-                  isGlass && expanded
-                    ? "url(#islandGlassStroke)"
-                    : "rgba(255,255,255,0.14)"
-                }
-                strokeWidth={isGlass && expanded ? 1.35 : 0.75}
+                fill="#000000"
+                stroke="rgba(255,255,255,0.14)"
+                strokeWidth={0.75}
               />
-              {isGlass && expanded && (
-                <path
-                  d={notchPath}
-                  fill="none"
-                  stroke="url(#islandGlassInnerGlow)"
-                  strokeWidth={2.6}
-                />
-              )}
-            </>
+            )
           ) : (
             <rect
               x={0.5}
@@ -1403,7 +1422,7 @@ function Island() {
                 dragging
                   ? "rgba(104, 164, 255, 0.72)"
                   : isGlass && expanded
-                    ? "url(#islandGlassStroke)"
+                    ? "none"
                     : "rgba(255,255,255,0.16)"
               }
               strokeWidth={dragging ? 1.25 : 0.75}
