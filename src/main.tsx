@@ -861,18 +861,9 @@ function Island() {
   const agentCount = compactCards.length;
   const totalRunning = cards.reduce((sum, c) => sum + c.running, 0);
 
-  // 顶部左侧速览额度（优先取有剩余百分比的第一个 Agent）
-  const leadingQuotaPercent = useMemo(() => {
-    for (const c of compactCards) {
-      const p = remainingQuota(c.quota);
-      if (p !== undefined) return p;
-    }
-    return undefined;
-  }, [compactCards]);
-
   const panelWidth = 660;
   const stripWidth =
-    (isGlass ? 34 : 52) +
+    52 +
     (showCompactOrb ? 26 : 0) +
     compactCards.reduce(
       (width, { quota, balance }) => width + (quota || balance ? 65 : 26),
@@ -1185,12 +1176,14 @@ function Island() {
     );
   };
 
+  const topNotchAttached = edge === "top" && !dragging;
+
   return (
     <main
       className={`island-shell is-edge-${edge} ${isGlass ? "is-glass" : ""} ${
-        expanded ? "is-expanded" : "is-compact"
-      } ${dragging ? "is-dragging" : ""}`}
-      style={{ paddingTop: !isGlass && edge === "top" ? topInset : 0 }}
+        topNotchAttached ? "is-top-attached" : ""
+      } ${expanded ? "is-expanded" : "is-compact"} ${dragging ? "is-dragging" : ""}`}
+      style={{ paddingTop: edge === "top" ? topInset : 0 }}
       onMouseDown={handleIslandMouseDown}
       onMouseEnter={() => {
         if (!nativeHoverSeen.current) scheduleOpen();
@@ -1202,8 +1195,8 @@ function Island() {
       <div
         ref={wrapRef}
         className={`island-notch-wrap ${isGlass ? "is-glass" : ""} ${
-          expanded ? "is-expanded" : "is-compact"
-        } ${
+          topNotchAttached ? "is-top-attached" : ""
+        } ${expanded ? "is-expanded" : "is-compact"} ${
           dragging
             ? "is-dragging"
             : hasApprovals
@@ -1296,29 +1289,19 @@ function Island() {
                 ) : (
                   <button
                     type="button"
-                    className="island-chrome-pill island-quota-capsule"
+                    className="island-chrome-pill island-token-pill"
                     onClick={() => setIslandView("usage")}
-                    title="查看 Agent Token 用量统计"
-                    aria-label="查看 Agent Token 用量统计"
+                    title="查看各 Agent Token 用量统计"
+                    aria-label="查看 Token 用量统计"
                   >
-                    <span
-                      className={`island-mini-ring ${
-                        leadingQuotaPercent !== undefined
-                          ? `level-${quotaLevel(leadingQuotaPercent)}`
-                          : ""
-                      }`}
-                      style={
-                        {
-                          "--ring-pct": `${leadingQuotaPercent ?? 0}%`,
-                        } as CSSProperties
-                      }
-                      aria-hidden="true"
+                    <ActivityOrb
+                      state={leadingOrbState === "standby" ? "working" : leadingOrbState}
+                      size={15}
+                      playback={expanded}
+                      reduceMotion={islandPrefs.reduceMotion}
+                      className="island-token-pill-orb"
                     />
-                    <span className="island-quota-capsule-val">
-                      {leadingQuotaPercent !== undefined
-                        ? `${leadingQuotaPercent}%`
-                        : "—"}
-                    </span>
+                    <span>Token 用量</span>
                   </button>
                 )}
               </div>

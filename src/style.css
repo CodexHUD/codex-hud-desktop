@@ -5782,14 +5782,14 @@ button.agent-switch[aria-checked="true"] > span {
   filter: drop-shadow(0 0 6px rgba(52, 211, 153, 0.55));
 }
 
-/* 展开态顶部栏：左胶囊 + 中间 Agent Logo 切换行 + 右按钮 */
+/* 展开态顶部栏：左 Token 用量玻璃胶囊 + 中间 Agent Logo 切换行 + 右图钉与收起按钮 */
 .island-header {
-  display: grid;
-  grid-template-columns: minmax(74px, auto) minmax(0, 1fr) minmax(74px, auto);
+  display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 10px;
   height: 38px;
-  padding: 6px 18px 2px;
+  padding: 6px 16px 2px;
   position: relative;
   z-index: 3;
 }
@@ -5798,6 +5798,7 @@ button.agent-switch[aria-checked="true"] > span {
   display: flex;
   align-items: center;
   gap: 7px;
+  flex: none;
 }
 
 .island-header-side.is-leading {
@@ -5812,7 +5813,17 @@ button.agent-switch[aria-checked="true"] > span {
   display: flex;
   align-items: center;
   justify-content: center;
+  flex: 1;
   min-width: 0;
+}
+
+.island-token-pill {
+  padding: 0 11px 0 6px;
+  gap: 6px;
+}
+
+.island-token-pill-orb {
+  flex: none;
 }
 
 /* 中间 Agent Logo 组件行（点击在任务消息与 Token 用量统计之间切换） */
@@ -6304,8 +6315,30 @@ button.agent-switch[aria-checked="true"] > span {
     background 220ms var(--ease-standard);
 }
 
-/* 展开态：顶部纯黑锚定刘海，向下平滑羽化至清透底层（透出原生 LiquidGlassClear 折射） */
-.island-notch-wrap.is-glass.is-expanded {
+/* 顶部贴边模式：顶部平直紧贴屏幕上沿（纯黑无缝衔接刘海），底部保持圆角液态玻璃 */
+.island-notch-wrap.is-glass.is-top-attached {
+  overflow: hidden;
+  border-radius: 0 0 16px 16px;
+  background: rgba(0, 0, 0, 0.88);
+}
+
+.island-notch-wrap.is-glass.is-top-attached.is-expanded {
+  border-radius: 0 0 24px 24px;
+  background: var(
+    --island-glass-gradient,
+    linear-gradient(
+      180deg,
+      rgba(0, 0, 0, 1) 0%,
+      rgba(0, 0, 0, 0.96) 24%,
+      rgba(0, 0, 0, 0.68) 48%,
+      rgba(0, 0, 0, 0.34) 72%,
+      rgba(0, 0, 0, 0.18) 100%
+    )
+  );
+}
+
+/* 非顶部贴边（左/右/下悬浮或拖动中）保留全圆角胶囊 */
+.island-notch-wrap.is-glass:not(.is-top-attached).is-expanded {
   border-radius: 26px;
   background: var(
     --island-glass-gradient,
@@ -6331,6 +6364,17 @@ button.agent-switch[aria-checked="true"] > span {
     inset 0 0.5px 0 rgba(255, 255, 255, 0.24),
     inset 0 -0.5px 0 rgba(255, 255, 255, 0.18),
     inset 0 0 0 0.5px rgba(255, 255, 255, 0.16);
+}
+
+.island-notch-wrap.is-glass.is-top-attached .island-glass-rim {
+  box-shadow:
+    inset 0 -0.5px 0 rgba(255, 255, 255, 0.22),
+    inset 0.5px 0 0 rgba(255, 255, 255, 0.14),
+    inset -0.5px 0 0 rgba(255, 255, 255, 0.14);
+}
+
+.island-notch-wrap.is-glass.is-top-attached .island-glass-rim::before {
+  display: none;
 }
 
 .island-glass-rim::before {

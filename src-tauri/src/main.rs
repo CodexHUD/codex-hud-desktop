@@ -589,8 +589,8 @@ fn find_monitor_for_point(
         .map_or_else(|| window.primary_monitor(), |m| Ok(Some(m)))
 }
 
-fn effective_top_inset(edge: IslandEdge, raw_inset: f64, glass: bool) -> f64 {
-    if !glass && edge == IslandEdge::Top {
+fn effective_top_inset(edge: IslandEdge, raw_inset: f64, _glass: bool) -> f64 {
+    if edge == IslandEdge::Top {
         raw_inset
     } else {
         0.0
@@ -698,19 +698,10 @@ fn position_island(
                 let desired_x = screen_left as f64 + f64::from(size.width) * ratio
                     - f64::from(physical_width) * 0.5;
                 let clamped_x = desired_x.round().clamp(
-                    f64::from(screen_left + glass_edge_gap),
-                    f64::from((screen_right - physical_width - glass_edge_gap).max(screen_left)),
+                    f64::from(screen_left),
+                    f64::from((screen_right - physical_width).max(screen_left)),
                 ) as i32;
-                let y = if glass {
-                    if raw_inset > 0.0 {
-                        position.y + ((raw_inset + 2.0) * scale).round() as i32
-                    } else {
-                        position.y + glass_edge_gap
-                    }
-                } else {
-                    position.y
-                };
-                (clamped_x, y)
+                (clamped_x, position.y)
             }
             IslandEdge::Bottom => {
                 let desired_x = work_left as f64 + f64::from(work.size.width) * ratio
