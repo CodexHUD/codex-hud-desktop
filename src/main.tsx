@@ -126,6 +126,7 @@ import {
   MoonIcon,
   MoreIcon,
   PinIcon,
+  TrashIcon,
   PlusIcon,
   RefreshIcon,
   SearchIcon,
@@ -668,13 +669,16 @@ function Island() {
   const [boxSize, setBoxSize] = useState({ width: 264, height: 34 });
 
   const closeTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const taskPopupTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const dragHoldTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const draggingRef = useRef(false);
+  const hoveringRef = useRef(false);
   const pinnedRef = useRef(false);
   const autoPoppedRef = useRef(false);
   const suppressUntil = useRef(0);
   const nativeHoverSeen = useRef(false);
   const seenApprovalsRef = useRef<Set<string>>(new Set());
+  const seenTasksRef = useRef<Map<string, string> | null>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const scrollInnerRef = useRef<HTMLDivElement>(null);
   const footerRef = useRef<HTMLElement>(null);
@@ -818,6 +822,7 @@ function Island() {
 
     if (hasNewApproval && !isAutoApprove && islandPrefs.islandAutoPopup && !draggingRef.current) {
       clearTimeout(closeTimer.current);
+      clearTimeout(taskPopupTimer.current);
       setIslandView("tasks");
       setAttentionOnly(false);
       setAutoPopped(true);
@@ -826,6 +831,38 @@ function Island() {
       setAutoPopped(false);
     }
   }, [effectiveApprovals, isAutoApprove, islandPrefs.islandAutoPopup]);
+
+  // 有新任务开始或任务状态变化（思考中/工作中/完成/中断）时，自动弹出展示任务消息（对齐 QuotaView）
+  useEffect(() => {
+    const nextMap = new Map<string, string>(
+      allTasks.map((t) => [t.id, t.visualState]),
+    );
+    if (seenTasksRef.current === null) {
+      seenTasksRef.current = nextMap;
+      return;
+    }
+    let hasTaskChange = false;
+    for (const [id, st] of nextMap) {
+      const prev = seenTasksRef.current.get(id);
+      if (prev !== st && (st === "thinking" || st === "working" || st === "completed" || st === "error")) {
+        hasTaskChange = true;
+        break;
+      }
+    }
+    seenTasksRef.current = nextMap;
+
+    if (hasTaskChange && islandPrefs.islandAutoPopup && !draggingRef.current) {
+      clearTimeout(closeTimer.current);
+      clearTimeout(taskPopupTimer.current);
+      setIslandView("tasks");
+      setExpanded(true);
+      taskPopupTimer.current = setTimeout(() => {
+        if (!hoveringRef.current && !pinnedRef.current && !autoPoppedRef.current) {
+          setExpanded(false);
+        }
+      }, 3600);
+    }
+  }, [allTasks, islandPrefs.islandAutoPopup]);
 
   const visibleDashboardCards = useMemo(() => {
     const enabledOnes = cards.filter(
@@ -886,15 +923,18 @@ function Island() {
 
   const scheduleOpen = useCallback(() => {
     if (draggingRef.current || Date.now() < suppressUntil.current) return;
+    hoveringRef.current = true;
     clearTimeout(closeTimer.current);
+    clearTimeout(taskPopupTimer.current);
     setExpanded(true);
   }, []);
 
   const scheduleClose = useCallback((delay = 140) => {
+    hoveringRef.current = false;
     if (pinnedRef.current || autoPoppedRef.current) return;
     clearTimeout(closeTimer.current);
     closeTimer.current = setTimeout(() => {
-      if (!pinnedRef.current && !autoPoppedRef.current) {
+      if (!hoveringRef.current && !pinnedRef.current && !autoPoppedRef.current) {
         setExpanded(false);
       }
     }, delay);
@@ -902,6 +942,7 @@ function Island() {
 
   const collapseNow = useCallback(() => {
     clearTimeout(closeTimer.current);
+    clearTimeout(taskPopupTimer.current);
     suppressUntil.current = Date.now() + 320;
     setPinned(false);
     setAutoPopped(false);
@@ -971,7 +1012,10 @@ function Island() {
     [],
   );
 
-  useEffect(() => () => clearTimeout(closeTimer.current), []);
+  useEffect(() => () => {
+    clearTimeout(closeTimer.current);
+    clearTimeout(taskPopupTimer.current);
+  }, []);
 
   // 订阅 Rust 原生全局指针追踪事件，彻底解决非激活窗口 mouseleave 不触发导致面板无法关闭的问题
   useEffect(() => {
@@ -1076,11 +1120,31 @@ function Island() {
     return () => ro.disconnect();
   }, [expanded, panelHeight, panelWidth]);
 
+  const completedTaskIds = useMemo(
+    () =>
+      visibleTasks
+        .filter((t) => t.visualState === "completed")
+        .map((t) => t.id),
+    [visibleTasks],
+  );
+
+  const clearCompletedTasks = () => {
+    if (!completedTaskIds.length) return;
+    const ts = Date.now();
+    setDismissedAt((prev) => {
+      const next = { ...prev };
+      for (const id of completedTaskIds) {
+        next[id] = ts;
+      }
+      return next;
+    });
+  };
+
   const notchPath = islandPath(
     boxSize.width,
     boxSize.height,
     12,
-    expanded ? 22 : 12,
+    expanded ? 26 : 12,
   );
 
   async function refreshAgents() {
@@ -1219,9 +1283,24 @@ function Island() {
                   : ""
         }`}
       >
-        {/* 液态玻璃铺满窗口全宽以消除左右原生玻璃透明竖条；深/浅色保留顶部凹弧双耳 notchPath */}
-        {isGlass ? (
-          <div className="island-glass-surface" aria-hidden="true" />
+        {/* 液态玻璃收起态与深黑模式保持完全一致的纯黑贴顶双耳；展开态铺满全宽并保留顶部左右向上翘边 */}
+        {isGlass && expanded ? (
+          <>
+            <div className="island-glass-surface" aria-hidden="true" />
+            {topNotchAttached && (
+              <svg
+                className="island-glass-top-wings"
+                viewBox={`0 0 ${Math.max(40, boxSize.width)} 16`}
+                preserveAspectRatio="none"
+                aria-hidden="true"
+              >
+                <path
+                  d={`M 0 0 L 18 0 L 18 16 Q 16 4 0 0 Z M ${Math.max(40, boxSize.width) - 18} 0 L ${Math.max(40, boxSize.width)} 0 Q ${Math.max(40, boxSize.width) - 16} 4 ${Math.max(40, boxSize.width) - 18} 16 Z`}
+                  fill="#000000"
+                />
+              </svg>
+            )}
+          </>
         ) : (
           <svg
             className="island-silhouette"
@@ -1242,8 +1321,8 @@ function Island() {
                 y={0.5}
                 width={Math.max(1, boxSize.width - 1)}
                 height={Math.max(1, boxSize.height - 1)}
-                rx={expanded ? 22 : Math.min(17, boxSize.height / 2)}
-                ry={expanded ? 22 : Math.min(17, boxSize.height / 2)}
+                rx={expanded ? 26 : Math.min(17, boxSize.height / 2)}
+                ry={expanded ? 26 : Math.min(17, boxSize.height / 2)}
                 fill="#000000"
                 stroke={
                   dragging
@@ -1307,7 +1386,7 @@ function Island() {
                     aria-label="查看 Token 用量统计"
                   >
                     <ActivityOrb
-                      state="thinking"
+                      state={leadingOrbState}
                       size={24}
                       playback={expanded}
                       reduceMotion={islandPrefs.reduceMotion}
@@ -1361,6 +1440,22 @@ function Island() {
                 >
                   <ChevronDownIcon size={12} className="island-chevron-up" />
                 </button>
+                {islandView === "tasks" && (
+                  <button
+                    type="button"
+                    className="island-chrome-icon"
+                    disabled={completedTaskIds.length === 0}
+                    title={
+                      completedTaskIds.length > 0
+                        ? `清除 ${completedTaskIds.length} 条已完成任务`
+                        : "暂无已完成任务可清除"
+                    }
+                    aria-label="清除已完成任务"
+                    onClick={clearCompletedTasks}
+                  >
+                    <TrashIcon size={12} />
+                  </button>
+                )}
               </div>
             </header>
           )}

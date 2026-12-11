@@ -246,8 +246,15 @@ export function IslandTaskList({
 }) {
   const [busyApprovalId, setBusyApprovalId] = useState<string | null>(null);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
 
   const visibleTasks = useMemo(() => tasks.slice(0, 12), [tasks]);
+  const activeSelectedId = useMemo(() => {
+    if (selectedId && visibleTasks.some((t) => t.id === selectedId)) {
+      return selectedId;
+    }
+    return visibleTasks[0]?.id ?? null;
+  }, [selectedId, visibleTasks]);
 
   if (!visibleTasks.length) {
     return (
@@ -260,11 +267,13 @@ export function IslandTaskList({
   return (
     <div className="island-task-list" role="list" aria-label="任务消息列表">
       {visibleTasks.map((task) => {
-        const isRunning =
+        const isActive =
           task.visualState === "thinking" ||
           task.visualState === "working" ||
-          task.visualState === "awaitingConfirmation" ||
-          task.visualState === "error";
+          task.visualState === "awaitingConfirmation";
+        const isRunningOrErr = isActive || task.visualState === "error";
+        const isSelected = task.id === activeSelectedId;
+        const showProgressEffect = isSelected && isActive;
         const hasApproval = Boolean(task.approval);
         const isSimpleApproval =
           hasApproval && (!task.approval?.questions || task.approval.questions.length === 0);
@@ -290,17 +299,21 @@ export function IslandTaskList({
             key={task.id}
             role="listitem"
             className={`island-task-card is-${task.visualState} ${
-              hasApproval ? "has-approval" : ""
-            } ${isHovered ? "is-hovered" : ""}`}
+              isSelected ? "is-selected" : ""
+            } ${hasApproval ? "has-approval" : ""} ${
+              isHovered ? "is-hovered" : ""
+            }`}
             onMouseEnter={() => setHoveredId(task.id)}
             onMouseLeave={() => setHoveredId((prev) => (prev === task.id ? null : prev))}
             onClick={() => {
+              setSelectedId(task.id);
               if (!task.isNativeExternal) {
                 onOpenSession(task.session.id);
               }
             }}
           >
-            {isRunning && (
+            {/* 对齐 QuotaView：仅选中焦点活跃卡片显示进度特效，避免满屏噪点杂乱 */}
+            {showProgressEffect && (
               <TaskProgressEffect
                 effect={effect}
                 state={task.visualState}
@@ -311,8 +324,8 @@ export function IslandTaskList({
             )}
 
             <div className="island-task-card-body">
-              {/* 工作中 / 思考中 / 待批准 / 出错：卡片左侧独立动态圆圈 Logo */}
-              {isRunning && (
+              {/* 对齐 QuotaView：非选中活跃/异常卡片左侧显示动态圆圈 Logo；选中活跃卡用进度背景代替圆球 */}
+              {!showProgressEffect && isRunningOrErr && (
                 <div className="island-task-orb-slot">
                   <ActivityOrb
                     state={task.visualState}
@@ -338,7 +351,7 @@ export function IslandTaskList({
                     </span>
                     <span className="island-task-sep" aria-hidden="true" />
                     <span className="island-task-duration">{task.durationLabel}</span>
-                    {isHovered && !isRunning ? (
+                    {isHovered && !isActive ? (
                       <button
                         type="button"
                         className="island-task-clear-btn"

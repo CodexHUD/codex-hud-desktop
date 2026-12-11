@@ -275,7 +275,7 @@ async fn local(
 const ISLAND_COMPACT_HEIGHT: f64 = 34.0;
 const ISLAND_INITIAL_WIDTH: f64 = 264.0;
 const ISLAND_GLASS_COMPACT_RADIUS: f64 = 12.0;
-const ISLAND_GLASS_EXPANDED_RADIUS: f64 = 22.0;
+const ISLAND_GLASS_EXPANDED_RADIUS: f64 = 26.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -383,17 +383,14 @@ impl AppAppearance {
     }
 
     fn apply_island(&self, window: &WebviewWindow, theme: AppTheme, expanded: bool) {
-        let is_glass = theme == AppTheme::Glass;
-        let radius = if is_glass {
-            if expanded {
-                ISLAND_GLASS_EXPANDED_RADIUS
-            } else {
-                ISLAND_GLASS_COMPACT_RADIUS
-            }
+        // 收起态始终关闭原生玻璃效果，避免 notchPath 双耳外侧露出半透明玻璃块
+        let enable_glass = theme == AppTheme::Glass && expanded;
+        let radius = if enable_glass {
+            ISLAND_GLASS_EXPANDED_RADIUS
         } else {
             0.0
         };
-        let key = (is_glass, radius.round() as u32);
+        let key = (enable_glass, radius.round() as u32);
         if let Ok(mut applied) = self.island_applied.lock() {
             if *applied == Some(key) {
                 return;
@@ -401,7 +398,7 @@ impl AppAppearance {
             *applied = Some(key);
         }
         let _ = window.set_theme(Some(Theme::Dark));
-        if is_glass {
+        if enable_glass {
             let _ = window.set_effects(
                 EffectsBuilder::new()
                     .effects([

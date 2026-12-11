@@ -343,13 +343,13 @@ void main() {
   vec3 glassColor = mix(uPrimary, uAccent, fresnel) * glassTint + vec3(0.72, 0.86, 1.0) * specular * 0.54;
 
   vec3 color =
-    volumeColor * (1.18 + uVolume * 0.74) +
-    projectedColor * projectedRibbon * (0.32 + uVolume * 0.64) +
-    mix(uPrimary, uSecondary, projectedPhase) * inside * zExtent * 0.035 * uVolume +
+    volumeColor * (1.28 + uVolume * 0.78) +
+    projectedColor * projectedRibbon * (0.48 + uVolume * 0.72) +
+    mix(uPrimary, uSecondary, projectedPhase) * inside * zExtent * 0.045 * uVolume +
     glassColor +
-    chromaticRim * (0.34 + uRefraction * 0.50) +
-    uAccent * caustic * (0.60 + uEnergy * 0.72) +
-    mix(uPrimary, uSecondary, 0.5) * halo * 0.075 * uEnergy;
+    chromaticRim * (0.42 + uRefraction * 0.56) +
+    uAccent * caustic * (0.68 + uEnergy * 0.76) +
+    mix(uPrimary, uSecondary, 0.5) * halo * 0.085 * uEnergy;
 
   float luma = dot(color, vec3(0.299, 0.587, 0.114));
   color = mix(color, vec3(luma), clamp(uDesaturation, 0.0, 1.0));
@@ -377,6 +377,7 @@ in vec2 vUv;
 out vec4 fragColor;
 
 uniform vec2 uResolution;
+uniform float uDpr;
 uniform float uFrontPosition;
 uniform float uPulse;
 uniform float uFieldTime;
@@ -461,18 +462,20 @@ float quantumFrontCoverage(vec2 pixel, vec2 resolution, float front) {
 }
 
 float quantumGrain(vec2 point, out vec2 cell, out float seed) {
-  vec2 coord = point / 2.35;
+  // 按逻辑像素缩放晶胞（约 3.8pt），避免 Retina 2x 屏上颗粒过细过密
+  float cellSize = 3.8 * max(uDpr, 1.0);
+  vec2 coord = point / cellSize;
   cell = floor(coord);
   cell -= floor(cell / 4096.0) * 4096.0;
   seed = hash21(cell + 31.0);
   vec2 jitter = vec2(hash21(cell + 47.0), hash21(cell + 83.0)) - 0.5;
-  vec2 local = fract(coord) - 0.5 - jitter * 0.22;
-  float r = mix(0.17, 0.31, seed);
+  vec2 local = fract(coord) - 0.5 - jitter * 0.24;
+  float r = mix(0.20, 0.34, seed);
   float d = length(local);
-  float microDrop = 1.0 - smoothstep(r, r + 0.10, d);
-  float microBloom = exp(-max(d - r, 0.0) * 12.0);
-  float occupancy = step(1.0 - 0.88, hash21(cell + 151.0));
-  return (microDrop + microBloom * 0.08) * occupancy;
+  float microDrop = 1.0 - smoothstep(r, r + 0.11, d);
+  float microBloom = exp(-max(d - r, 0.0) * 10.5);
+  float occupancy = step(1.0 - 0.84, hash21(cell + 151.0));
+  return (microDrop + microBloom * 0.10) * occupancy;
 }
 
 float quantumMotionDensity(vec2 pixel, vec2 resolution, float front) {
@@ -853,6 +856,7 @@ export function TaskProgressEffect({
 
     const loc = {
       res: gl.getUniformLocation(program, "uResolution"),
+      dpr: gl.getUniformLocation(program, "uDpr"),
       front: gl.getUniformLocation(program, "uFrontPosition"),
       pulse: gl.getUniformLocation(program, "uPulse"),
       fieldTime: gl.getUniformLocation(program, "uFieldTime"),
@@ -922,6 +926,7 @@ export function TaskProgressEffect({
       gl.clear(gl.COLOR_BUFFER_BIT);
       gl.useProgram(program);
       gl.uniform2f(loc.res, canvas.width, canvas.height);
+      gl.uniform1f(loc.dpr, Math.min(window.devicePixelRatio || 1, 2));
       gl.uniform1f(loc.front, frontPos);
       gl.uniform1f(loc.pulse, pulseWave);
       gl.uniform1f(loc.fieldTime, fieldTime);
