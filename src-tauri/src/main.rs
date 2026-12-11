@@ -312,6 +312,33 @@ struct AppAppearance {
     island_applied: Mutex<Option<(bool, u32)>>,
 }
 
+#[cfg(target_os = "macos")]
+fn inset_island_glass_view(window: &WebviewWindow, inset_x: f64) {
+    use objc2_app_kit::NSWindow;
+    let Ok(ns_win_ptr) = window.ns_window() else {
+        return;
+    };
+    let native = unsafe { &*ns_win_ptr.cast::<NSWindow>() };
+    let Some(content_view) = native.contentView() else {
+        return;
+    };
+    let bounds = content_view.bounds();
+    let subviews = content_view.subviews();
+    if subviews.count() < 2 {
+        return;
+    }
+    // Tauri set_effects 将原生 NSGlassEffectView / NSVisualEffectView 置于底层（index 0），
+    // 左右各内缩 12pt，为前端顶部左右凹弧翘边双耳留出完全透明区域（复刻 QuotaView IslandLiquidGlassShell）
+    let effect_view = subviews.objectAtIndex(0);
+    let mut frame = bounds;
+    frame.origin.x = inset_x;
+    frame.size.width = (bounds.size.width - inset_x * 2.0).max(0.0);
+    effect_view.setFrame(frame);
+}
+
+#[cfg(not(target_os = "macos"))]
+fn inset_island_glass_view(_window: &WebviewWindow, _inset_x: f64) {}
+
 impl AppAppearance {
     fn load(file: PathBuf) -> Self {
         let saved = fs::read(&file)
@@ -410,6 +437,7 @@ impl AppAppearance {
                     .radius(radius)
                     .build(),
             );
+            inset_island_glass_view(window, 12.0);
         } else {
             let _ = window.set_effects(None);
         }
@@ -733,6 +761,12 @@ fn position_island(
 
         window.set_size(tauri::LogicalSize::new(width, total_height))?;
         window.set_position(PhysicalPosition::new(left, top))?;
+        if glass && expanded {
+            inset_island_glass_view(
+                window,
+                if edge == IslandEdge::Top { 12.0 } else { 0.0 },
+            );
+        }
         if let Ok(mut b) = bounds.lock() {
             b.left = f64::from(left);
             b.top = f64::from(top);

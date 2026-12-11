@@ -1283,6 +1283,29 @@ function Island() {
     );
   };
 
+  const glassSvgStops = useMemo(() => {
+    const d = Math.min(0.8, Math.max(0.2, islandPrefs.islandGlassDegree));
+    const floor = Math.min(0.55, Math.max(0, islandPrefs.islandGlassTint));
+    const u = (0.8 - d) / 0.6;
+    const blackEnd = 0.06 + Math.pow(u, 1.35) * 0.64;
+    const fadeEnd = 0.68 + u * 0.3;
+    const exponent = 2.0 - u * 0.6;
+    const steps = 10;
+    const stops: { offset: string; opacity: number }[] = [
+      { offset: "0%", opacity: 1 },
+    ];
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      const smooth = t * t * (3 - 2 * t);
+      const weight = Math.pow(1 - smooth, exponent);
+      const opacity = floor + (1 - floor) * weight;
+      const loc = (blackEnd + (fadeEnd - blackEnd) * t) * 100;
+      stops.push({ offset: `${loc.toFixed(1)}%`, opacity });
+    }
+    stops.push({ offset: "100%", opacity: floor });
+    return stops;
+  }, [islandPrefs.islandGlassDegree, islandPrefs.islandGlassTint]);
+
   const topNotchAttached = edge === "top" && !dragging;
 
   return (
@@ -1315,63 +1338,63 @@ function Island() {
                   : ""
         }`}
       >
-        {/* 液态玻璃收起态与深黑模式保持完全一致的纯黑贴顶双耳；展开态铺满全宽并保留顶部左右向上翘边 */}
-        {isGlass && expanded ? (
-          <>
-            <div className="island-glass-surface" aria-hidden="true" />
-            {topNotchAttached && (
-              <svg
-                className="island-glass-top-wings"
-                viewBox={`0 0 ${Math.max(40, boxSize.width)} 16`}
-                preserveAspectRatio="none"
-                aria-hidden="true"
-              >
-                <path
-                  d={`M 0 0 Q 12 0 12 12 L 12 16 L 0 16 Z M ${Math.max(40, boxSize.width)} 0 Q ${Math.max(40, boxSize.width) - 12} 0 ${Math.max(40, boxSize.width) - 12} 12 L ${Math.max(40, boxSize.width) - 12} 16 L ${Math.max(40, boxSize.width)} 16 Z`}
-                  fill="rgba(0, 0, 0, 0.28)"
-                />
-                <path
-                  d={`M 0 0.5 Q 11.5 0.5 11.5 14 M ${Math.max(40, boxSize.width)} 0.5 Q ${Math.max(40, boxSize.width) - 11.5} 0.5 ${Math.max(40, boxSize.width) - 11.5} 14`}
-                  fill="none"
-                  stroke="rgba(255, 255, 255, 0.2)"
-                  strokeWidth={0.85}
-                />
-              </svg>
-            )}
-          </>
-        ) : (
-          <svg
-            className="island-silhouette"
-            viewBox={`0 0 ${boxSize.width} ${boxSize.height}`}
-            preserveAspectRatio="none"
-            aria-hidden="true"
-          >
-            {edge === "top" && !dragging ? (
-              <path
-                d={notchPath}
-                fill="#000000"
-                stroke="rgba(255,255,255,0.14)"
-                strokeWidth={0.75}
-              />
-            ) : (
-              <rect
-                x={0.5}
-                y={0.5}
-                width={Math.max(1, boxSize.width - 1)}
-                height={Math.max(1, boxSize.height - 1)}
-                rx={expanded ? 26 : Math.min(17, boxSize.height / 2)}
-                ry={expanded ? 26 : Math.min(17, boxSize.height / 2)}
-                fill="#000000"
-                stroke={
-                  dragging
-                    ? "rgba(104, 164, 255, 0.72)"
+        {/* 统一几何轮廓：液态玻璃与深/浅色共享同一条含顶部左右凹弧翘边的 notchPath（底层 NSGlassEffectView 已内缩 12pt） */}
+        <svg
+          className="island-silhouette"
+          viewBox={`0 0 ${boxSize.width} ${boxSize.height}`}
+          preserveAspectRatio="none"
+          aria-hidden="true"
+        >
+          {isGlass && expanded && (
+            <defs>
+              <linearGradient id="islandGlassFill" x1="0" y1="0" x2="0" y2="1">
+                {glassSvgStops.map((s, idx) => (
+                  <stop
+                    key={idx}
+                    offset={s.offset}
+                    stopColor="#000000"
+                    stopOpacity={s.opacity}
+                  />
+                ))}
+              </linearGradient>
+              <linearGradient id="islandGlassStroke" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#ffffff" stopOpacity={0.28} />
+                <stop offset="50%" stopColor="#ffffff" stopOpacity={0.12} />
+                <stop offset="100%" stopColor="#ffffff" stopOpacity={0.26} />
+              </linearGradient>
+            </defs>
+          )}
+          {edge === "top" && !dragging ? (
+            <path
+              d={notchPath}
+              fill={isGlass && expanded ? "url(#islandGlassFill)" : "#000000"}
+              stroke={
+                isGlass && expanded
+                  ? "url(#islandGlassStroke)"
+                  : "rgba(255,255,255,0.14)"
+              }
+              strokeWidth={isGlass && expanded ? 0.85 : 0.75}
+            />
+          ) : (
+            <rect
+              x={0.5}
+              y={0.5}
+              width={Math.max(1, boxSize.width - 1)}
+              height={Math.max(1, boxSize.height - 1)}
+              rx={expanded ? 26 : Math.min(17, boxSize.height / 2)}
+              ry={expanded ? 26 : Math.min(17, boxSize.height / 2)}
+              fill={isGlass && expanded ? "url(#islandGlassFill)" : "#000000"}
+              stroke={
+                dragging
+                  ? "rgba(104, 164, 255, 0.72)"
+                  : isGlass && expanded
+                    ? "url(#islandGlassStroke)"
                     : "rgba(255,255,255,0.16)"
-                }
-                strokeWidth={dragging ? 1.25 : 0.75}
-              />
-            )}
-          </svg>
-        )}
+              }
+              strokeWidth={dragging ? 1.25 : 0.75}
+            />
+          )}
+        </svg>
 
         <div className="island-content">
           {!expanded ? (
