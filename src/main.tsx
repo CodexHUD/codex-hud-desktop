@@ -1303,27 +1303,18 @@ function Island() {
   };
 
   const glassSvgStops = useMemo(() => {
-    const d = Math.min(0.8, Math.max(0.2, islandPrefs.islandGlassDegree));
-    const floor = Math.min(0.55, Math.max(0, islandPrefs.islandGlassTint));
-    const u = (0.8 - d) / 0.6;
-    const blackEnd = 0.06 + Math.pow(u, 1.35) * 0.64;
-    const fadeEnd = 0.68 + u * 0.3;
-    const exponent = 2.0 - u * 0.6;
+    // 液态玻璃展开态背景从上到下平滑渐变：100% -> 1%
+    const floor = 0.01;
     const steps = 10;
-    const stops: { offset: string; opacity: number }[] = [
-      { offset: "0%", opacity: 1 },
-    ];
+    const stops: { offset: string; opacity: number }[] = [];
     for (let i = 0; i <= steps; i++) {
       const t = i / steps;
       const smooth = t * t * (3 - 2 * t);
-      const weight = Math.pow(1 - smooth, exponent);
-      const opacity = floor + (1 - floor) * weight;
-      const loc = (blackEnd + (fadeEnd - blackEnd) * t) * 100;
-      stops.push({ offset: `${loc.toFixed(1)}%`, opacity });
+      const opacity = floor + (1 - floor) * (1 - smooth);
+      stops.push({ offset: `${(t * 100).toFixed(1)}%`, opacity });
     }
-    stops.push({ offset: "100%", opacity: floor });
     return stops;
-  }, [islandPrefs.islandGlassDegree, islandPrefs.islandGlassTint]);
+  }, []);
 
   const topNotchAttached = edge === "top" && !dragging;
 

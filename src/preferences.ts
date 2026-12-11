@@ -135,7 +135,7 @@ export const DEFAULT_PREFERENCES: AppPreferences = {
   islandProgressEffect: "dropField",
   islandAutoPopup: true,
   islandGlassDegree: 0.45,
-  islandGlassTint: 0.18,
+  islandGlassTint: 0.01,
   timestampFormat: "24h",
   sidebarGrouping: "workspace",
   sidebarWorkingShelf: true,
@@ -311,14 +311,14 @@ export function applyPreferencesToDocument(prefs: AppPreferences) {
  */
 export function buildIslandGlassGradient(
   degreeRaw = 0.45,
-  floorRaw = 0.18,
+  floorRaw = 0.01,
 ): string {
   const d = Number.isFinite(degreeRaw)
     ? Math.min(0.8, Math.max(0.2, degreeRaw))
     : 0.45;
   const floor = Number.isFinite(floorRaw)
     ? Math.min(0.55, Math.max(0, floorRaw))
-    : 0.18;
+    : 0.01;
   const u = (0.8 - d) / 0.6;
   const blackEnd = 0.06 + Math.pow(u, 1.35) * 0.64;
   const fadeEnd = 0.68 + u * 0.3;
