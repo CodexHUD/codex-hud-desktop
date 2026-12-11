@@ -226,18 +226,25 @@ export function buildIslandTasks(params: {
     (a, b) => rank(a.visualState) - rank(b.visualState) || b.session.updatedAt - a.session.updatedAt,
   );
 
-  // 消息列表默认保留最新的 3 条任务消息；超出前 3 条下方的已完成任务在 15 秒后自动清除
-  const recentKeepCount = 3;
-  const completedAutoCleanMs = 15 * 1000;
+  // 任务消息保留策略：
+  // - 第 1 条（最新）：始终保留
+  // - 第 2 条：保留 20 分钟后自动清理
+  // - 第 3 条：保留 40 分钟后自动清理
+  // - 第 4 条及以后：1 分钟后自动清理
+  // （进行中 / 思考中 / 等待授权的活跃任务始终保留）
+  const retentionMsForIndex = (index: number) => {
+    if (index === 1) return 20 * 60 * 1000;
+    if (index === 2) return 40 * 60 * 1000;
+    return 60 * 1000;
+  };
   return sorted.filter((item, index) => {
-    if (index < recentKeepCount) return true;
-    if (
-      item.visualState === "completed" &&
-      now - item.session.updatedAt >= completedAutoCleanMs
-    ) {
-      return false;
-    }
-    return true;
+    if (index === 0) return true;
+    const isActive =
+      item.visualState === "working" ||
+      item.visualState === "thinking" ||
+      item.visualState === "awaitingConfirmation";
+    if (isActive) return true;
+    return now - item.session.updatedAt < retentionMsForIndex(index);
   });
 }
 
