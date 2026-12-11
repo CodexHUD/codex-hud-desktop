@@ -6,7 +6,9 @@ import {
   type FormEvent,
 } from "react";
 import {
-  sshWorkspaceTarget,
+  sshConnectInput,
+  type SshConnectInput,
+  type SshHostEntry,
   type SshWorkspaceTarget,
 } from "@codexhud/contracts";
 import { TerminalIcon } from "../icons";
@@ -18,16 +20,15 @@ export function SshWorkspaceDialog({
   onClose,
 }: {
   initial?: SshWorkspaceTarget;
-  listHosts: () => Promise<string[]>;
-  connect: (target: SshWorkspaceTarget) => Promise<void>;
+  listHosts: () => Promise<SshHostEntry[]>;
+  connect: (target: SshConnectInput) => Promise<void>;
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const hostInput = useRef<HTMLInputElement>(null);
-  const [hosts, setHosts] = useState<string[]>([]);
+  const [hosts, setHosts] = useState<SshHostEntry[]>([]);
   const [target, setTarget] = useState(initial?.target ?? "");
-  const [port, setPort] = useState(initial?.port?.toString() ?? "");
-  const [directory, setDirectory] = useState(initial?.directory ?? "");
+  const [port, setPort] = useState(initial?.port?.toString() ?? "22");
   const [connecting, setConnecting] = useState(false);
   const [error, setError] = useState("");
 
@@ -43,26 +44,51 @@ export function SshWorkspaceDialog({
     let live = true;
     void listHosts()
       .then((items) => {
-        if (live) setHosts(items);
+        if (!live) return;
+        setHosts(items);
+        if (!initial?.target && items.length > 0) {
+          setTarget((prev) => (prev.trim() ? prev : items[0].alias));
+          setPort((prev) =>
+            prev.trim() && prev !== "22" ? prev : String(items[0].port || 22),
+          );
+        } else if (initial?.target && !initial.port) {
+          const matched = items.find((item) => item.alias === initial.target);
+          if (matched) setPort(String(matched.port || 22));
+        }
       })
       .catch(() => {});
     return () => {
       live = false;
     };
-  }, [listHosts]);
+  }, [listHosts, initial?.target, initial?.port]);
+
+  function selectHost(entry: SshHostEntry) {
+    setTarget(entry.alias);
+    setPort(String(entry.port || 22));
+    setError("");
+  }
+
+  function handleTargetChange(value: string) {
+    setTarget(value);
+    const matched = hosts.find((item) => item.alias === value.trim());
+    if (matched) {
+      setPort(String(matched.port || 22));
+    }
+  }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (connecting) return;
-    const parsed = sshWorkspaceTarget.safeParse({
+    const trimmedPort = port.trim();
+    const numericPort = trimmedPort ? Number(trimmedPort) : 22;
+    const parsed = sshConnectInput.safeParse({
       target,
-      port: port ? Number(port) : undefined,
-      directory,
+      port: numericPort,
     });
     if (!parsed.success) {
       setError(
         parsed.error.issues[0]?.path[0] === "port"
-          ? "端口应为 1–65535，留空则使用 SSH 配置。"
+          ? "端口应为 1–65535，默认 22。"
           : parsed.error.issues[0].message,
       );
       return;
@@ -92,8 +118,36 @@ export function SshWorkspaceDialog({
           <TerminalIcon size={16} /> 连接 SSH 项目
         </h2>
         <p className="ssh-workspace-hint">
-          使用系统 SSH 配置和密钥。远程主机需安装并登录 Codex。
+          自动读取本机 ~/.ssh/config（未指定端口默认 22），连接后自动获取远程用户目录。
         </p>
+
+        {hosts.length > 0 && (
+          <div className="ssh-host-presets" role="group" aria-label="本机 SSH 配置">
+            {hosts.map((entry) => (
+              <button
+                key={entry.alias}
+                type="button"
+                className={`ssh-host-preset ${target.trim() === entry.alias ? "is-selected" : ""}`}
+                disabled={connecting}
+                title={
+                  [
+                    entry.user && entry.hostName
+                      ? `${entry.user}@${entry.hostName}`
+                      : entry.hostName,
+                    `端口 ${entry.port}`,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")
+                }
+                onClick={() => selectHost(entry)}
+              >
+                <span>{entry.alias}</span>
+                <small>:{entry.port}</small>
+              </button>
+            ))}
+          </div>
+        )}
+
         <div className="ssh-workspace-address">
           <label>
             主机或 SSH 别名
@@ -103,8 +157,8 @@ export function SshWorkspaceDialog({
               required
               maxLength={255}
               disabled={connecting}
-              onChange={(event) => setTarget(event.target.value)}
-              placeholder="user@host"
+              onChange={(event) => handleTargetChange(event.target.value)}
+              placeholder="从配置选择或输入 user@host"
               list="ssh-workspace-hosts"
               autoCapitalize="none"
               autoCorrect="off"
@@ -117,31 +171,18 @@ export function SshWorkspaceDialog({
               value={port}
               disabled={connecting}
               onChange={(event) => setPort(event.target.value)}
-              placeholder="SSH 默认"
+              placeholder="22"
               inputMode="numeric"
               maxLength={5}
             />
           </label>
           <datalist id="ssh-workspace-hosts">
             {hosts.map((host) => (
-              <option key={host} value={host} />
+              <option key={host.alias} value={host.alias} />
             ))}
           </datalist>
         </div>
-        <label>
-          远程项目目录
-          <input
-            value={directory}
-            required
-            maxLength={4096}
-            disabled={connecting}
-            onChange={(event) => setDirectory(event.target.value)}
-            placeholder="/home/user/project"
-            autoCapitalize="none"
-            autoCorrect="off"
-            spellCheck={false}
-          />
-        </label>
+
         {error && (
           <p role="alert" className="ssh-workspace-error">
             {error}
@@ -154,7 +195,7 @@ export function SshWorkspaceDialog({
           <button
             type="submit"
             className="primary"
-            disabled={connecting || !target.trim() || !directory.trim()}
+            disabled={connecting || !target.trim()}
           >
             {connecting ? "正在连接…" : "连接"}
           </button>

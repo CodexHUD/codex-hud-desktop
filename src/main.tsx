@@ -42,6 +42,8 @@ import {
   type UsageRange,
   type ReasoningEffort,
   type Session,
+  type SshConnectInput,
+  type SshHostEntry,
   type SshWorkspaceTarget,
   type State,
   type TokenCounts,
@@ -192,7 +194,7 @@ function local<T>(command: Command) {
 }
 
 const loadChatText = (id: string) => local<{ text: string }>({ method: "chat.message", id });
-const listSshHosts = () => local<string[]>({ method: "ssh.hosts" });
+const listSshHosts = () => local<SshHostEntry[]>({ method: "ssh.hosts" });
 
 function useLocal(session?: string) {
   const [state, setState] = useState<State>(zero);
@@ -1960,8 +1962,25 @@ function WorkspaceApp() {
   const [connectingWorkspace, setConnectingWorkspace] = useState<Workspace>();
   const [sshModelChoices, setSshModelChoices] = useState<Record<string, RememberedModel>>({});
 
-  // Hero / 草稿态的 Agent、模型与推理强度选择（记忆每个 Agent 上次使用的配置）
-  const [draftAgent, setDraftAgent] = useState<AgentId>("codex");
+  // Hero / 草稿态的 Agent、模型与推理强度选择（记忆上次选择的 Agent + 模型 + 推理等级）
+  const [draftAgent, setDraftAgent] = useState<AgentId>(() => {
+    try {
+      const saved = localStorage.getItem("codexhud.lastAgent");
+      const parsed = agentIdSchema.safeParse(saved);
+      if (parsed.success) return parsed.data;
+    } catch {
+      // ignore storage errors
+    }
+    return "codex";
+  });
+  const persistLastAgent = useCallback((agent: AgentId) => {
+    setDraftAgent(agent);
+    try {
+      localStorage.setItem("codexhud.lastAgent", agent);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
   const [remembered, setRemembered] = useState<
     Partial<Record<AgentId, RememberedModel>>
   >(loadRememberedModels);
@@ -2486,7 +2505,7 @@ function WorkspaceApp() {
     requestAnimationFrame(() => composerInput.current?.focus());
   }, []);
 
-  async function connectSshWorkspace(target: SshWorkspaceTarget) {
+  async function connectSshWorkspace(target: SshConnectInput) {
     const connected = await local<Workspace>({ method: "workspace.connectSsh", ...target });
     setConnectingWorkspace(connected);
     setCollapsedDirs((prev) => ({ ...prev, [connected.id]: false }));
@@ -2965,10 +2984,13 @@ function WorkspaceApp() {
         }),
       );
       if (!result?.accepted) return false;
-    } else if (!sshWorkspace) setDraftAgent(next.agent);
+    }
     if (sshWorkspace && workbenchWorkspace) {
       setSshModelChoices((prev) => ({ ...prev, [workbenchWorkspace.id]: { model: next.model, effort: next.effort } }));
-    } else rememberSelection(next.agent, next.model, next.effort);
+    } else {
+      persistLastAgent(next.agent);
+      rememberSelection(next.agent, next.model, next.effort);
+    }
     return true;
   }
 
