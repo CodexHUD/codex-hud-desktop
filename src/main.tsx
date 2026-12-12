@@ -197,9 +197,30 @@ function local<T>(command: Command) {
 const loadChatText = (id: string) => local<{ text: string }>({ method: "chat.message", id });
 const listSshHosts = () => local<SshHostEntry[]>({ method: "ssh.hosts" });
 
+const AGENT_SNAPSHOT_CACHE_KEY = "codexhud.island.agentSnapshots.v1";
+
+function loadCachedAgents(): AgentInfo[] {
+  try {
+    const raw = localStorage.getItem(AGENT_SNAPSHOT_CACHE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is AgentInfo =>
+        Boolean(item && typeof item === "object" && typeof item.id === "string"),
+    );
+  } catch {
+    return [];
+  }
+}
+
 function useLocal(session?: string) {
-  const [state, setState] = useState<State>(zero);
+  const [state, setState] = useState<State>(() => {
+    const cachedAgents = loadCachedAgents();
+    return cachedAgents.length ? { ...zero, agents: cachedAgents } : zero;
+  });
   const [error, setError] = useState("");
+  const lastSavedAgentsRef = useRef("");
   useEffect(() => {
     let alive = true;
     let timer: ReturnType<typeof setTimeout>;
@@ -209,6 +230,25 @@ function useLocal(session?: string) {
         if (alive) {
           setState(snapshot);
           setError("");
+          if (
+            snapshot.agents.some(
+              (a) => a.installed || a.quota || a.credits || a.sessionCredits,
+            )
+          ) {
+            const serialized = JSON.stringify(
+              snapshot.agents.map(
+                ({ detecting: _d, loginPending: _l, ...clean }) => clean,
+              ),
+            );
+            if (serialized !== lastSavedAgentsRef.current) {
+              lastSavedAgentsRef.current = serialized;
+              try {
+                localStorage.setItem(AGENT_SNAPSHOT_CACHE_KEY, serialized);
+              } catch {
+                /* 忽略存储空间限制 */
+              }
+            }
+          }
         }
       } catch (e) {
         if (alive) setError(errorText(e));
