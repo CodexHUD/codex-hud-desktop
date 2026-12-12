@@ -534,7 +534,10 @@ export function ModelSelect({
   useDismiss(open, root, close);
 
   useLayoutEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setScope(agentId);
+      return;
+    }
     function place() {
       if (!root.current) return;
       const rect = root.current.getBoundingClientRect();
@@ -548,7 +551,7 @@ export function ModelSelect({
     search.current?.focus({ preventScroll: true });
     window.addEventListener("resize", place);
     return () => window.removeEventListener("resize", place);
-  }, [open]);
+  }, [open, agentId]);
 
   useLayoutEffect(() => {
     if (!open || query) return;

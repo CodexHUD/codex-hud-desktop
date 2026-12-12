@@ -2620,9 +2620,7 @@ function WorkspaceApp() {
       setConnectingWorkspace(undefined);
   }, [state.workspaces, connectingWorkspace]);
 
-  const chosenWorkspace = workspaceChoices.some((w) => w.id === workspace)
-    ? workspace
-    : (active?.workspace ?? workspaceChoices[0]?.id ?? "");
+  const chosenWorkspace = workspace || (active?.workspace ?? workspaceChoices[0]?.id ?? "");
   const chosenWorkspaceObj = workspaceChoices.find(
     (w) => w.id === chosenWorkspace,
   );
@@ -3078,19 +3076,20 @@ function WorkspaceApp() {
           method: "workspace.add",
           path,
         });
-        // 添加项目目录后，自动选中该目录并直接留在聊天窗口，随时开聊
+        // 添加项目目录后，自动选中该目录、立即刷新工作区列表并留在聊天窗口，随时开聊
         setWorkspace(result.id);
         setCollapsedDirs((prev) => ({ ...prev, [result.id]: false }));
         setSelected(undefined);
         setGroup(undefined);
         setView("chat");
+        refreshState();
         notify("已添加项目目录", "success");
         requestAnimationFrame(() => composerInput.current?.focus());
         return result.id;
       }
       return undefined;
     });
-  }, [task, notify]);
+  }, [task, notify, refreshState]);
 
   const openHistory = useCallback(
     async (targetAgent: "codex" | "claude" = "codex") => {
@@ -5158,9 +5157,9 @@ function WorkspaceApp() {
                     <div className="hero-workspace-row">
                       <WorkspaceChip
                         workspaces={workspaceChoices}
-                        selectedId={workbenchWorkspace?.id ?? chosenWorkspace}
+                        selectedId={chosenWorkspace}
                         onSelect={(id) => {
-                          if (id !== workbenchWorkspace?.id) startFreshChat(id);
+                          startFreshChat(id);
                         }}
                         onAdd={() => void addDirectory()}
                       />
