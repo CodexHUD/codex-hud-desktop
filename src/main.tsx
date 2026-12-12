@@ -2359,9 +2359,24 @@ function WorkspaceApp() {
     [prefs.inAppNotifications],
   );
 
+  const lastRemoteThemeRef = useRef<string | undefined>(undefined);
   const updatePrefs = useCallback((patch: Partial<AppPreferences>) => {
+    if (patch.theme) {
+      lastRemoteThemeRef.current = patch.theme;
+      void local({ method: "theme.set", theme: patch.theme }).catch(() => {});
+    }
     setPrefs((prev) => ({ ...prev, ...patch }));
   }, []);
+
+  // 同步来自手机 App 的主题切换（通过 host-runtime state.theme 广播）
+  useEffect(() => {
+    if (!state.theme) return;
+    if (lastRemoteThemeRef.current === state.theme) return;
+    lastRemoteThemeRef.current = state.theme;
+    setPrefs((prev) =>
+      prev.theme === state.theme ? prev : { ...prev, theme: state.theme! },
+    );
+  }, [state.theme]);
 
   const updateKeybinding = useCallback(
     (id: ShortcutCommandId, combo: string) => {
