@@ -6096,6 +6096,27 @@ button.agent-switch[aria-checked="true"] > span {
     border-color 140ms ease;
 }
 
+.island-task-card.is-collecting {
+  pointer-events: none;
+  transform-origin: center center;
+  max-height: 160px;
+  will-change: transform, opacity, max-height;
+  transition:
+    transform 460ms cubic-bezier(0.32, 0.08, 0.24, 1) var(--collect-delay, 0ms),
+    opacity 360ms ease var(--collect-delay, 0ms),
+    max-height 440ms cubic-bezier(0.32, 0.08, 0.24, 1) calc(var(--collect-delay, 0ms) + 80ms),
+    margin 440ms ease calc(var(--collect-delay, 0ms) + 80ms),
+    padding 440ms ease calc(var(--collect-delay, 0ms) + 80ms);
+}
+
+.island-task-card.is-collecting.is-collecting-run {
+  transform: translate3d(var(--collect-dx, 220px), var(--collect-dy, 56px), 0) scale(0.14);
+  opacity: 0;
+  max-height: 0;
+  margin-top: -8px;
+  border-color: transparent;
+}
+
 /* 对齐 QuotaView 图 1：最新/选中卡片（含任务完成态）显示冰蓝→浅天蓝→淡紫罗兰发光流光边框 */
 .island-task-card.is-selected::after {
   content: "";
@@ -6503,6 +6524,85 @@ button.agent-switch[aria-checked="true"] > span {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* 回收消息图标按钮与弹跳动画 */
+.island-recycle-btn {
+  position: relative;
+  overflow: visible;
+}
+
+.island-recycle-badge {
+  position: absolute;
+  top: -4px;
+  right: -5px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3.5px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #5ea0ff 0%, #8b7bff 100%);
+  color: #ffffff;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 14px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  box-shadow:
+    0 0 0 1.5px rgba(10, 12, 18, 0.85),
+    0 2px 6px rgba(94, 160, 255, 0.45);
+  pointer-events: none;
+}
+
+.island-recycle-btn.is-bouncing {
+  animation: islandRecycleBounce 560ms cubic-bezier(0.22, 1.28, 0.36, 1) both;
+  box-shadow: 0 0 0 2px rgba(114, 176, 255, 0.45), 0 0 14px rgba(114, 176, 255, 0.4);
+}
+
+.island-recycle-btn.is-bouncing .island-recycle-badge {
+  animation: islandRecycleBadgePop 560ms cubic-bezier(0.22, 1.35, 0.36, 1) both;
+}
+
+@keyframes islandRecycleBounce {
+  0% {
+    transform: translateY(0) scale(1);
+  }
+  18% {
+    transform: translateY(2px) scale(0.86);
+  }
+  44% {
+    transform: translateY(-6px) scale(1.22);
+  }
+  68% {
+    transform: translateY(1.5px) scale(0.95);
+  }
+  84% {
+    transform: translateY(-2.5px) scale(1.07);
+  }
+  100% {
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes islandRecycleBadgePop {
+  0% {
+    transform: scale(1);
+  }
+  42% {
+    transform: scale(1.36);
+  }
+  72% {
+    transform: scale(0.92);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+:root[data-reduce-motion="true"] .island-task-card.is-collecting,
+:root[data-reduce-motion="true"] .island-recycle-btn.is-bouncing,
+:root[data-reduce-motion="true"] .island-recycle-btn.is-bouncing .island-recycle-badge {
+  animation: none !important;
+  transition: none !important;
 }
 
 /* ==========================================================================

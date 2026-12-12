@@ -66,7 +66,7 @@ import {
 } from "./components/ComposerControls";
 import { IslandAgentMetrics, IslandTokenOverview, islandStripQuota, shortTokens } from "./components/IslandUsage";
 import { ActivityOrb, type ActivityVisualState } from "./components/IslandEffects";
-import { IslandTaskList, buildIslandTasks } from "./components/IslandTaskBoard";
+import { IslandTaskList, buildIslandTasks, type IslandTaskItem } from "./components/IslandTaskBoard";
 import { AgentModels, AddAgent } from "./components/AgentCatalogSettings";
 import { ComposerUsageDock } from "./components/ComposerUsageDock";
 import { SshWorkspaceDialog } from "./components/SshWorkspaceDialog";
@@ -149,7 +149,7 @@ import {
   UsersIcon,
 } from "./icons";
 
-const MessageCard = lazy(() => import("./components/MessageCard"));
+import MessageCard from "./components/MessageCard";
 const ProjectTerminal = lazy(() => import("./components/ProjectTerminal"));
 
 const zero: State = {
@@ -221,10 +221,12 @@ function useLocal(session?: string) {
   });
   const [error, setError] = useState("");
   const lastSavedAgentsRef = useRef("");
+  const pollNowRef = useRef<(() => void) | null>(null);
   useEffect(() => {
     let alive = true;
     let timer: ReturnType<typeof setTimeout>;
     async function poll() {
+      clearTimeout(timer);
       try {
         const snapshot = await local<State>({ method: "state", session });
         if (alive) {
@@ -255,13 +257,20 @@ function useLocal(session?: string) {
       }
       if (alive) timer = setTimeout(poll, 400);
     }
+    pollNowRef.current = () => {
+      if (alive) void poll();
+    };
     void poll();
     return () => {
       alive = false;
+      pollNowRef.current = null;
       clearTimeout(timer);
     };
   }, [session]);
-  return { state, error };
+  const refresh = useCallback(() => {
+    pollNowRef.current?.();
+  }, []);
+  return { state, error, refresh };
 }
 
 function Mark({
@@ -648,6 +657,10 @@ function Island() {
   const [pinned, setPinned] = useState(false);
   const [autoPopped, setAutoPopped] = useState(false);
   const [islandView, setIslandView] = useState<"tasks" | "usage">("tasks");
+  const [showRecycled, setShowRecycled] = useState(false);
+  const [collectingTasks, setCollectingTasks] = useState<IslandTaskItem[]>([]);
+  const [collectingActive, setCollectingActive] = useState(false);
+  const [recycleBouncing, setRecycleBouncing] = useState(false);
   const [attentionOnly, setAttentionOnly] = useState(false);
   const [dismissedAt, setDismissedAt] = useState<Record<string, number>>(() => {
     try {
@@ -751,6 +764,13 @@ function Island() {
   const closeTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const taskPopupTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const dragHoldTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const collectStartTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const collectEndTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const bounceStartTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const bounceEndTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const recycleBtnRef = useRef<HTMLButtonElement>(null);
+  const prevPopupActiveRef = useRef(false);
+  const prevRecycledSignatureRef = useRef("");
   const draggingRef = useRef(false);
   const hoveringRef = useRef(false);
   const pinnedRef = useRef(false);
@@ -852,6 +872,120 @@ function Island() {
     [allTasks, attentionOnly, attentionCount],
   );
 
+  // 灵动岛任务视图仅保留第 1 条主任务，其余非第 1 条任务自动归入「回收消息」（3 天内保留）
+  const primaryTask = visibleTasks[0];
+  const recycledTasks = useMemo(() => visibleTasks.slice(1), [visibleTasks]);
+  const recycledSignature = useMemo(
+    () => recycledTasks.map((t) => t.id).join(","),
+    [recycledTasks],
+  );
+  const collectingIds = useMemo(
+    () => new Set(collectingTasks.map((t) => t.id)),
+    [collectingTasks],
+  );
+  const displayedTasks = useMemo(() => {
+    if (showRecycled) return recycledTasks;
+    const list: IslandTaskItem[] = [];
+    if (primaryTask) list.push(primaryTask);
+    for (const item of collectingTasks) {
+      if (!primaryTask || item.id !== primaryTask.id) {
+        list.push(item);
+      }
+    }
+    return list;
+  }, [showRecycled, recycledTasks, primaryTask, collectingTasks]);
+
+  const clearCollectAnimation = useCallback(() => {
+    clearTimeout(collectStartTimer.current);
+    clearTimeout(collectEndTimer.current);
+    clearTimeout(bounceStartTimer.current);
+    clearTimeout(bounceEndTimer.current);
+    setCollectingActive(false);
+    setCollectingTasks([]);
+    setRecycleBouncing(false);
+  }, []);
+
+  const triggerRecycleAnimation = useCallback(
+    (itemsToCollect: IslandTaskItem[]) => {
+      clearTimeout(collectStartTimer.current);
+      clearTimeout(collectEndTimer.current);
+      clearTimeout(bounceStartTimer.current);
+      clearTimeout(bounceEndTimer.current);
+      if (itemsToCollect.length === 0) return;
+
+      if (islandPrefs.reduceMotion) {
+        setCollectingActive(false);
+        setCollectingTasks([]);
+        return;
+      }
+
+      const batch = itemsToCollect.slice(0, 3);
+      setCollectingActive(false);
+      setCollectingTasks(batch);
+      setRecycleBouncing(false);
+
+      // 短暂展示非第 1 条消息后，平滑缩放飞入右下角「回收消息」图标
+      collectStartTimer.current = setTimeout(() => {
+        setCollectingActive(true);
+      }, 90);
+
+      // 消息飞抵图标瞬间触发回收图标弹跳动画
+      bounceStartTimer.current = setTimeout(() => {
+        setRecycleBouncing(true);
+      }, 360);
+
+      const totalCollectMs = 660 + Math.max(0, batch.length - 1) * 55;
+      collectEndTimer.current = setTimeout(() => {
+        setCollectingActive(false);
+        setCollectingTasks([]);
+      }, totalCollectMs);
+
+      bounceEndTimer.current = setTimeout(() => {
+        setRecycleBouncing(false);
+      }, 960);
+    },
+    [islandPrefs.reduceMotion],
+  );
+
+  // 每次触发弹出灵动岛任务消息显示时，自动将非第 1 条消息收入到回收消息图标并触发弹跳
+  useEffect(() => {
+    const popupActive = expanded && islandView === "tasks" && !showRecycled;
+    const wasActive = prevPopupActiveRef.current;
+    prevPopupActiveRef.current = popupActive;
+
+    if (!popupActive) {
+      if (wasActive) {
+        clearCollectAnimation();
+      }
+      if (!expanded) {
+        setShowRecycled(false);
+      }
+      prevRecycledSignatureRef.current = recycledSignature;
+      return;
+    }
+
+    const prevSig = prevRecycledSignatureRef.current;
+    prevRecycledSignatureRef.current = recycledSignature;
+
+    const justOpened = !wasActive;
+    const recycledChanged =
+      recycledTasks.length > 0 &&
+      recycledSignature !== prevSig &&
+      recycledSignature.length > 0;
+
+    if ((justOpened || recycledChanged) && recycledTasks.length > 0) {
+      triggerRecycleAnimation(recycledTasks);
+    }
+  }, [
+    expanded,
+    islandView,
+    showRecycled,
+    recycledSignature,
+    recycledTasks,
+    clearCollectAnimation,
+    triggerRecycleAnimation,
+  ]);
+
   const taskStatusSummary = useMemo(() => {
     let awaiting = 0;
     let thinking = 0;
@@ -906,6 +1040,7 @@ function Island() {
       clearTimeout(closeTimer.current);
       clearTimeout(taskPopupTimer.current);
       setIslandView("tasks");
+      setShowRecycled(false);
       setAttentionOnly(false);
       setAutoPopped(true);
       setExpanded(true);
@@ -937,6 +1072,7 @@ function Island() {
       clearTimeout(closeTimer.current);
       clearTimeout(taskPopupTimer.current);
       setIslandView("tasks");
+      setShowRecycled(false);
       setExpanded(true);
       taskPopupTimer.current = setTimeout(() => {
         if (!hoveringRef.current && !pinnedRef.current && !autoPoppedRef.current) {
@@ -1097,6 +1233,10 @@ function Island() {
   useEffect(() => () => {
     clearTimeout(closeTimer.current);
     clearTimeout(taskPopupTimer.current);
+    clearTimeout(collectStartTimer.current);
+    clearTimeout(collectEndTimer.current);
+    clearTimeout(bounceStartTimer.current);
+    clearTimeout(bounceEndTimer.current);
   }, []);
 
   // 订阅 Rust 原生全局指针追踪事件，彻底解决非激活窗口 mouseleave 不触发导致面板无法关闭的问题
@@ -1149,7 +1289,7 @@ function Island() {
     const observer = new ResizeObserver(updateHeight);
     for (const element of [strip, inner, footer]) observer.observe(element);
     return () => observer.disconnect();
-  }, [expanded, isGlass, islandView, visibleTasks.length, page]);
+  }, [expanded, isGlass, islandView, showRecycled, displayedTasks.length, page]);
 
   useEffect(() => {
     if (dragging) return;
@@ -1728,7 +1868,7 @@ function Island() {
                   <div ref={scrollInnerRef} className="island-scroll-inner">
                     {islandView === "tasks" ? (
                       <IslandTaskList
-                        tasks={visibleTasks}
+                        tasks={displayedTasks}
                         effect={islandPrefs.islandProgressEffect}
                         visible={expanded}
                         reduceMotion={islandPrefs.reduceMotion}
@@ -1747,6 +1887,11 @@ function Island() {
                             [sid]: Date.now(),
                           }))
                         }
+                        collectingIds={showRecycled ? undefined : collectingIds}
+                        collectingActive={collectingActive}
+                        recycleTargetRef={recycleBtnRef}
+                        maxVisible={showRecycled ? 30 : 4}
+                        emptyText={showRecycled ? "暂无回收消息" : "等待任务开始"}
                       />
                     ) : (
                       <>
@@ -1834,9 +1979,24 @@ function Island() {
                 <footer ref={footerRef} className="island-footer">
                   <div className="island-footer-group">
                     {islandView === "tasks" ? (
-                      <span className="island-footer-count">
-                        {visibleTasks.length} 个会话
-                      </span>
+                      showRecycled ? (
+                        <button
+                          type="button"
+                          className="island-chrome-pill"
+                          onClick={() => setShowRecycled(false)}
+                          title="返回当前主任务"
+                        >
+                          <ChevronRightIcon size={11} className="island-page-back" />
+                          <span>回收消息 ({recycledTasks.length}) · 保留3天</span>
+                        </button>
+                      ) : (
+                        <span className="island-footer-count">
+                          {primaryTask ? "1 条当前任务" : "0 个会话"}
+                          {recycledTasks.length > 0
+                            ? ` · ${recycledTasks.length} 条已回收`
+                            : ""}
+                        </span>
+                      )
                     ) : (
                       <>
                         <button
@@ -1889,6 +2049,37 @@ function Island() {
                         {taskStatusSummary}
                       </span>
                     )}
+                    <button
+                      ref={recycleBtnRef}
+                      type="button"
+                      className={`island-chrome-icon island-recycle-btn ${
+                        showRecycled ? "is-active" : ""
+                      } ${recycleBouncing ? "is-bouncing" : ""}`}
+                      aria-pressed={showRecycled}
+                      title={
+                        showRecycled
+                          ? "返回当前主任务"
+                          : recycledTasks.length > 0
+                            ? `回收消息（${recycledTasks.length} 条，保留 3 天）`
+                            : "回收消息（暂无）"
+                      }
+                      aria-label="回收消息"
+                      onClick={() => {
+                        if (islandView !== "tasks") {
+                          setIslandView("tasks");
+                          setShowRecycled(true);
+                        } else {
+                          setShowRecycled((v) => !v);
+                        }
+                      }}
+                    >
+                      <ArchiveIcon size={12} />
+                      {recycledTasks.length > 0 && (
+                        <span className="island-recycle-badge">
+                          {recycledTasks.length > 99 ? "99+" : recycledTasks.length}
+                        </span>
+                      )}
+                    </button>
                     <button
                       type="button"
                       className={`island-chrome-icon ${
@@ -2085,7 +2276,10 @@ function WorkspaceApp() {
     lastTokens: number;
   }>({ startTime: 0, startTokens: 0, lastTokens: 0 });
 
-  const { state, error: connectionError } = useLocal(selected);
+  const { state, error: connectionError, refresh: refreshState } = useLocal(selected);
+  const [pendingUserMessages, setPendingUserMessages] = useState<
+    Array<{ targetKey: string; message: GroupMessage }>
+  >([]);
   const stateRef = useRef(state);
   stateRef.current = state;
 
@@ -2449,12 +2643,68 @@ function WorkspaceApp() {
     void invoke("island_visibility", { visible: island }).catch(() => {});
   }, [island]);
 
-  const messages: GroupMessage[] =
+  const serverMessages: GroupMessage[] =
     state.selected?.id === selected
       ? ((activeGroup && streamScope === "room"
           ? state.selected?.groupMessages
           : state.selected?.messages) ?? [])
       : [];
+  const currentMessageTargetKey =
+    activeGroup && streamScope === "room"
+      ? `group:${activeGroup.id}`
+      : selected
+        ? `session:${selected}`
+        : undefined;
+  const pendingForCurrent = useMemo(() => {
+    if (!currentMessageTargetKey || pendingUserMessages.length === 0) return [];
+    return pendingUserMessages
+      .filter((entry) => {
+        if (entry.targetKey !== currentMessageTargetKey) return false;
+        return !serverMessages.some(
+          (msg) =>
+            msg.role === "user" &&
+            msg.text === entry.message.text &&
+            msg.createdAt >= entry.message.createdAt - 5_000,
+        );
+      })
+      .map((entry) => entry.message);
+  }, [currentMessageTargetKey, pendingUserMessages, serverMessages]);
+
+  useEffect(() => {
+    if (!currentMessageTargetKey || pendingUserMessages.length === 0) return;
+    const now = Date.now();
+    const shouldPrune = pendingUserMessages.some((entry) => {
+      if (now - entry.message.createdAt > 30_000) return true;
+      if (entry.targetKey !== currentMessageTargetKey) return false;
+      return serverMessages.some(
+        (msg) =>
+          msg.role === "user" &&
+          msg.text === entry.message.text &&
+          msg.createdAt >= entry.message.createdAt - 5_000,
+      );
+    });
+    if (!shouldPrune) return;
+    setPendingUserMessages((prev) =>
+      prev.filter((entry) => {
+        if (now - entry.message.createdAt > 30_000) return false;
+        if (entry.targetKey !== currentMessageTargetKey) return true;
+        return !serverMessages.some(
+          (msg) =>
+            msg.role === "user" &&
+            msg.text === entry.message.text &&
+            msg.createdAt >= entry.message.createdAt - 5_000,
+        );
+      }),
+    );
+  }, [currentMessageTargetKey, pendingUserMessages, serverMessages]);
+
+  const messages: GroupMessage[] = useMemo(
+    () =>
+      pendingForCurrent.length > 0
+        ? [...serverMessages, ...pendingForCurrent]
+        : serverMessages,
+    [serverMessages, pendingForCurrent],
+  );
   const conversationRows = useMemo(() => {
     const rows: Array<
       { kind: "tools"; messages: GroupMessage[] } |
@@ -2546,7 +2796,9 @@ function WorkspaceApp() {
     }
   }, [active?.id, active?.status, lastAssistantMsg?.id, lastAssistantMsg?.text]);
 
-  const isHero = !active || (!activeGroup && messages.length === 0 && !requests.length);
+  const isHero =
+    (!active && pendingForCurrent.length === 0) ||
+    (!activeGroup && messages.length === 0 && !requests.length);
   const timelineKey = view === "chat" && !isHero
     ? JSON.stringify([activeGroup?.id, streamScope, selected])
     : undefined;
@@ -3133,24 +3385,59 @@ function WorkspaceApp() {
     if (!text || messageSendingLocked || sendingMessage.current) return false;
     sendingMessage.current = true;
     setBusy(true);
+    let optimisticId: string | undefined;
+    const addOptimistic = (targetKey: string) => {
+      const id = `optimistic-user-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      optimisticId = id;
+      setPendingUserMessages((prev) => [
+        ...prev,
+        {
+          targetKey,
+          message: {
+            id,
+            role: "user",
+            text,
+            createdAt: Date.now(),
+          },
+        },
+      ]);
+    };
+    const removeOptimistic = () => {
+      if (!optimisticId) return;
+      const targetId = optimisticId;
+      optimisticId = undefined;
+      setPendingUserMessages((prev) =>
+        prev.filter((entry) => entry.message.id !== targetId),
+      );
+    };
     try {
       const accepted = await task(async () => {
         if (activeGroup) {
-          const result = await local<{
-            accepted: number;
-            failed: { agent: AgentId; error: string }[];
-          }>({ method: "group.send", group: activeGroup.id, text });
-          if (result.accepted && clearDraft) {
-            updateDraft("");
-            setPendingAttachments([]);
+          addOptimistic(`group:${activeGroup.id}`);
+          try {
+            const result = await local<{
+              accepted: number;
+              failed: { agent: AgentId; error: string }[];
+            }>({ method: "group.send", group: activeGroup.id, text });
+            if (result.accepted && clearDraft) {
+              updateDraft("");
+              setPendingAttachments([]);
+            }
+            if (!result.accepted) {
+              removeOptimistic();
+            }
+            if (result.failed.length)
+              setError(
+                result.failed
+                  .map((x) => `${agentOf(x.agent).name}: ${x.error}`)
+                  .join("\n"),
+              );
+            refreshState();
+            return result.accepted > 0;
+          } catch (err) {
+            removeOptimistic();
+            throw err;
           }
-          if (result.failed.length)
-            setError(
-              result.failed
-                .map((x) => `${agentOf(x.agent).name}: ${x.error}`)
-                .join("\n"),
-            );
-          return result.accepted > 0;
         }
 
         let sessionId = selected;
@@ -3172,12 +3459,19 @@ function WorkspaceApp() {
           setGroup(undefined);
         }
 
-        await local({ method: "send", session: sessionId, text });
-        if (clearDraft) {
-          updateDraft("");
-          setPendingAttachments([]);
+        addOptimistic(`session:${sessionId}`);
+        try {
+          await local({ method: "send", session: sessionId, text });
+          if (clearDraft) {
+            updateDraft("");
+            setPendingAttachments([]);
+          }
+          refreshState();
+          return true;
+        } catch (err) {
+          removeOptimistic();
+          throw err;
         }
-        return true;
       });
       return accepted === true;
     } finally {

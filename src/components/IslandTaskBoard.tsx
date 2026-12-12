@@ -1,4 +1,12 @@
-import { useMemo, useState, type ReactNode } from "react";
+import {
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import {
   agentOf,
   type AgentId,
@@ -227,16 +235,9 @@ export function buildIslandTasks(params: {
   );
 
   // 任务消息保留策略：
-  // - 第 1 条（最新）：始终保留
-  // - 第 2 条：保留 20 分钟后自动清理
-  // - 第 3 条：保留 15 分钟后自动清理
-  // - 第 4 条及以后：1 分钟后自动清理
-  // （进行中 / 思考中 / 等待授权的活跃任务始终保留）
-  const retentionMsForIndex = (index: number) => {
-    if (index === 1) return 20 * 60 * 1000;
-    if (index === 2) return 15 * 60 * 1000;
-    return 60 * 1000;
-  };
+  // - 第 1 条（最新）以及进行中 / 思考中 / 等待授权的活跃任务：始终保留
+  // - 其它任务消息：统一保留 3 天后自动清理
+  const OTHER_TASK_RETENTION_MS = 3 * 24 * 60 * 60 * 1000;
   return sorted.filter((item, index) => {
     if (index === 0) return true;
     const isActive =
@@ -244,7 +245,7 @@ export function buildIslandTasks(params: {
       item.visualState === "thinking" ||
       item.visualState === "awaitingConfirmation";
     if (isActive) return true;
-    return now - item.session.updatedAt < retentionMsForIndex(index);
+    return now - item.session.updatedAt < OTHER_TASK_RETENTION_MS;
   });
 }
 
@@ -257,6 +258,11 @@ export function IslandTaskList({
   onOpenSession,
   onDecideApproval,
   onDismissTask,
+  collectingIds,
+  collectingActive = false,
+  recycleTargetRef,
+  maxVisible = 12,
+  emptyText = "等待任务开始",
 }: {
   tasks: IslandTaskItem[];
   effect: IslandProgressEffect;
@@ -266,12 +272,24 @@ export function IslandTaskList({
   onOpenSession: (sessionId: string) => void;
   onDecideApproval: (approvalId: string, decision: "accept" | "decline") => Promise<void>;
   onDismissTask: (sessionId: string) => void;
+  collectingIds?: ReadonlySet<string>;
+  collectingActive?: boolean;
+  recycleTargetRef?: RefObject<HTMLButtonElement | null>;
+  maxVisible?: number;
+  emptyText?: string;
 }) {
   const [busyApprovalId, setBusyApprovalId] = useState<string | null>(null);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const cardRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+  const [collectVectors, setCollectVectors] = useState<
+    Record<string, { dx: number; dy: number }>
+  >({});
 
-  const visibleTasks = useMemo(() => tasks.slice(0, 12), [tasks]);
+  const visibleTasks = useMemo(
+    () => tasks.slice(0, maxVisible),
+    [tasks, maxVisible],
+  );
   // 默认高亮最新置顶任务（无论进行中还是刚刚完成，均展示 QuotaView 同款边框特效）
   const activeSelectedId = useMemo(() => {
     if (selectedId && visibleTasks.some((t) => t.id === selectedId)) {
@@ -280,23 +298,52 @@ export function IslandTaskList({
     return visibleTasks[0]?.id ?? null;
   }, [selectedId, visibleTasks]);
 
+  useLayoutEffect(() => {
+    if (!collectingIds || collectingIds.size === 0) {
+      setCollectVectors((prev) => (Object.keys(prev).length ? {} : prev));
+      return;
+    }
+    const target = recycleTargetRef?.current;
+    if (!target) return;
+    const targetRect = target.getBoundingClientRect();
+    if (targetRect.width === 0 && targetRect.height === 0) return;
+    const targetCx = targetRect.left + targetRect.width / 2;
+    const targetCy = targetRect.top + targetRect.height / 2;
+    const next: Record<string, { dx: number; dy: number }> = {};
+    for (const id of collectingIds) {
+      const el = cardRefs.current.get(id);
+      if (!el) continue;
+      const rect = el.getBoundingClientRect();
+      next[id] = {
+        dx: Math.round(targetCx - (rect.left + rect.width / 2)),
+        dy: Math.round(targetCy - (rect.top + rect.height / 2)),
+      };
+    }
+    setCollectVectors(next);
+  }, [collectingIds, collectingActive, visibleTasks, recycleTargetRef]);
+
   if (!visibleTasks.length) {
     return (
       <div className="island-task-empty" role="status">
-        <span>等待任务开始</span>
+        <span>{emptyText}</span>
       </div>
     );
   }
 
+  let collectingIndex = 0;
+
   return (
     <div className="island-task-list" role="list" aria-label="任务消息列表">
       {visibleTasks.map((task) => {
+        const isCollecting = Boolean(collectingIds?.has(task.id));
+        const collectDelayMs = isCollecting ? collectingIndex++ * 55 : 0;
+        const vector = isCollecting ? collectVectors[task.id] : undefined;
         const isActive =
           task.visualState === "thinking" ||
           task.visualState === "working" ||
           task.visualState === "awaitingConfirmation";
         const isRunningOrErr = isActive || task.visualState === "error";
-        const isSelected = task.id === activeSelectedId;
+        const isSelected = !isCollecting && task.id === activeSelectedId;
         const showProgressEffect = isSelected && isActive;
         const hasApproval = Boolean(task.approval);
         const isSimpleApproval =
@@ -318,14 +365,29 @@ export function IslandTaskList({
           }
         };
 
+        const cardStyle = isCollecting
+          ? ({
+              "--collect-dx": `${vector?.dx ?? 220}px`,
+              "--collect-dy": `${vector?.dy ?? 56}px`,
+              "--collect-delay": `${collectDelayMs}ms`,
+            } as CSSProperties)
+          : undefined;
+
         return (
           <div
             key={task.id}
+            ref={(el) => {
+              if (el) cardRefs.current.set(task.id, el);
+              else cardRefs.current.delete(task.id);
+            }}
             role="listitem"
+            style={cardStyle}
             className={`island-task-card is-${task.visualState} ${
               isSelected ? "is-selected" : ""
             } ${hasApproval ? "has-approval" : ""} ${
               isHovered ? "is-hovered" : ""
+            } ${isCollecting ? "is-collecting" : ""} ${
+              isCollecting && collectingActive ? "is-collecting-run" : ""
             }`}
             onMouseEnter={() => setHoveredId(task.id)}
             onMouseLeave={() => setHoveredId((prev) => (prev === task.id ? null : prev))}
