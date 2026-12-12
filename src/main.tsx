@@ -6382,7 +6382,11 @@ function CloudPanel({ state, task }: { state: State; task: Task }) {
                         type="button"
                         className="primary"
                         disabled={!target.trim() || !password || pending}
-                        onClick={() =>
+                        onClick={() => {
+                          if (password.length < 6) {
+                            setStatus("密码至少 6 位。");
+                            return;
+                          }
                           void operation(async () => {
                             await local({
                               method: "cloud.passwordLogin",
@@ -6391,8 +6395,8 @@ function CloudPanel({ state, task }: { state: State; task: Task }) {
                             });
                             setPassword("");
                             setStatus("登录成功。");
-                          })
-                        }
+                          });
+                        }}
                       >
                         密码登录
                       </button>
