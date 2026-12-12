@@ -1164,7 +1164,9 @@ small,
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 10px;
+  flex-wrap: nowrap;
+  gap: 8px;
+  min-width: 0;
   padding-top: 2px;
 }
 
@@ -1172,28 +1174,35 @@ small,
   display: flex;
   align-items: center;
   gap: 5px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  flex: 1 1 auto;
   min-width: 0;
 }
 
 .composer-select-root {
   position: relative;
+  flex: 0 1 auto;
+  min-width: 0;
 }
 
 .model-chip-trigger {
   height: 28px;
   min-height: 28px;
-  padding: 0 8px;
+  max-width: 100%;
+  min-width: 0;
+  padding: 0 7px;
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text-secondary);
   font-size: 12.5px;
   font-weight: 500;
-  gap: 6px;
+  gap: 5px;
+  white-space: nowrap;
 }
 
 .model-chip-trigger .mark {
+  flex: none;
   width: 19px;
   height: 19px;
 }
@@ -1205,19 +1214,24 @@ small,
 }
 
 .model-chip-label {
-  max-width: 180px;
+  min-width: 0;
+  flex: 0 1 auto;
+  max-width: 165px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .model-chip-effort {
+  flex: none;
   color: var(--text-tertiary);
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 450;
+  white-space: nowrap;
 }
 
 .composer-caret {
+  flex: none;
   color: var(--text-tertiary);
   transition: transform 130ms ease;
 }
@@ -1827,20 +1841,27 @@ small,
 .handoff-pill-wrap {
   position: relative;
   display: inline-flex;
+  flex: 0 1 auto;
+  min-width: 0;
 }
 
 .handoff-pill {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   height: 24px;
   min-height: 24px;
+  max-width: 152px;
+  min-width: 0;
   font-size: 11px;
-  padding: 0 9px;
+  padding: 0 8px;
   border: 0;
   border-radius: 999px;
   background: var(--accent-soft);
   color: var(--accent);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .handoff-pill:hover,
@@ -3624,7 +3645,187 @@ button.agent-switch[aria-checked="true"] > span {
 .compose-right-tools {
   display: flex;
   align-items: center;
+  flex: none;
+  flex-wrap: nowrap;
   gap: 6px;
+}
+
+.compose {
+  container-type: inline-size;
+  container-name: composer;
+}
+
+/* 输入框随宽度自适应压缩，保证模型名、交接胶囊、权限模式与右侧用量/发送按钮始终单行对齐不错乱 */
+@container composer (max-width: 620px) {
+  .compose-actions {
+    gap: 6px;
+  }
+  .compose-meta {
+    gap: 4px;
+  }
+  .model-chip-label {
+    max-width: 112px;
+  }
+  .handoff-pill {
+    max-width: 112px;
+    padding: 0 7px;
+  }
+  .handoff-pill-size {
+    display: none;
+  }
+}
+
+@container composer (max-width: 500px) {
+  .model-chip-label {
+    max-width: 78px;
+  }
+  .model-chip-effort {
+    display: none;
+  }
+  .handoff-pill {
+    max-width: 72px;
+  }
+  .composer-metric-chip {
+    padding: 0 4px;
+    font-size: 10.5px;
+  }
+}
+
+/* 模型回复中：输入框上方待发送消息队列与引导发送 */
+.compose-queue {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 7px 9px;
+  margin-bottom: 4px;
+  border-radius: 10px;
+  border: 1px solid var(--border-l1, rgba(255, 255, 255, 0.12));
+  background: color-mix(in srgb, var(--surface-recessed, rgba(255, 255, 255, 0.05)) 88%, transparent);
+}
+
+.compose-queue-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.compose-queue-paused {
+  font-weight: 450;
+  color: var(--level-warning, #ffd447);
+}
+
+.compose-queue-resume {
+  height: 20px;
+  min-height: 20px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--accent-border, rgba(104, 164, 255, 0.35));
+  background: var(--accent-soft, rgba(104, 164, 255, 0.14));
+  color: var(--accent, #68a4ff);
+  font-size: 11px;
+  font-weight: 550;
+  cursor: pointer;
+}
+
+.compose-queue-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 112px;
+  overflow-y: auto;
+}
+
+.compose-queue-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 7px;
+  border-radius: 8px;
+  background: var(--surface-elevated, rgba(255, 255, 255, 0.05));
+  border: 1px solid var(--border-l1, rgba(255, 255, 255, 0.08));
+  min-width: 0;
+}
+
+.compose-queue-index {
+  flex: none;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--accent, #68a4ff);
+  font-variant-numeric: tabular-nums;
+}
+
+.compose-queue-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--text-primary);
+}
+
+.compose-queue-att {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--surface-recessed, rgba(255, 255, 255, 0.08));
+  color: var(--text-secondary);
+  font-size: 10.5px;
+}
+
+.compose-queue-ops {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 4px;
+}
+
+.compose-queue-steer {
+  height: 22px;
+  min-height: 22px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--accent-border, rgba(104, 164, 255, 0.36));
+  background: var(--accent-soft, rgba(104, 164, 255, 0.16));
+  color: var(--accent, #68a4ff);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.compose-queue-steer:hover:not(:disabled) {
+  background: var(--accent, #5ea0ff);
+  color: #ffffff;
+}
+
+.compose-queue-steer:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.compose-queue-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  min-height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.compose-queue-icon:hover:not(:disabled) {
+  background: var(--interactive-hover, rgba(255, 255, 255, 0.1));
+  color: var(--text-primary);
 }
 
 .composer-metrics-tray {
@@ -7024,6 +7225,33 @@ button.agent-switch[aria-checked="true"] > span {
   line-height: 1.2;
 }
 
+.compose-attachment-chip.is-clickable {
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.compose-attachment-chip.is-clickable:hover {
+  background: var(--interactive-hover, rgba(255, 255, 255, 0.1));
+  border-color: var(--border-l2, rgba(255, 255, 255, 0.24));
+}
+
+.compose-attachment-index {
+  flex: none;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--accent, #68a4ff);
+  font-variant-numeric: tabular-nums;
+}
+
+.mention-attach-thumb {
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  object-fit: cover;
+  flex: none;
+  border: 1px solid var(--border-l1, rgba(255, 255, 255, 0.14));
+}
+
 .compose-attachment-thumb {
   width: 22px;
   height: 22px;
@@ -7118,6 +7346,22 @@ button.agent-switch[aria-checked="true"] > span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.msg-inline-ref {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-inline: 2px;
+  padding: 0 6px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--accent, #68a4ff) 38%, transparent);
+  background: color-mix(in srgb, var(--accent, #68a4ff) 16%, transparent);
+  color: var(--text-primary);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.5;
+  vertical-align: baseline;
 }
 
 .ssh-host-presets {

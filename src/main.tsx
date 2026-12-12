@@ -23,7 +23,9 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   agentOf,
   agentId as agentIdSchema,
+  attachmentMentionNames,
   formatPromptWithAttachments,
+  parsePromptAttachments,
   reasoningEffort,
   agentsFor,
   isCustomAgent,
@@ -124,6 +126,7 @@ import {
   ChevronRightIcon,
   CloseIcon,
   CommandIcon,
+  EditIcon,
   ExternalWindowIcon,
   FileIcon,
   FolderIcon,
@@ -227,11 +230,18 @@ function useLocal(session?: string) {
     let timer: ReturnType<typeof setTimeout>;
     async function poll() {
       clearTimeout(timer);
+      let fastPoll = false;
       try {
         const snapshot = await local<State>({ method: "state", session });
         if (alive) {
           setState(snapshot);
           setError("");
+          fastPoll = Boolean(
+            session &&
+              snapshot.sessions.some(
+                (s) => s.id === session && s.status === "running",
+              ),
+          );
           if (
             snapshot.agents.some(
               (a) => a.installed || a.quota || a.credits || a.sessionCredits,
@@ -255,7 +265,7 @@ function useLocal(session?: string) {
       } catch (e) {
         if (alive) setError(errorText(e));
       }
-      if (alive) timer = setTimeout(poll, 400);
+      if (alive) timer = setTimeout(poll, fastPoll ? 120 : 400);
     }
     pollNowRef.current = () => {
       if (alive) void poll();
@@ -2315,6 +2325,25 @@ function WorkspaceApp() {
   const [pendingUserMessages, setPendingUserMessages] = useState<
     Array<{ targetKey: string; message: GroupMessage }>
   >([]);
+  const [queuedBySession, setQueuedBySession] = useState<
+    Record<
+      string,
+      Array<{
+        id: string;
+        text: string;
+        preview: string;
+        attachmentCount: number;
+        createdAt: number;
+      }>
+    >
+  >({});
+  const [queuePausedReason, setQueuePausedReason] = useState<
+    Record<string, "interrupted" | "failed" | null>
+  >({});
+  const [steeringQueueId, setSteeringQueueId] = useState<string | null>(null);
+  const manualStopSessionsRef = useRef<Set<string>>(new Set());
+  const prevSessionStatusesRef = useRef<Map<string, Session["status"]>>(new Map());
+  const drainingQueueSessionsRef = useRef<Set<string>>(new Set());
   const stateRef = useRef(state);
   stateRef.current = state;
 
@@ -3206,8 +3235,13 @@ function WorkspaceApp() {
     setMentionIndex(0);
   }, [activeGroup?.id, selected]);
 
+  const pendingAttachmentMentions = useMemo(
+    () => attachmentMentionNames(pendingAttachments),
+    [pendingAttachments],
+  );
+
   const mentionCandidates = useMemo(() => {
-    if (!activeGroup || !mentionMatch) return [];
+    if (!mentionMatch) return [];
     const q = mentionMatch.query;
     const items: Array<
       | {
@@ -3218,42 +3252,89 @@ function WorkspaceApp() {
           status: Session["status"];
         }
       | { kind: "all"; key: string; label: string; count: number }
+      | {
+          kind: "attachment";
+          key: string;
+          label: string;
+          ordinal: number;
+          isImage: boolean;
+          previewDataUrl?: string;
+          path: string;
+        }
     > = [];
-    for (const member of activeGroupMembers) {
+    if (pendingAttachments.length > 0) {
+      let imageOrdinal = 0;
+      let fileOrdinal = 0;
+      pendingAttachments.forEach((att, idx) => {
+        const label = pendingAttachmentMentions[idx] ?? att.name;
+        const ordinal = att.isImage ? ++imageOrdinal : ++fileOrdinal;
+        const kindLabel = att.isImage ? `图片${ordinal}` : `文件${ordinal}`;
+        const indexTag = `${idx + 1}`;
+        if (
+          !q ||
+          label.toLowerCase().includes(q) ||
+          att.name.toLowerCase().includes(q) ||
+          kindLabel.toLowerCase().includes(q) ||
+          indexTag === q ||
+          `#${indexTag}` === q ||
+          (att.isImage && ("image".includes(q) || "图片".includes(q))) ||
+          (!att.isImage && ("file".includes(q) || "文件".includes(q)))
+        ) {
+          items.push({
+            kind: "attachment",
+            key: `att:${att.path}`,
+            label,
+            ordinal,
+            isImage: att.isImage,
+            previewDataUrl: att.previewDataUrl,
+            path: att.path,
+          });
+        }
+      });
+    }
+    if (activeGroup) {
+      for (const member of activeGroupMembers) {
+        if (
+          !q ||
+          member.name.toLowerCase().includes(q) ||
+          member.agent.toLowerCase().includes(q)
+        ) {
+          items.push({
+            kind: "member",
+            key: member.sessionId,
+            label: member.name,
+            agent: member.agent,
+            status: member.status,
+          });
+        }
+      }
       if (
-        !q ||
-        member.name.toLowerCase().includes(q) ||
-        member.agent.toLowerCase().includes(q)
+        activeGroupMembers.length > 0 &&
+        (!q ||
+          "all".includes(q) ||
+          "所有人".includes(q) ||
+          "全体成员".includes(q))
       ) {
         items.push({
-          kind: "member",
-          key: member.sessionId,
-          label: member.name,
-          agent: member.agent,
-          status: member.status,
+          kind: "all",
+          key: "__all__",
+          label: "所有人",
+          count: activeGroupMembers.length,
         });
       }
     }
-    if (
-      activeGroupMembers.length > 0 &&
-      (!q ||
-        "all".includes(q) ||
-        "所有人".includes(q) ||
-        "全体成员".includes(q))
-    ) {
-      items.push({
-        kind: "all",
-        key: "__all__",
-        label: "所有人",
-        count: activeGroupMembers.length,
-      });
-    }
     return items;
-  }, [activeGroup, activeGroupMembers, mentionMatch]);
+  }, [
+    activeGroup,
+    activeGroupMembers,
+    mentionMatch,
+    pendingAttachments,
+    pendingAttachmentMentions,
+  ]);
 
   const syncMentionAtCursor = useCallback(
     (value: string, cursor: number) => {
-      if (!activeGroup) {
+      if (!activeGroup && pendingAttachments.length === 0) {
         setMentionMatch(null);
         return;
       }
@@ -3271,7 +3352,32 @@ function WorkspaceApp() {
       });
       setMentionIndex(0);
     },
-    [activeGroup],
+    [activeGroup, pendingAttachments.length],
+  );
+
+  const insertAttachmentMention = useCallback(
+    (label: string) => {
+      const el = composerInput.current;
+      const start = el?.selectionStart ?? draft.length;
+      const end = el?.selectionEnd ?? start;
+      const before = draft.slice(0, start);
+      const after = draft.slice(end);
+      const needLeadingSpace =
+        before.length > 0 && !/[\s(\[{（【]$/u.test(before);
+      const inserted = `${needLeadingSpace ? " " : ""}@${label} `;
+      const nextDraft = `${before}${inserted}${after}`;
+      const nextCursor = start + inserted.length;
+      updateDraft(nextDraft);
+      setMentionMatch(null);
+      setMentionIndex(0);
+      requestAnimationFrame(() => {
+        const input = composerInput.current;
+        if (!input) return;
+        input.focus();
+        input.setSelectionRange(nextCursor, nextCursor);
+      });
+    },
+    [draft, updateDraft],
   );
 
   const applyMentionChoice = useCallback(
@@ -3406,18 +3512,43 @@ function WorkspaceApp() {
     ) {
       if (runSlashCommand(rawText.toLowerCase())) return;
     }
+    const attachmentCount = pendingAttachments.length;
     const text =
-      pendingAttachments.length > 0
+      attachmentCount > 0
         ? formatPromptWithAttachments(rawText, pendingAttachments)
         : rawText;
+    if (canQueueWhileRunning && stopSession) {
+      const sid = stopSession.id;
+      const preview =
+        rawText.replace(/\s+/g, " ").trim() ||
+        pendingAttachments.map((a) => a.name).join("、");
+      setQueuedBySession((prev) => ({
+        ...prev,
+        [sid]: [
+          ...(prev[sid] ?? []),
+          {
+            id: `queued-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+            text,
+            preview,
+            attachmentCount,
+            createdAt: Date.now(),
+          },
+        ],
+      }));
+      setQueuePausedReason((prev) => ({ ...prev, [sid]: null }));
+      updateDraft("");
+      setPendingAttachments([]);
+      return;
+    }
     void submitMessage(text, true);
   }
 
   async function submitMessage(
     text: string,
     clearDraft = false,
+    targetSessionId?: string,
   ): Promise<boolean> {
-    if (!text || messageSendingLocked || sendingMessage.current) return false;
+    if (!text || (!targetSessionId && messageSendingLocked) || sendingMessage.current) return false;
     sendingMessage.current = true;
     setBusy(true);
     let optimisticId: string | undefined;
@@ -3447,7 +3578,7 @@ function WorkspaceApp() {
     };
     try {
       const accepted = await task(async () => {
-        if (activeGroup) {
+        if (!targetSessionId && activeGroup) {
           addOptimistic(`group:${activeGroup.id}`);
           try {
             const result = await local<{
@@ -3475,7 +3606,7 @@ function WorkspaceApp() {
           }
         }
 
-        let sessionId = selected;
+        let sessionId = targetSessionId ?? selected;
         if (!sessionId) {
           let ws = chosenWorkspace;
           if (!ws) {
@@ -3514,6 +3645,123 @@ function WorkspaceApp() {
       setBusy(false);
     }
   }
+
+  async function sendQueuedNow(
+    sessionId: string,
+    item: { id: string; text: string; preview: string; attachmentCount: number; createdAt: number },
+  ) {
+    if (steeringQueueId || sendingMessage.current) return;
+    setSteeringQueueId(item.id);
+    try {
+      const targetSession = stateRef.current.sessions.find((s) => s.id === sessionId);
+      const isRunningNow =
+        targetSession?.status === "running" || targetSession?.status === "waiting";
+      if (isRunningNow) {
+        manualStopSessionsRef.current.add(sessionId);
+        await task(() => local({ method: "stop", session: sessionId }));
+        // 等待当前轮次安全中止释放（最多 6 秒）
+        const deadline = Date.now() + 6_000;
+        while (Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 120));
+          try {
+            const snap = await local<State>({ method: "state", session: sessionId });
+            const cur = snap.sessions.find((s) => s.id === sessionId);
+            if (!cur || (cur.status !== "running" && cur.status !== "waiting")) {
+              break;
+            }
+          } catch {
+            break;
+          }
+        }
+        manualStopSessionsRef.current.delete(sessionId);
+      }
+      setQueuedBySession((prev) => ({
+        ...prev,
+        [sessionId]: (prev[sessionId] ?? []).filter((entry) => entry.id !== item.id),
+      }));
+      setQueuePausedReason((prev) => ({ ...prev, [sessionId]: null }));
+      const ok = await submitMessage(item.text, false, sessionId);
+      if (!ok) {
+        // 发送失败则放回队首避免丢消息
+        setQueuedBySession((prev) => ({
+          ...prev,
+          [sessionId]: [item, ...(prev[sessionId] ?? [])],
+        }));
+        setQueuePausedReason((prev) => ({ ...prev, [sessionId]: "failed" }));
+      }
+    } finally {
+      setSteeringQueueId(null);
+    }
+  }
+
+  function removeQueuedItem(sessionId: string, itemId: string) {
+    setQueuedBySession((prev) => {
+      const nextList = (prev[sessionId] ?? []).filter((entry) => entry.id !== itemId);
+      if (nextList.length === 0) {
+        setQueuePausedReason((p) => ({ ...p, [sessionId]: null }));
+      }
+      return { ...prev, [sessionId]: nextList };
+    });
+  }
+
+  function editQueuedItem(
+    sessionId: string,
+    item: { id: string; text: string },
+  ) {
+    const parsed = parsePromptAttachments(item.text);
+    const body = parsed.body || item.text;
+    removeQueuedItem(sessionId, item.id);
+    updateDraft(draft.trim() ? `${draft.trimEnd()}\n${body}` : body);
+    requestAnimationFrame(() => composerInput.current?.focus());
+  }
+
+  // 对照 codex-host：当运行中的会话自然完成（running -> idle）时自动按 FIFO 发送下一条排队消息；
+  // 若被手动中止或运行失败，则暂停自动出队并保留队列供用户点击引导/立即发送。
+  useEffect(() => {
+    const prevMap = prevSessionStatusesRef.current;
+    const nextMap = new Map<string, Session["status"]>();
+    for (const s of state.sessions) {
+      nextMap.set(s.id, s.status);
+      const prevStatus = prevMap.get(s.id);
+      if (prevStatus === "running" && s.status !== "running") {
+        const queued = queuedBySession[s.id];
+        if (queued && queued.length > 0) {
+          if (manualStopSessionsRef.current.has(s.id)) {
+            manualStopSessionsRef.current.delete(s.id);
+            setQueuePausedReason((prev) => ({ ...prev, [s.id]: "interrupted" }));
+          } else if (s.status === "failed") {
+            setQueuePausedReason((prev) => ({ ...prev, [s.id]: "failed" }));
+          } else if (
+            s.status === "idle" &&
+            !queuePausedReason[s.id] &&
+            !drainingQueueSessionsRef.current.has(s.id) &&
+            !steeringQueueId
+          ) {
+            const head = queued[0];
+            if (head) {
+              drainingQueueSessionsRef.current.add(s.id);
+              setQueuedBySession((prev) => ({
+                ...prev,
+                [s.id]: (prev[s.id] ?? []).filter((entry) => entry.id !== head.id),
+              }));
+              void submitMessage(head.text, false, s.id).then((ok) => {
+                if (!ok) {
+                  setQueuedBySession((prev) => ({
+                    ...prev,
+                    [s.id]: [head, ...(prev[s.id] ?? [])],
+                  }));
+                  setQueuePausedReason((prev) => ({ ...prev, [s.id]: "failed" }));
+                }
+              }).finally(() => {
+                drainingQueueSessionsRef.current.delete(s.id);
+              });
+            }
+          }
+        }
+      }
+    }
+    prevSessionStatusesRef.current = nextMap;
+  }, [state.sessions, queuedBySession, queuePausedReason, steeringQueueId]);
 
   async function handleSelectModel(
     next: { agent: AgentId; model: string; effort?: ReasoningEffort },
@@ -3858,9 +4106,15 @@ function WorkspaceApp() {
           (active.status === "running" || active.status === "waiting")
         ? active
         : undefined;
+  const canQueueWhileRunning = !activeGroup && !!stopSession && !busy;
   const messageSendingLocked = busy || (activeGroup ? groupAllBusy : !!stopSession);
   const canSend =
-    (!!draft.trim() || pendingAttachments.length > 0) && !messageSendingLocked;
+    (!!draft.trim() || pendingAttachments.length > 0) &&
+    (!messageSendingLocked || canQueueWhileRunning);
+  const currentQueuedMessages =
+    !activeGroup && selected ? (queuedBySession[selected] ?? []) : [];
+  const currentQueuePaused =
+    !activeGroup && selected ? (queuePausedReason[selected] ?? null) : null;
   const sendHint = prefs.sendShortcut === "enter" ? "↵ 发送" : "⌘/Ctrl+↵ 发送";
   const groupPlaceholderHint = useMemo(() => {
     if (!activeGroup) return "";
@@ -3875,8 +4129,97 @@ function WorkspaceApp() {
 
   const composerNode = (
     <form className="compose" onSubmit={send}>
+      {currentQueuedMessages.length > 0 && selected && (
+        <div className="compose-queue" role="region" aria-label="待发送消息队列">
+          <div className="compose-queue-head">
+            <span className="compose-queue-title">
+              待发送队列 ({currentQueuedMessages.length})
+              {currentQueuePaused && (
+                <small className="compose-queue-paused">
+                  {currentQueuePaused === "interrupted"
+                    ? " · 已手动停止，自动发送已暂停"
+                    : " · 上轮失败，自动发送已暂停"}
+                </small>
+              )}
+            </span>
+            {currentQueuePaused && !stopSession && (
+              <button
+                type="button"
+                className="compose-queue-resume"
+                onClick={() => {
+                  const head = currentQueuedMessages[0];
+                  if (head) void sendQueuedNow(selected, head);
+                }}
+              >
+                继续发送
+              </button>
+            )}
+          </div>
+          <div className="compose-queue-list">
+            {currentQueuedMessages.map((item, idx) => {
+              const isSteering = steeringQueueId === item.id;
+              return (
+                <div key={item.id} className="compose-queue-item">
+                  <span className="compose-queue-index">#{idx + 1}</span>
+                  <span className="compose-queue-text" title={item.preview}>
+                    {item.preview}
+                  </span>
+                  {item.attachmentCount > 0 && (
+                    <span className="compose-queue-att">
+                      {item.attachmentCount} 附件
+                    </span>
+                  )}
+                  <div className="compose-queue-ops">
+                    <button
+                      type="button"
+                      className="compose-queue-steer"
+                      disabled={Boolean(steeringQueueId) || busy}
+                      title={
+                        stopSession
+                          ? "中止当前回复并立即引导发送此消息"
+                          : "立即发送此消息"
+                      }
+                      onClick={() => void sendQueuedNow(selected, item)}
+                    >
+                      {isSteering
+                        ? "发送中…"
+                        : stopSession
+                          ? "引导发送"
+                          : "立即发送"}
+                    </button>
+                    <button
+                      type="button"
+                      className="compose-queue-icon"
+                      title="编辑此消息"
+                      aria-label="编辑此消息"
+                      disabled={isSteering}
+                      onClick={() => editQueuedItem(selected, item)}
+                    >
+                      <EditIcon size={12} />
+                    </button>
+                    <button
+                      type="button"
+                      className="compose-queue-icon"
+                      title="移除此排队消息"
+                      aria-label="移除此排队消息"
+                      disabled={isSteering}
+                      onClick={() => removeQueuedItem(selected, item.id)}
+                    >
+                      <CloseIcon size={12} />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
       {mentionCandidates.length > 0 && (
-        <div className="mention-menu" role="listbox" aria-label="选择要 @ 的群成员">
+        <div
+          className="mention-menu"
+          role="listbox"
+          aria-label={activeGroup ? "选择要 @ 的群成员或附件" : "选择要 @ 引用的图片或文件"}
+        >
           {mentionCandidates.map((item, idx) => (
             <button
               key={item.key}
@@ -3890,7 +4233,23 @@ function WorkspaceApp() {
                 applyMentionChoice(item.label);
               }}
             >
-              {item.kind === "member" ? (
+              {item.kind === "attachment" ? (
+                <>
+                  {item.isImage && item.previewDataUrl ? (
+                    <img
+                      src={item.previewDataUrl}
+                      alt={item.label}
+                      className="mention-attach-thumb"
+                    />
+                  ) : item.isImage ? (
+                    <ImageIcon size={14} />
+                  ) : (
+                    <FileIcon size={14} />
+                  )}
+                  <strong className="mention-name">@{item.label}</strong>
+                  <small>{item.isImage ? `图片 ${item.ordinal}` : `文件 ${item.ordinal}`}</small>
+                </>
+              ) : item.kind === "member" ? (
                 <>
                   <Mark id={item.agent} />
                   <strong className="mention-name">{item.label}</strong>
@@ -3934,47 +4293,53 @@ function WorkspaceApp() {
 
       {pendingAttachments.length > 0 && (
         <div className="compose-attachments" aria-label="待发送附件">
-          {pendingAttachments.map((item) => (
-            <div
-              key={item.path}
-              className={`compose-attachment-chip ${item.isImage ? "is-image" : ""}`}
-              title={item.path}
-            >
-              {item.isImage && item.previewDataUrl ? (
-                <img
-                  src={item.previewDataUrl}
-                  alt={item.name}
-                  className="compose-attachment-thumb"
-                />
-              ) : item.isImage ? (
-                <ImageIcon size={14} />
-              ) : (
-                <FileIcon size={14} />
-              )}
-              <span className="compose-attachment-name">{item.name}</span>
-              {typeof item.size === "number" && (
-                <small className="compose-attachment-size">
-                  {item.size < 1024
-                    ? `${item.size}B`
-                    : item.size < 1024 * 1024
-                      ? `${(item.size / 1024).toFixed(1)}KB`
-                      : `${(item.size / (1024 * 1024)).toFixed(1)}MB`}
-                </small>
-              )}
-              <button
-                type="button"
-                className="compose-attachment-remove"
-                aria-label={`移除 ${item.name}`}
-                onClick={() =>
-                  setPendingAttachments((prev) =>
-                    prev.filter((x) => x.path !== item.path),
-                  )
-                }
+          {pendingAttachments.map((item, idx) => {
+            const mentionLabel = pendingAttachmentMentions[idx] ?? item.name;
+            return (
+              <div
+                key={item.path}
+                className={`compose-attachment-chip is-clickable ${item.isImage ? "is-image" : ""}`}
+                title={`点击在光标处插入 @${mentionLabel}\n${item.path}`}
+                onClick={() => insertAttachmentMention(mentionLabel)}
               >
-                <CloseIcon size={11} />
-              </button>
-            </div>
-          ))}
+                <span className="compose-attachment-index">#{idx + 1}</span>
+                {item.isImage && item.previewDataUrl ? (
+                  <img
+                    src={item.previewDataUrl}
+                    alt={item.name}
+                    className="compose-attachment-thumb"
+                  />
+                ) : item.isImage ? (
+                  <ImageIcon size={14} />
+                ) : (
+                  <FileIcon size={14} />
+                )}
+                <span className="compose-attachment-name">{mentionLabel}</span>
+                {typeof item.size === "number" && (
+                  <small className="compose-attachment-size">
+                    {item.size < 1024
+                      ? `${item.size}B`
+                      : item.size < 1024 * 1024
+                        ? `${(item.size / 1024).toFixed(1)}KB`
+                        : `${(item.size / (1024 * 1024)).toFixed(1)}MB`}
+                  </small>
+                )}
+                <button
+                  type="button"
+                  className="compose-attachment-remove"
+                  aria-label={`移除 ${item.name}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setPendingAttachments((prev) =>
+                      prev.filter((x) => x.path !== item.path),
+                    );
+                  }}
+                >
+                  <CloseIcon size={11} />
+                </button>
+              </div>
+            );
+          })}
         </div>
       )}
 
@@ -3984,11 +4349,15 @@ function WorkspaceApp() {
           rows={2}
           aria-label="消息"
           placeholder={
-            activeGroup
-              ? groupPlaceholderHint
-              : chosenWorkspaceObj
-                ? `在 ${chosenWorkspaceObj.name} 中向 ${agentOf(currentAgent).name} 提问，支持拖拽或粘贴图片/文件…（${sendHint}）`
-                : `输入任务内容，支持拖拽或粘贴图片/文件，发送时提示选择项目目录…（${sendHint}）`
+            canQueueWhileRunning
+              ? `模型正在回复，输入内容按 ${sendHint} 加入上方队列，或点击「引导发送」立即插队…`
+              : pendingAttachments.length > 0
+                ? `输入 @ 可在正文中引用已上传的图片/文件，让模型明确对应位置…（${sendHint}）`
+                : activeGroup
+                  ? groupPlaceholderHint
+                  : chosenWorkspaceObj
+                    ? `在 ${chosenWorkspaceObj.name} 中向 ${agentOf(currentAgent).name} 提问，支持拖拽或粘贴图片/文件…（${sendHint}）`
+                    : `输入任务内容，支持拖拽或粘贴图片/文件，发送时提示选择项目目录…（${sendHint}）`
           }
           value={draft}
           onPaste={(e) => {
@@ -4109,7 +4478,7 @@ function WorkspaceApp() {
             className="compose-attach-btn"
             title="添加图片或文件（支持拖拽或 ⌘V 粘贴）"
             aria-label="添加图片或文件"
-            disabled={messageSendingLocked}
+            disabled={busy || (activeGroup ? groupAllBusy : false)}
             onClick={() => void pickAttachments()}
           >
             <PaperclipIcon size={14} />
@@ -4186,17 +4555,30 @@ function WorkspaceApp() {
           )}
 
           {stopSession ? (
-            <button
-              type="button"
-              className="compose-stop-btn"
-              title="停止当前运行"
-              aria-label="停止"
-              onClick={() =>
-                void task(() => local({ method: "stop", session: stopSession.id }))
-              }
-            >
-              <StopIcon size={13} />
-            </button>
+            <>
+              {canQueueWhileRunning && canSend && (
+                <button
+                  type="submit"
+                  className="compose-send-btn is-queue"
+                  title={`加入待发送队列 (${sendHint})`}
+                  aria-label="加入待发送队列"
+                >
+                  <ArrowUpIcon size={15} />
+                </button>
+              )}
+              <button
+                type="button"
+                className="compose-stop-btn"
+                title="停止当前运行"
+                aria-label="停止"
+                onClick={() => {
+                  manualStopSessionsRef.current.add(stopSession.id);
+                  void task(() => local({ method: "stop", session: stopSession.id }));
+                }}
+              >
+                <StopIcon size={13} />
+              </button>
+            </>
           ) : (
             <button
               type="submit"

@@ -14,6 +14,7 @@ import {
   agentOf,
   parsePromptAttachments,
   type AgentId,
+  type ChatAttachment,
   type Message,
 } from "@codexhud/contracts";
 import Markdown, { type Components } from "react-markdown";
@@ -43,6 +44,46 @@ async function copyText(value: string | (() => Promise<string>), notify: Notify)
   } catch {
     notify("复制失败", "error");
   }
+}
+
+function renderTextWithAttachmentRefs(
+  body: string,
+  attachments: readonly ChatAttachment[],
+): ReactNode {
+  if (attachments.length === 0) return body;
+  const byName = new Map<string, ChatAttachment>();
+  const names: string[] = [];
+  for (const att of attachments) {
+    const key = att.name.toLowerCase();
+    if (!byName.has(key)) {
+      byName.set(key, att);
+      names.push(att.name);
+    }
+  }
+  names.sort((a, b) => b.length - a.length);
+  const escaped = names.map((n) => n.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"));
+  const pattern = new RegExp(`([@＠](?:${escaped.join("|")}))`, "giu");
+  const parts = body.split(pattern);
+  if (parts.length <= 1) return body;
+  return parts.map((part, idx) => {
+    if (idx % 2 === 1) {
+      const name = part.slice(1);
+      const att = byName.get(name.toLowerCase());
+      if (att) {
+        return (
+          <span
+            key={`${idx}:${part}`}
+            className={`msg-inline-ref ${att.isImage ? "is-image" : ""}`}
+            title={att.path}
+          >
+            {att.isImage ? <ImageIcon size={11} /> : <FileIcon size={11} />}
+            <span>@{att.name}</span>
+          </span>
+        );
+      }
+    }
+    return part;
+  });
 }
 
 export default function MessageCard({
@@ -268,7 +309,9 @@ export default function MessageCard({
                     </span>
                   ))}
                 </div>
-                {parsed.body.trim() && <p>{parsed.body}</p>}
+                {parsed.body.trim() && (
+                  <p>{renderTextWithAttachmentRefs(parsed.body, parsed.attachments)}</p>
+                )}
               </>
             );
           })()}
