@@ -694,6 +694,44 @@ function Island() {
     },
     [],
   );
+  const recycledAtRef = useRef<Record<string, number>>(
+    (() => {
+      try {
+        const raw = localStorage.getItem("codexhud.island.recycledTasks.v1");
+        if (!raw) return {};
+        const parsed = JSON.parse(raw) as Record<string, number>;
+        const cutoff = Date.now() - 3 * 24 * 60 * 60 * 1000;
+        const cleaned: Record<string, number> = {};
+        for (const [k, v] of Object.entries(parsed)) {
+          if (typeof v === "number" && v > cutoff) cleaned[k] = v;
+        }
+        return cleaned;
+      } catch {
+        return {};
+      }
+    })(),
+  );
+  const markTasksRecycled = useCallback((items: IslandTaskItem[]) => {
+    if (items.length === 0) return;
+    const cutoff = Date.now() - 3 * 24 * 60 * 60 * 1000;
+    const next: Record<string, number> = {};
+    for (const [k, v] of Object.entries(recycledAtRef.current)) {
+      if (v > cutoff) next[k] = v;
+    }
+    const ts = Date.now();
+    for (const item of items) {
+      next[item.id] = Math.max(ts, item.session.updatedAt);
+    }
+    recycledAtRef.current = next;
+    try {
+      localStorage.setItem(
+        "codexhud.island.recycledTasks.v1",
+        JSON.stringify(next),
+      );
+    } catch {
+      // ignore storage quota errors
+    }
+  }, []);
   const [range, setRange] = useState<UsageRange>("24h");
   const history = useTokenHistory(expanded && islandView === "usage", range);
   const [now, setNow] = useState(Date.now);
@@ -770,7 +808,6 @@ function Island() {
   const bounceEndTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const recycleBtnRef = useRef<HTMLButtonElement>(null);
   const prevPopupActiveRef = useRef(false);
-  const prevRecycledSignatureRef = useRef("");
   const draggingRef = useRef(false);
   const hoveringRef = useRef(false);
   const pinnedRef = useRef(false);
@@ -876,7 +913,7 @@ function Island() {
   const primaryTask = visibleTasks[0];
   const recycledTasks = useMemo(() => visibleTasks.slice(1), [visibleTasks]);
   const recycledSignature = useMemo(
-    () => recycledTasks.map((t) => t.id).join(","),
+    () => recycledTasks.map((t) => `${t.id}:${t.session.updatedAt}`).join(","),
     [recycledTasks],
   );
   const collectingIds = useMemo(
@@ -947,7 +984,8 @@ function Island() {
     [islandPrefs.reduceMotion],
   );
 
-  // 每次触发弹出灵动岛任务消息显示时，自动将非第 1 条消息收入到回收消息图标并触发弹跳
+  // 仅对「尚未标记已回收」的非第 1 条消息执行一次自动收纳飞入与弹跳动画；
+  // 已打上回收标记的消息再次展开时不再展示，也不再重复触发动画。
   useEffect(() => {
     const popupActive = expanded && islandView === "tasks" && !showRecycled;
     const wasActive = prevPopupActiveRef.current;
@@ -960,21 +998,17 @@ function Island() {
       if (!expanded) {
         setShowRecycled(false);
       }
-      prevRecycledSignatureRef.current = recycledSignature;
       return;
     }
 
-    const prevSig = prevRecycledSignatureRef.current;
-    prevRecycledSignatureRef.current = recycledSignature;
+    const uncollected = recycledTasks.filter((item) => {
+      const markedAt = recycledAtRef.current[item.id];
+      return !markedAt || item.session.updatedAt > markedAt;
+    });
 
-    const justOpened = !wasActive;
-    const recycledChanged =
-      recycledTasks.length > 0 &&
-      recycledSignature !== prevSig &&
-      recycledSignature.length > 0;
-
-    if ((justOpened || recycledChanged) && recycledTasks.length > 0) {
-      triggerRecycleAnimation(recycledTasks);
+    if (uncollected.length > 0) {
+      markTasksRecycled(uncollected);
+      triggerRecycleAnimation(uncollected);
     }
   }, [
     expanded,
@@ -983,6 +1017,7 @@ function Island() {
     recycledSignature,
     recycledTasks,
     clearCollectAnimation,
+    markTasksRecycled,
     triggerRecycleAnimation,
   ]);
 
