@@ -5925,9 +5925,13 @@ function CloudPanel({ state, task }: { state: State; task: Task }) {
         ?.VITE_CODEXHUD_URL ||
       "",
   );
-  const [channel, setChannel] = useState<OtpChannel>("email");
+  const [loginMode, setLoginMode] = useState<"email" | "sms" | "password">("email");
   const [target, setTarget] = useState("");
   const [code, setCode] = useState("");
+  const [password, setPassword] = useState("");
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [invite, setInvite] = useState("");
   const [status, setStatus] = useState("");
   const [pending, setPending] = useState(false);
@@ -6137,29 +6141,112 @@ function CloudPanel({ state, task }: { state: State; task: Task }) {
             title={cloud?.signedIn ? "账号已登录" : "登录账号"}
             description={
               cloud?.signedIn
-                ? "当前 PC 已登录账号，可与手机端安全同步会话、主题与通知。"
-                : "使用邮箱验证码、手机短信验证码或第三方账号登录。"
+                ? "当前 PC 已登录账号，同账号手机端将自动同步并优先走局域网加密直连。"
+                : "使用邮箱验证码、手机短信验证码、密码或第三方账号登录。"
             }
           >
             {cloud?.signedIn ? (
-              <div className="actions">
-                <span className={`agent-auth ${cloud?.connected ? "ready" : ""}`}>
-                  {cloud?.connected ? "云端同步已连接" : "已登录"}
-                </span>
-                <button
-                  type="button"
-                  disabled={pending}
-                  onClick={() =>
-                    void operation(async () => {
-                      await local({ method: "cloud.logout" });
-                      setInvite("");
-                      setStatus("已退出登录。");
-                    })
-                  }
+              <>
+                <div className="actions">
+                  <span className={`agent-auth ${cloud?.connected ? "ready" : ""}`}>
+                    {cloud?.connected ? "账号同步已连接" : "已登录"}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={pending}
+                    onClick={() =>
+                      void operation(async () => {
+                        await local({ method: "cloud.logout" });
+                        setInvite("");
+                        setCurrentPassword("");
+                        setNewPassword("");
+                        setConfirmPassword("");
+                        setStatus("已退出登录。");
+                      })
+                    }
+                  >
+                    退出登录
+                  </button>
+                </div>
+
+                <div
+                  style={{
+                    marginTop: 12,
+                    paddingTop: 12,
+                    borderTop: "1px solid var(--border, rgba(255,255,255,0.08))",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 8,
+                  }}
                 >
-                  退出登录
-                </button>
-              </div>
+                  <strong style={{ fontSize: 13 }}>
+                    {cloud?.hasPassword ? "修改登录密码" : "设置登录密码"}
+                  </strong>
+                  <small className="muted">
+                    {cloud?.hasPassword
+                      ? "修改后可使用邮箱或手机号配合新密码登录。"
+                      : "设置密码后，可直接使用邮箱或手机号 + 密码快速登录。"}
+                  </small>
+                  {cloud?.hasPassword && (
+                    <label>
+                      当前密码
+                      <input
+                        type="password"
+                        value={currentPassword}
+                        placeholder="请输入当前密码"
+                        onChange={(e) => setCurrentPassword(e.target.value)}
+                      />
+                    </label>
+                  )}
+                  <label>
+                    新密码（至少 6 位）
+                    <input
+                      type="password"
+                      value={newPassword}
+                      placeholder="请输入新密码"
+                      onChange={(e) => setNewPassword(e.target.value)}
+                    />
+                  </label>
+                  <label>
+                    确认新密码
+                    <input
+                      type="password"
+                      value={confirmPassword}
+                      placeholder="请再次输入新密码"
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                    />
+                  </label>
+                  <div className="actions">
+                    <button
+                      type="button"
+                      className="primary"
+                      disabled={
+                        pending ||
+                        newPassword.length < 6 ||
+                        newPassword !== confirmPassword ||
+                        (!!cloud?.hasPassword && !currentPassword)
+                      }
+                      onClick={() =>
+                        void operation(async () => {
+                          await local({
+                            method: "cloud.setPassword",
+                            currentPassword: currentPassword || undefined,
+                            newPassword,
+                          });
+                          setCurrentPassword("");
+                          setNewPassword("");
+                          setConfirmPassword("");
+                          setStatus(
+                            cloud?.hasPassword ? "密码已修改。" : "密码已设置。",
+                          );
+                        })
+                      }
+                    >
+                      {cloud?.hasPassword ? "保存新密码" : "设置密码"}
+                    </button>
+                  </div>
+                </div>
+              </>
             ) : (
               <>
                 <div className="actions">
@@ -6170,11 +6257,12 @@ function CloudPanel({ state, task }: { state: State; task: Task }) {
                     <button
                       type="button"
                       className={`segmented-btn ${
-                        channel === "email" ? "chosen" : ""
+                        loginMode === "email" ? "chosen" : ""
                       }`}
                       onClick={() => {
-                        setChannel("email");
+                        setLoginMode("email");
                         setCode("");
+                        setPassword("");
                         setStatus("");
                       }}
                     >
@@ -6183,89 +6271,159 @@ function CloudPanel({ state, task }: { state: State; task: Task }) {
                     <button
                       type="button"
                       className={`segmented-btn ${
-                        channel === "sms" ? "chosen" : ""
+                        loginMode === "sms" ? "chosen" : ""
                       }`}
                       onClick={() => {
-                        setChannel("sms");
+                        setLoginMode("sms");
                         setCode("");
+                        setPassword("");
                         setStatus("");
                       }}
                     >
                       手机验证码
                     </button>
+                    <button
+                      type="button"
+                      className={`segmented-btn ${
+                        loginMode === "password" ? "chosen" : ""
+                      }`}
+                      onClick={() => {
+                        setLoginMode("password");
+                        setCode("");
+                        setStatus("");
+                      }}
+                    >
+                      密码登录
+                    </button>
                   </div>
                 </div>
                 <label>
-                  {channel === "email" ? "邮箱地址" : "手机号码"}
+                  {loginMode === "email"
+                    ? "邮箱地址"
+                    : loginMode === "sms"
+                      ? "手机号码"
+                      : "邮箱或手机号"}
                   <input
                     value={target}
                     onChange={(e) => setTarget(e.target.value)}
                     placeholder={
-                      channel === "email"
+                      loginMode === "email"
                         ? "you@example.com"
-                        : "11 位手机号或带国际区号（如 +86…）"
+                        : loginMode === "sms"
+                          ? "11 位手机号或带国际区号（如 +86…）"
+                          : "输入已注册的邮箱或手机号"
                     }
                   />
                 </label>
-                <div className="actions">
-                  <input
-                    value={code}
-                    placeholder="6 位验证码"
-                    maxLength={6}
-                    onChange={(e) => setCode(e.target.value)}
-                  />
-                  <button
-                    type="button"
-                    disabled={!target.trim() || pending}
-                    onClick={() =>
-                      void operation(async () => {
-                        await local({
-                          method: "cloud.otp",
-                          channel,
-                          target: target.trim(),
-                        });
-                        setStatus("验证码已发送，请查收。");
-                      })
-                    }
-                  >
-                    发送验证码
-                  </button>
-                </div>
-                <div className="actions">
-                  <button
-                    type="button"
-                    className="primary"
-                    disabled={!target.trim() || code.trim().length !== 6 || pending}
-                    onClick={() =>
-                      void operation(async () => {
-                        await local({
-                          method: "cloud.otp",
-                          channel,
-                          target: target.trim(),
-                          code: code.trim(),
-                        });
-                        setCode("");
-                        setStatus("登录成功。");
-                      })
-                    }
-                  >
-                    登录
-                  </button>
-                  <button
-                    type="button"
-                    disabled={pending}
-                    onClick={() => void oauth("google")}
-                  >
-                    Google
-                  </button>
-                  <button
-                    type="button"
-                    disabled={pending}
-                    onClick={() => void oauth("apple")}
-                  >
-                    Apple
-                  </button>
-                </div>
+                {loginMode === "password" ? (
+                  <>
+                    <label>
+                      登录密码
+                      <input
+                        type="password"
+                        value={password}
+                        placeholder="请输入密码"
+                        onChange={(e) => setPassword(e.target.value)}
+                      />
+                    </label>
+                    <div className="actions">
+                      <button
+                        type="button"
+                        className="primary"
+                        disabled={!target.trim() || !password || pending}
+                        onClick={() =>
+                          void operation(async () => {
+                            await local({
+                              method: "cloud.passwordLogin",
+                              target: target.trim(),
+                              password,
+                            });
+                            setPassword("");
+                            setStatus("登录成功。");
+                          })
+                        }
+                      >
+                        密码登录
+                      </button>
+                      <button
+                        type="button"
+                        disabled={pending}
+                        onClick={() => void oauth("google")}
+                      >
+                        Google
+                      </button>
+                      <button
+                        type="button"
+                        disabled={pending}
+                        onClick={() => void oauth("apple")}
+                      >
+                        Apple
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="actions">
+                      <input
+                        value={code}
+                        placeholder="6 位验证码"
+                        maxLength={6}
+                        onChange={(e) => setCode(e.target.value)}
+                      />
+                      <button
+                        type="button"
+                        disabled={!target.trim() || pending}
+                        onClick={() =>
+                          void operation(async () => {
+                            await local({
+                              method: "cloud.otp",
+                              channel: loginMode,
+                              target: target.trim(),
+                            });
+                            setStatus("验证码已发送，请查收。");
+                          })
+                        }
+                      >
+                        发送验证码
+                      </button>
+                    </div>
+                    <div className="actions">
+                      <button
+                        type="button"
+                        className="primary"
+                        disabled={!target.trim() || code.trim().length !== 6 || pending}
+                        onClick={() =>
+                          void operation(async () => {
+                            await local({
+                              method: "cloud.otp",
+                              channel: loginMode,
+                              target: target.trim(),
+                              code: code.trim(),
+                            });
+                            setCode("");
+                            setStatus("登录成功。");
+                          })
+                        }
+                      >
+                        登录
+                      </button>
+                      <button
+                        type="button"
+                        disabled={pending}
+                        onClick={() => void oauth("google")}
+                      >
+                        Google
+                      </button>
+                      <button
+                        type="button"
+                        disabled={pending}
+                        onClick={() => void oauth("apple")}
+                      >
+                        Apple
+                      </button>
+                    </div>
+                  </>
+                )}
               </>
             )}
           </Section>
