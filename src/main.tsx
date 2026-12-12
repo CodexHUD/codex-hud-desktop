@@ -6134,54 +6134,32 @@ function CloudPanel({ state, task }: { state: State; task: Task }) {
           </Section>
 
           <Section
-            title="中继服务器"
-            description="手机和 PC 使用同一个服务器与登录方式。"
+            title={cloud?.signedIn ? "账号已登录" : "登录账号"}
+            description={
+              cloud?.signedIn
+                ? "当前 PC 已登录账号，可与手机端安全同步会话、主题与通知。"
+                : "使用邮箱验证码、手机短信验证码或第三方账号登录。"
+            }
           >
-            <label>
-              服务地址
-              <input
-                type="url"
-                placeholder="https://hud.example.com"
-                value={url}
-                onChange={(e) => setURL(e.target.value)}
-              />
-            </label>
-            <div className="actions">
-              <button
-                type="button"
-                disabled={!url.trim() || pending}
-                onClick={() =>
-                  void operation(() =>
-                    local({ method: "cloud.configure", url: url.trim() }),
-                  )
-                }
-              >
-                保存地址
-              </button>
-              <span
-                className={`agent-auth ${cloud?.connected ? "ready" : ""}`}
-                style={{ marginInlineStart: "auto" }}
-              >
-                {cloud?.connected ? "中继已连接" : "中继未连接"}
-              </span>
-            </div>
-            <small>{cloud?.url ?? "尚未配置服务地址"}</small>
-          </Section>
-
-          <Section title={cloud?.signedIn ? "账号已登录" : "登录账号"}>
             {cloud?.signedIn ? (
-              <button
-                type="button"
-                disabled={pending}
-                onClick={() =>
-                  void operation(async () => {
-                    await local({ method: "cloud.logout" });
-                    setInvite("");
-                  })
-                }
-              >
-                退出并解除此 PC 绑定
-              </button>
+              <div className="actions">
+                <span className={`agent-auth ${cloud?.connected ? "ready" : ""}`}>
+                  {cloud?.connected ? "云端同步已连接" : "已登录"}
+                </span>
+                <button
+                  type="button"
+                  disabled={pending}
+                  onClick={() =>
+                    void operation(async () => {
+                      await local({ method: "cloud.logout" });
+                      setInvite("");
+                      setStatus("已退出登录。");
+                    })
+                  }
+                >
+                  退出登录
+                </button>
+              </div>
             ) : (
               <>
                 <div className="actions">
@@ -6194,28 +6172,38 @@ function CloudPanel({ state, task }: { state: State; task: Task }) {
                       className={`segmented-btn ${
                         channel === "email" ? "chosen" : ""
                       }`}
-                      onClick={() => setChannel("email")}
+                      onClick={() => {
+                        setChannel("email");
+                        setCode("");
+                        setStatus("");
+                      }}
                     >
-                      邮箱
+                      邮箱验证码
                     </button>
                     <button
                       type="button"
                       className={`segmented-btn ${
                         channel === "sms" ? "chosen" : ""
                       }`}
-                      onClick={() => setChannel("sms")}
+                      onClick={() => {
+                        setChannel("sms");
+                        setCode("");
+                        setStatus("");
+                      }}
                     >
-                      短信
+                      手机验证码
                     </button>
                   </div>
                 </div>
                 <label>
-                  {channel === "email" ? "邮箱地址" : "国际手机号"}
+                  {channel === "email" ? "邮箱地址" : "手机号码"}
                   <input
                     value={target}
                     onChange={(e) => setTarget(e.target.value)}
                     placeholder={
-                      channel === "email" ? "you@example.com" : "+86…"
+                      channel === "email"
+                        ? "you@example.com"
+                        : "11 位手机号或带国际区号（如 +86…）"
                     }
                   />
                 </label>
@@ -6228,11 +6216,15 @@ function CloudPanel({ state, task }: { state: State; task: Task }) {
                   />
                   <button
                     type="button"
-                    disabled={!cloud || !target || pending}
+                    disabled={!target.trim() || pending}
                     onClick={() =>
                       void operation(async () => {
-                        await local({ method: "cloud.otp", channel, target });
-                        setStatus("验证码已发送。");
+                        await local({
+                          method: "cloud.otp",
+                          channel,
+                          target: target.trim(),
+                        });
+                        setStatus("验证码已发送，请查收。");
                       })
                     }
                   >
@@ -6243,71 +6235,37 @@ function CloudPanel({ state, task }: { state: State; task: Task }) {
                   <button
                     type="button"
                     className="primary"
-                    disabled={!cloud || !target || code.length !== 6 || pending}
+                    disabled={!target.trim() || code.trim().length !== 6 || pending}
                     onClick={() =>
-                      void operation(() =>
-                        local({ method: "cloud.otp", channel, target, code }),
-                      )
+                      void operation(async () => {
+                        await local({
+                          method: "cloud.otp",
+                          channel,
+                          target: target.trim(),
+                          code: code.trim(),
+                        });
+                        setCode("");
+                        setStatus("登录成功。");
+                      })
                     }
                   >
                     登录
                   </button>
                   <button
                     type="button"
-                    disabled={!cloud || pending}
+                    disabled={pending}
                     onClick={() => void oauth("google")}
                   >
                     Google
                   </button>
                   <button
                     type="button"
-                    disabled={!cloud || pending}
+                    disabled={pending}
                     onClick={() => void oauth("apple")}
                   >
                     Apple
                   </button>
                 </div>
-              </>
-            )}
-          </Section>
-
-          <Section
-            title="绑定手机"
-            description="在手机 CodexHUD 的设备页扫码或粘贴一次性邀请。"
-          >
-            <button
-              type="button"
-              className="primary"
-              disabled={!cloud?.signedIn || pending}
-              onClick={() =>
-                void operation(async () => {
-                  const result = await local<{ invite: string }>({
-                    method: "cloud.pair",
-                  });
-                  setInvite(result.invite);
-                })
-              }
-            >
-              生成邀请
-            </button>
-            {invite && (
-              <>
-                <div className="pair-qr">
-                  <QRCodeSVG
-                    title="CodexHUD 配对二维码"
-                    value={invite}
-                    size={170}
-                    marginSize={3}
-                  />
-                </div>
-                <textarea
-                  aria-label="配对邀请"
-                  rows={4}
-                  readOnly
-                  value={invite}
-                  onFocus={(e) => e.currentTarget.select()}
-                />
-                <small>邀请含有会话加密密钥，请只交给要绑定的设备。</small>
               </>
             )}
           </Section>

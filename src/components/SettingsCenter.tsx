@@ -130,11 +130,11 @@ export const SETTINGS_SECTIONS: SectionMeta[] = [
   },
   {
     id: "devices",
-    title: "设备连接",
-    description: "配置中继服务器、账号登录与手机端 CodexHUD 二维码配对。",
+    title: "账号与连接",
+    description: "账号登录、局域网与加密隧道直连配置。",
     group: "连接与资源",
     icon: SmartphoneIcon,
-    keywords: "设备 手机 中继 云端 配对 二维码 绑定",
+    keywords: "账号 登录 设备 连接 隧道 二维码",
   },
   {
     id: "usage",
