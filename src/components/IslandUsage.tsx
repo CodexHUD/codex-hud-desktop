@@ -41,9 +41,18 @@ function isWeekly(window: QuotaWindow) {
 
 export function islandStripQuota(info?: AgentInfo) {
   if (info?.id !== "antigravity") return info?.quota;
-  return (info.quotaWindows ?? (info.quota ? [info.quota] : []))
-    .filter((window) => isWeekly(window) && Number.isFinite(window.usedPercent))
-    .sort((a, b) => b.usedPercent - a.usedPercent)[0];
+  const all = (info.quotaWindows ?? (info.quota ? [info.quota] : [])).filter(
+    (window) => Number.isFinite(window.usedPercent),
+  );
+  const weekly = all.filter((window) => isWeekly(window));
+  const pool = weekly.length > 0 ? weekly : all;
+  if (pool.length === 0) return info.quota;
+  // 若有额度已归零（剩余 0%），但其它额度仍有余量（> 0%），自动跳过已归零项并切换显示仍有余量的额度
+  const withRemaining = pool.filter(
+    (window) => Math.round(Math.max(0, Math.min(100, 100 - window.usedPercent))) > 0,
+  );
+  const candidates = withRemaining.length > 0 ? withRemaining : pool;
+  return [...candidates].sort((a, b) => b.usedPercent - a.usedPercent)[0];
 }
 
 function compactQuotaLabel(window: QuotaWindow, agent: AgentInfo["id"]) {
