@@ -5926,7 +5926,7 @@ function CloudPanel({ state, task }: { state: State; task: Task }) {
       "",
   );
   const [loginMode, setLoginMode] = useState<
-    "email" | "sms" | "password" | "reset"
+    "email" | "password" | "reset"
   >("email");
   const [target, setTarget] = useState("");
   const [code, setCode] = useState("");
@@ -6149,7 +6149,7 @@ function CloudPanel({ state, task }: { state: State; task: Task }) {
             description={
               cloud?.signedIn
                 ? "当前 PC 已登录账号，同账号手机端将自动同步并优先走局域网加密直连。"
-                : "使用邮箱验证码、手机短信验证码、密码或第三方账号登录。"
+                : "使用邮箱验证码、密码或第三方账号登录。"
             }
           >
             {cloud?.signedIn ? (
@@ -6196,13 +6196,13 @@ function CloudPanel({ state, task }: { state: State; task: Task }) {
                     {cloud?.hasPassword ? "修改登录密码（需验证码）" : "设置登录密码（需验证码）"}
                   </strong>
                   <small className="muted">
-                    向当前账号绑定的邮箱或手机号发送验证码，验证通过后即可{cloud?.hasPassword ? "修改" : "设置"}密码。
+                    向当前账号绑定的邮箱发送验证码，验证通过后即可{cloud?.hasPassword ? "修改" : "设置"}密码。
                   </small>
                   <label>
-                    验证邮箱或手机号
+                    验证邮箱
                     <input
                       value={pwdTarget}
-                      placeholder="输入当前账号的邮箱或手机号"
+                      placeholder="you@example.com"
                       onChange={(e) => setPwdTarget(e.target.value)}
                     />
                   </label>
@@ -6218,14 +6218,12 @@ function CloudPanel({ state, task }: { state: State; task: Task }) {
                       disabled={!pwdTarget.trim() || pending}
                       onClick={() =>
                         void operation(async () => {
-                          const raw = pwdTarget.trim();
-                          const ch: OtpChannel = raw.includes("@") ? "email" : "sms";
                           await local({
                             method: "cloud.otp",
-                            channel: ch,
-                            target: raw,
+                            channel: "email",
+                            target: pwdTarget.trim(),
                           });
-                          setStatus("验证码已发送，请查收。");
+                          setStatus("验证码已发送，请查收邮件。");
                         })
                       }
                     >
@@ -6307,20 +6305,6 @@ function CloudPanel({ state, task }: { state: State; task: Task }) {
                     <button
                       type="button"
                       className={`segmented-btn ${
-                        loginMode === "sms" ? "chosen" : ""
-                      }`}
-                      onClick={() => {
-                        setLoginMode("sms");
-                        setCode("");
-                        setPassword("");
-                        setStatus("");
-                      }}
-                    >
-                      手机验证码
-                    </button>
-                    <button
-                      type="button"
-                      className={`segmented-btn ${
                         loginMode === "password" ? "chosen" : ""
                       }`}
                       onClick={() => {
@@ -6349,21 +6333,11 @@ function CloudPanel({ state, task }: { state: State; task: Task }) {
                   </div>
                 </div>
                 <label>
-                  {loginMode === "email"
-                    ? "邮箱地址"
-                    : loginMode === "sms"
-                      ? "手机号码"
-                      : "邮箱或手机号"}
+                  邮箱地址
                   <input
                     value={target}
                     onChange={(e) => setTarget(e.target.value)}
-                    placeholder={
-                      loginMode === "email"
-                        ? "you@example.com"
-                        : loginMode === "sms"
-                          ? "11 位手机号或带国际区号（如 +86…）"
-                          : "输入已注册的邮箱或手机号"
-                    }
+                    placeholder="you@example.com"
                   />
                 </label>
                 {loginMode === "password" ? (
@@ -6430,14 +6404,12 @@ function CloudPanel({ state, task }: { state: State; task: Task }) {
                         disabled={!target.trim() || pending}
                         onClick={() =>
                           void operation(async () => {
-                            const raw = target.trim();
-                            const ch: OtpChannel = raw.includes("@") ? "email" : "sms";
                             await local({
                               method: "cloud.otp",
-                              channel: ch,
-                              target: raw,
+                              channel: "email",
+                              target: target.trim(),
                             });
-                            setStatus("验证码已发送，请查收。");
+                            setStatus("验证码已发送，请查收邮件。");
                           })
                         }
                       >
