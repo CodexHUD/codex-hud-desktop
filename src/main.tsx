@@ -5956,14 +5956,11 @@ function CloudPanel({ state, task }: { state: State; task: Task }) {
   const [pwdCode, setPwdCode] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-  const [invite, setInvite] = useState("");
   const [status, setStatus] = useState("");
   const [pending, setPending] = useState(false);
   const cloud = state.cloud;
   const tunnel = state.tunnel;
   const [tunnelName, setTunnelName] = useState(tunnel?.name || "");
-  const [tunnelPort, setTunnelPort] = useState(String(tunnel?.port ?? 43188));
-  const [tunnelPublicUrl, setTunnelPublicUrl] = useState(tunnel?.publicUrl || "");
   const [selectedTunnelAddr, setSelectedTunnelAddr] = useState("");
   const [tunnelInvite, setTunnelInvite] = useState("");
 
@@ -5973,17 +5970,9 @@ function CloudPanel({ state, task }: { state: State; task: Task }) {
 
   useEffect(() => {
     if (tunnel?.name && !tunnelName) setTunnelName(tunnel.name);
-    if (tunnel?.port) setTunnelPort(String(tunnel.port));
-    if (tunnel?.publicUrl !== undefined) setTunnelPublicUrl(tunnel.publicUrl);
-  }, [tunnel?.name, tunnel?.port, tunnel?.publicUrl]);
+  }, [tunnel?.name]);
 
   const activeTunnelInvite = tunnelInvite || tunnel?.invite || "";
-
-  useEffect(() => {
-    if (!invite) return;
-    const timer = setTimeout(() => setInvite(""), 5 * 60_000);
-    return () => clearTimeout(timer);
-  }, [invite]);
 
   async function operation(work: () => Promise<unknown>) {
     setPending(true);
@@ -6009,7 +5998,7 @@ function CloudPanel({ state, task }: { state: State; task: Task }) {
         <div className="cloud-grid">
           <Section
             title="直连加密隧道（推荐）"
-            description="无需部署云端中继，手机 App 通过局域网或 Cloudflare / Tailscale / frp 隧道端到端加密直连此电脑。"
+            description="手机 App 通过局域网端到端加密直连此电脑（默认端口 43188），同账号云端中继共用同一安全配对码。"
           >
             <div className="actions">
               <button
@@ -6023,16 +6012,10 @@ function CloudPanel({ state, task }: { state: State; task: Task }) {
                       setTunnelInvite("");
                       setStatus("直连加密隧道已停止。");
                     } else {
-                      const parsedPort = Number.parseInt(tunnelPort, 10);
                       await local({
                         method: "tunnel.start",
-                        port:
-                          Number.isFinite(parsedPort) &&
-                          parsedPort >= 1024 &&
-                          parsedPort <= 65535
-                            ? parsedPort
-                            : 43188,
-                        publicUrl: tunnelPublicUrl.trim() || undefined,
+                        port: 43188,
+                        publicUrl: "",
                       });
                       setStatus("直连加密隧道已启动，可使用手机 App 扫码连接。");
                     }
@@ -6061,51 +6044,21 @@ function CloudPanel({ state, task }: { state: State; task: Task }) {
             </label>
 
             <div className="actions">
-              <label style={{ flex: "0 0 110px" }}>
-                监听端口
-                <input
-                  value={tunnelPort}
-                  inputMode="numeric"
-                  placeholder="43188"
-                  onChange={(e) => setTunnelPort(e.target.value)}
-                />
-              </label>
-              <label style={{ flex: 1 }}>
-                公网隧道地址（可选，如 Cloudflare / Tailscale）
-                <input
-                  type="url"
-                  placeholder="https://xxx.trycloudflare.com 或留空使用局域网"
-                  value={tunnelPublicUrl}
-                  onChange={(e) => setTunnelPublicUrl(e.target.value)}
-                />
-              </label>
-            </div>
-
-            <div className="actions">
               <button
                 type="button"
                 disabled={pending}
                 onClick={() =>
                   void operation(async () => {
-                    const parsedPort = Number.parseInt(tunnelPort, 10);
                     await local({
                       method: "tunnel.configure",
                       name: tunnelName.trim() || undefined,
-                      port:
-                        Number.isFinite(parsedPort) &&
-                        parsedPort >= 1024 &&
-                        parsedPort <= 65535
-                          ? parsedPort
-                          : undefined,
-                      publicUrl: tunnelPublicUrl.trim(),
+                      port: 43188,
+                      publicUrl: "",
                     });
                     if (tunnel?.running) {
                       const res = await local<{ invite: string }>({
                         method: "tunnel.invite",
-                        url:
-                          tunnelPublicUrl.trim() ||
-                          selectedTunnelAddr ||
-                          undefined,
+                        url: selectedTunnelAddr || undefined,
                       });
                       setTunnelInvite(res.invite);
                     }
@@ -6125,7 +6078,7 @@ function CloudPanel({ state, task }: { state: State; task: Task }) {
                     void operation(async () => {
                       const res = await local<{ invite: string }>({
                         method: "tunnel.invite",
-                        url: tunnelPublicUrl.trim() || nextUrl,
+                        url: nextUrl,
                       });
                       setTunnelInvite(res.invite);
                     });
@@ -6188,7 +6141,6 @@ function CloudPanel({ state, task }: { state: State; task: Task }) {
                         method: "tunnel.rotatePairCode",
                       });
                       setTunnelInvite(next?.invite || "");
-                      setInvite("");
                       setStatus(
                         `配对码已重新生成（${next?.pairCode ?? ""}），原有手机连接已断开，请使用新二维码重新扫码配对。`,
                       );
@@ -6229,7 +6181,7 @@ function CloudPanel({ state, task }: { state: State; task: Task }) {
             title={cloud?.signedIn ? "账号已登录" : "登录账号"}
             description={
               cloud?.signedIn
-                ? "当前 PC 已登录账号，同账号手机端将自动同步并优先走局域网加密直连。"
+                ? "当前 PC 已登录账号，同账号手机端将自动同步并优先走局域网加密直连；安全配对码与上方「直连加密隧道（推荐）」共用。"
                 : "使用邮箱验证码、密码或第三方账号登录。"
             }
           >
@@ -6246,29 +6198,10 @@ function CloudPanel({ state, task }: { state: State; task: Task }) {
                   )}
                   <button
                     type="button"
-                    className="primary"
-                    disabled={pending}
-                    onClick={() =>
-                      void operation(async () => {
-                        const res = await local<{ invite: string; pairCode?: string }>({
-                          method: "cloud.pair",
-                        });
-                        setInvite(res.invite);
-                        setStatus(
-                          `已生成远程中继配对二维码（配对码：${res.pairCode ?? tunnel?.pairCode ?? ""}），5 分钟内有效。`,
-                        );
-                      })
-                    }
-                  >
-                    生成远程配对二维码
-                  </button>
-                  <button
-                    type="button"
                     disabled={pending}
                     onClick={() =>
                       void operation(async () => {
                         await local({ method: "cloud.logout" });
-                        setInvite("");
                         setPwdTarget("");
                         setPwdCode("");
                         setNewPassword("");
@@ -6280,36 +6213,6 @@ function CloudPanel({ state, task }: { state: State; task: Task }) {
                     退出登录
                   </button>
                 </div>
-
-                {invite && (
-                  <div
-                    style={{
-                      marginTop: 10,
-                      display: "flex",
-                      flexDirection: "column",
-                      gap: 8,
-                    }}
-                  >
-                    <div className="pair-qr">
-                      <QRCodeSVG
-                        title="CodexHUD 远程中继配对二维码"
-                        value={invite}
-                        size={170}
-                        marginSize={3}
-                      />
-                    </div>
-                    <textarea
-                      aria-label="远程配对码"
-                      rows={3}
-                      readOnly
-                      value={invite}
-                      onFocus={(e) => e.currentTarget.select()}
-                    />
-                    <small>
-                      手机 App 扫码后会自动记住配对码（{cloud?.pairCode || tunnel?.pairCode}），通过云端中继与局域网连接时双方和中继服务器都会使用该配对码相互验证（二维码 5 分钟内有效）。
-                    </small>
-                  </div>
-                )}
 
                 <div
                   style={{
