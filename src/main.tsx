@@ -2360,10 +2360,18 @@ function WorkspaceApp() {
   );
 
   const lastRemoteThemeRef = useRef<string | undefined>(undefined);
+  const lastRemoteEffectRef = useRef<string | undefined>(undefined);
   const updatePrefs = useCallback((patch: Partial<AppPreferences>) => {
     if (patch.theme) {
       lastRemoteThemeRef.current = patch.theme;
       void local({ method: "theme.set", theme: patch.theme }).catch(() => {});
+    }
+    if (patch.islandProgressEffect) {
+      lastRemoteEffectRef.current = patch.islandProgressEffect;
+      void local({
+        method: "islandEffect.set",
+        effect: patch.islandProgressEffect,
+      }).catch(() => {});
     }
     setPrefs((prev) => ({ ...prev, ...patch }));
   }, []);
@@ -2377,6 +2385,28 @@ function WorkspaceApp() {
       prev.theme === state.theme ? prev : { ...prev, theme: state.theme! },
     );
   }, [state.theme]);
+
+  // 桌面端启动及特效同步：将 PC 的状态烟雾/量子噪点/液态涌浪配置同步到 host-runtime，同时响应手机端修改
+  const syncedInitialEffectRef = useRef(false);
+  useEffect(() => {
+    if (!syncedInitialEffectRef.current) {
+      syncedInitialEffectRef.current = true;
+      lastRemoteEffectRef.current = prefs.islandProgressEffect;
+      void local({
+        method: "islandEffect.set",
+        effect: prefs.islandProgressEffect,
+      }).catch(() => {});
+      return;
+    }
+    if (!state.islandEffect) return;
+    if (lastRemoteEffectRef.current === state.islandEffect) return;
+    lastRemoteEffectRef.current = state.islandEffect;
+    setPrefs((prev) =>
+      prev.islandProgressEffect === state.islandEffect
+        ? prev
+        : { ...prev, islandProgressEffect: state.islandEffect! },
+    );
+  }, [state.islandEffect]);
 
   // 桌面端启动及网络恢复时，已登录账号自动上传最新局域网隧道信息供移动端局域网优先直连
   const syncedStartupDeviceRef = useRef<string>("");
