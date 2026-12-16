@@ -2378,6 +2378,27 @@ function WorkspaceApp() {
     );
   }, [state.theme]);
 
+  // 桌面端启动及网络恢复时，已登录账号自动上传最新局域网隧道信息供移动端局域网优先直连
+  const syncedStartupDeviceRef = useRef<string>("");
+  useEffect(() => {
+    const cloudDevice = state.cloud?.signedIn ? state.cloud.device : undefined;
+    if (!cloudDevice) {
+      syncedStartupDeviceRef.current = "";
+      return;
+    }
+    if (syncedStartupDeviceRef.current !== cloudDevice) {
+      syncedStartupDeviceRef.current = cloudDevice;
+      void local({ method: "cloud.syncNetwork" }).catch(() => {});
+    }
+    const handleOnline = () => {
+      void local({ method: "cloud.syncNetwork" }).catch(() => {});
+    };
+    window.addEventListener("online", handleOnline);
+    return () => {
+      window.removeEventListener("online", handleOnline);
+    };
+  }, [state.cloud?.signedIn, state.cloud?.device]);
+
   const updateKeybinding = useCallback(
     (id: ShortcutCommandId, combo: string) => {
       setPrefs((prev) => ({
