@@ -6119,6 +6119,66 @@ function CloudPanel({ state, task }: { state: State; task: Task }) {
               )}
             </div>
 
+            <div
+              className="actions"
+              style={{
+                padding: "10px 12px",
+                borderRadius: 10,
+                background: "rgba(255, 255, 255, 0.04)",
+                border: "1px solid var(--border, rgba(255, 255, 255, 0.08))",
+                alignItems: "center",
+              }}
+            >
+              <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                <span className="muted" style={{ fontSize: 12 }}>
+                  PC 安全配对码（局域网直连与远程中继共用双向验证）
+                </span>
+                <strong
+                  style={{
+                    fontSize: 18,
+                    letterSpacing: "0.14em",
+                    fontFamily: "var(--mono, ui-monospace, monospace)",
+                  }}
+                >
+                  {tunnel?.pairCode || cloud?.pairCode || "生成中…"}
+                </strong>
+              </div>
+              <div className="actions" style={{ marginInlineStart: "auto" }}>
+                <button
+                  type="button"
+                  disabled={pending || !(tunnel?.pairCode || cloud?.pairCode)}
+                  onClick={() => {
+                    const codeVal = tunnel?.pairCode || cloud?.pairCode || "";
+                    if (!codeVal) return;
+                    void navigator.clipboard
+                      ?.writeText(codeVal)
+                      .then(() => setStatus(`已复制配对码：${codeVal}`))
+                      .catch(() => setStatus(`当前配对码：${codeVal}`));
+                  }}
+                >
+                  复制配对码
+                </button>
+                <button
+                  type="button"
+                  disabled={pending}
+                  onClick={() =>
+                    void operation(async () => {
+                      const next = await local<{ invite?: string; pairCode?: string }>({
+                        method: "tunnel.rotatePairCode",
+                      });
+                      setTunnelInvite(next?.invite || "");
+                      setInvite("");
+                      setStatus(
+                        `配对码已重新生成（${next?.pairCode ?? ""}），原有手机连接已断开，请使用新二维码重新扫码配对。`,
+                      );
+                    })
+                  }
+                >
+                  重新生成配对码
+                </button>
+              </div>
+            </div>
+
             {tunnel?.running && activeTunnelInvite && (
               <>
                 <div className="pair-qr">
@@ -6137,7 +6197,7 @@ function CloudPanel({ state, task }: { state: State; task: Task }) {
                   onFocus={(e) => e.currentTarget.select()}
                 />
                 <small>
-                  在手机 CodexHUD「设置 → 环境」中扫码或粘贴此连接码，即可通过 XChaCha20-Poly1305 加密隧道直连。
+                  在手机 CodexHUD「设置 → 环境与隧道」中扫码或粘贴此连接码，手机会自动记住当前配对码（{tunnel.pairCode}），双方连接时将使用配对码进行双向加密验证。
                 </small>
               </>
             )}
@@ -6165,6 +6225,24 @@ function CloudPanel({ state, task }: { state: State; task: Task }) {
                   )}
                   <button
                     type="button"
+                    className="primary"
+                    disabled={pending}
+                    onClick={() =>
+                      void operation(async () => {
+                        const res = await local<{ invite: string; pairCode?: string }>({
+                          method: "cloud.pair",
+                        });
+                        setInvite(res.invite);
+                        setStatus(
+                          `已生成远程中继配对二维码（配对码：${res.pairCode ?? tunnel?.pairCode ?? ""}），5 分钟内有效。`,
+                        );
+                      })
+                    }
+                  >
+                    生成远程配对二维码
+                  </button>
+                  <button
+                    type="button"
                     disabled={pending}
                     onClick={() =>
                       void operation(async () => {
@@ -6181,6 +6259,36 @@ function CloudPanel({ state, task }: { state: State; task: Task }) {
                     退出登录
                   </button>
                 </div>
+
+                {invite && (
+                  <div
+                    style={{
+                      marginTop: 10,
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: 8,
+                    }}
+                  >
+                    <div className="pair-qr">
+                      <QRCodeSVG
+                        title="CodexHUD 远程中继配对二维码"
+                        value={invite}
+                        size={170}
+                        marginSize={3}
+                      />
+                    </div>
+                    <textarea
+                      aria-label="远程配对码"
+                      rows={3}
+                      readOnly
+                      value={invite}
+                      onFocus={(e) => e.currentTarget.select()}
+                    />
+                    <small>
+                      手机 App 扫码后会自动记住配对码（{cloud?.pairCode || tunnel?.pairCode}），通过云端中继与局域网连接时双方和中继服务器都会使用该配对码相互验证（二维码 5 分钟内有效）。
+                    </small>
+                  </div>
+                )}
 
                 <div
                   style={{
