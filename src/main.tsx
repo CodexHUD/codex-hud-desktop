@@ -743,7 +743,7 @@ function Island() {
     }
   }, []);
   const [range, setRange] = useState<UsageRange>("24h");
-  const history = useTokenHistory(expanded && islandView === "usage", range);
+  const history = useTokenHistory(true, range);
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), expanded ? 1_000 : 5_000);
@@ -851,19 +851,39 @@ function Island() {
     [state.agents, state.sessions],
   );
 
-  const eligibleCards = cards.filter(
-    ({ info, running, waiting }) =>
-      running ||
-      waiting ||
-      (info?.enabled &&
-        (info.installed || info.credits || info.quota || info.sessionCredits)),
-  );
-  const compactCards = [...eligibleCards]
-    .sort(
-      (a, b) =>
-        Number(!!(b.waiting || b.running || b.info?.quota || b.info?.credits)) -
-        Number(!!(a.waiting || a.running || a.info?.quota || a.info?.credits)),
+  const eligibleCards = cards
+    .filter(
+      ({ info, running, waiting }) =>
+        running ||
+        waiting ||
+        (info?.enabled &&
+          (info.installed || info.credits || info.quota || info.sessionCredits)),
     )
+    .sort((a, b) => {
+      const recentA = recentAgentTokens(history, a.agent.id);
+      const recentB = recentAgentTokens(history, b.agent.id);
+      const recentTotalA = recentA ? recentA.input + recentA.output : 0;
+      const recentTotalB = recentB ? recentB.input + recentB.output : 0;
+      if (recentTotalB !== recentTotalA) return recentTotalB - recentTotalA;
+
+      const obsTotalA = a.info?.observedTokens
+        ? a.info.observedTokens.input + a.info.observedTokens.output
+        : 0;
+      const obsTotalB = b.info?.observedTokens
+        ? b.info.observedTokens.input + b.info.observedTokens.output
+        : 0;
+      if (obsTotalB !== obsTotalA) return obsTotalB - obsTotalA;
+
+      const usedA = islandStripQuota(a.info)?.usedPercent ?? 0;
+      const usedB = islandStripQuota(b.info)?.usedPercent ?? 0;
+      if (usedB !== usedA) return usedB - usedA;
+
+      return (
+        Number(!!(b.waiting || b.running || b.info?.quota || b.info?.credits)) -
+        Number(!!(a.waiting || a.running || a.info?.quota || a.info?.credits))
+      );
+    });
+  const compactCards = eligibleCards
     .slice(0, 5)
     .map(({ agent, info, running, waiting }) => ({
       agent,
