@@ -6014,9 +6014,20 @@ function CloudPanel({ state, task }: { state: State; task: Task }) {
   const [selectedTunnelAddr, setSelectedTunnelAddr] = useState("");
   const [tunnelInvite, setTunnelInvite] = useState("");
 
+  const isOAuthAccount = Boolean(
+    cloud?.signedIn &&
+      (cloud.accountProvider === "google" ||
+        cloud.accountProvider === "apple" ||
+        (cloud.accountLabel &&
+          !cloud.accountLabel.includes("@") &&
+          !/^\+?\d{10,15}$/.test(cloud.accountLabel.trim()))),
+  );
+  const oauthAccountId = cloud?.accountId || cloud?.accountLabel || "";
+
   useEffect(() => {
+    if (isOAuthAccount) return;
     if (cloud?.accountLabel && !pwdTarget) setPwdTarget(cloud.accountLabel);
-  }, [cloud?.accountLabel]);
+  }, [isOAuthAccount, cloud?.accountLabel]);
 
   useEffect(() => {
     if (tunnel?.name && !tunnelName) setTunnelName(tunnel.name);
@@ -6236,16 +6247,19 @@ function CloudPanel({ state, task }: { state: State; task: Task }) {
             }
           >
             {cloud?.signedIn ? (
-              <>
-                <div className="actions">
-                  <span className={`agent-auth ${cloud?.connected ? "ready" : ""}`}>
-                    {cloud?.connected ? "账号同步已连接" : "已登录"}
-                  </span>
-                  {cloud?.accountLabel && (
-                    <span className="muted" style={{ fontSize: 12 }}>
-                      {cloud.accountLabel}
+              isOAuthAccount ? (
+                <div className="actions" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                    <span className={`agent-auth ${cloud?.connected ? "ready" : ""}`}>
+                      {cloud?.connected ? "账号同步已连接" : "已登录"}
                     </span>
-                  )}
+                    <span className="muted" style={{ fontSize: 12 }}>
+                      账号 ID：
+                      <span style={{ fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", userSelect: "text" }}>
+                        {oauthAccountId || "已登录"}
+                      </span>
+                    </span>
+                  </div>
                   <button
                     type="button"
                     disabled={pending}
@@ -6256,113 +6270,142 @@ function CloudPanel({ state, task }: { state: State; task: Task }) {
                         setPwdCode("");
                         setNewPassword("");
                         setConfirmPassword("");
-                        setStatus("已退出登录。");
+                        setStatus("已退出账号。");
                       })
                     }
                   >
-                    退出登录
+                    退出账号
                   </button>
                 </div>
-
-                <div
-                  style={{
-                    marginTop: 12,
-                    paddingTop: 12,
-                    borderTop: "1px solid var(--border, rgba(255,255,255,0.08))",
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: 8,
-                  }}
-                >
-                  <strong style={{ fontSize: 13 }}>
-                    {cloud?.hasPassword ? "修改登录密码（需验证码）" : "设置登录密码（需验证码）"}
-                  </strong>
-                  <small className="muted">
-                    向当前账号绑定的邮箱发送验证码，验证通过后即可{cloud?.hasPassword ? "修改" : "设置"}密码。
-                  </small>
-                  <label>
-                    验证邮箱
-                    <input
-                      value={pwdTarget}
-                      placeholder="you@example.com"
-                      onChange={(e) => setPwdTarget(e.target.value)}
-                    />
-                  </label>
+              ) : (
+                <>
                   <div className="actions">
-                    <input
-                      value={pwdCode}
-                      placeholder="6 位验证码"
-                      maxLength={6}
-                      onChange={(e) => setPwdCode(e.target.value)}
-                    />
+                    <span className={`agent-auth ${cloud?.connected ? "ready" : ""}`}>
+                      {cloud?.connected ? "账号同步已连接" : "已登录"}
+                    </span>
+                    {cloud?.accountLabel && (
+                      <span className="muted" style={{ fontSize: 12 }}>
+                        {cloud.accountLabel}
+                      </span>
+                    )}
                     <button
                       type="button"
-                      disabled={!pwdTarget.trim() || pending}
+                      disabled={pending}
                       onClick={() =>
                         void operation(async () => {
-                          await local({
-                            method: "cloud.otp",
-                            channel: "email",
-                            target: pwdTarget.trim(),
-                          });
-                          setStatus("验证码已发送，请查收邮件。");
-                        })
-                      }
-                    >
-                      发送验证码
-                    </button>
-                  </div>
-                  <label>
-                    新密码（至少 6 位）
-                    <input
-                      type="password"
-                      value={newPassword}
-                      placeholder="请输入新密码"
-                      onChange={(e) => setNewPassword(e.target.value)}
-                    />
-                  </label>
-                  <label>
-                    确认新密码
-                    <input
-                      type="password"
-                      value={confirmPassword}
-                      placeholder="请再次输入新密码"
-                      onChange={(e) => setConfirmPassword(e.target.value)}
-                    />
-                  </label>
-                  <div className="actions">
-                    <button
-                      type="button"
-                      className="primary"
-                      disabled={
-                        pending ||
-                        !pwdTarget.trim() ||
-                        pwdCode.trim().length !== 6 ||
-                        newPassword.length < 6 ||
-                        newPassword !== confirmPassword
-                      }
-                      onClick={() =>
-                        void operation(async () => {
-                          await local({
-                            method: "cloud.setPassword",
-                            target: pwdTarget.trim(),
-                            code: pwdCode.trim(),
-                            newPassword,
-                          });
+                          await local({ method: "cloud.logout" });
+                          setPwdTarget("");
                           setPwdCode("");
                           setNewPassword("");
                           setConfirmPassword("");
-                          setStatus(
-                            cloud?.hasPassword ? "密码已修改。" : "密码已设置。",
-                          );
+                          setStatus("已退出登录。");
                         })
                       }
                     >
-                      {cloud?.hasPassword ? "验证并修改密码" : "验证并设置密码"}
+                      退出登录
                     </button>
                   </div>
-                </div>
-              </>
+
+                  <div
+                    style={{
+                      marginTop: 12,
+                      paddingTop: 12,
+                      borderTop: "1px solid var(--border, rgba(255,255,255,0.08))",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: 8,
+                    }}
+                  >
+                    <strong style={{ fontSize: 13 }}>
+                      {cloud?.hasPassword ? "修改登录密码（需验证码）" : "设置登录密码（需验证码）"}
+                    </strong>
+                    <small className="muted">
+                      向当前账号绑定的邮箱发送验证码，验证通过后即可{cloud?.hasPassword ? "修改" : "设置"}密码。
+                    </small>
+                    <label>
+                      验证邮箱
+                      <input
+                        value={pwdTarget}
+                        placeholder="you@example.com"
+                        onChange={(e) => setPwdTarget(e.target.value)}
+                      />
+                    </label>
+                    <div className="actions">
+                      <input
+                        value={pwdCode}
+                        placeholder="6 位验证码"
+                        maxLength={6}
+                        onChange={(e) => setPwdCode(e.target.value)}
+                      />
+                      <button
+                        type="button"
+                        disabled={!pwdTarget.trim() || pending}
+                        onClick={() =>
+                          void operation(async () => {
+                            await local({
+                              method: "cloud.otp",
+                              channel: "email",
+                              target: pwdTarget.trim(),
+                            });
+                            setStatus("验证码已发送，请查收邮件。");
+                          })
+                        }
+                      >
+                        发送验证码
+                      </button>
+                    </div>
+                    <label>
+                      新密码（至少 6 位）
+                      <input
+                        type="password"
+                        value={newPassword}
+                        placeholder="请输入新密码"
+                        onChange={(e) => setNewPassword(e.target.value)}
+                      />
+                    </label>
+                    <label>
+                      确认新密码
+                      <input
+                        type="password"
+                        value={confirmPassword}
+                        placeholder="请再次输入新密码"
+                        onChange={(e) => setConfirmPassword(e.target.value)}
+                      />
+                    </label>
+                    <div className="actions">
+                      <button
+                        type="button"
+                        className="primary"
+                        disabled={
+                          pending ||
+                          !pwdTarget.trim() ||
+                          pwdCode.trim().length !== 6 ||
+                          newPassword.length < 6 ||
+                          newPassword !== confirmPassword
+                        }
+                        onClick={() =>
+                          void operation(async () => {
+                            await local({
+                              method: "cloud.setPassword",
+                              target: pwdTarget.trim(),
+                              code: pwdCode.trim(),
+                              newPassword,
+                            });
+                            setPwdCode("");
+                            setNewPassword("");
+                            setConfirmPassword("");
+                            setStatus(
+                              cloud?.hasPassword ? "密码已修改。" : "密码已设置。",
+                            );
+                          })
+                        }
+                      >
+                        {cloud?.hasPassword ? "验证并修改密码" : "验证并设置密码"}
+                      </button>
+                    </div>
+                  </div>
+                </>
+              )
             ) : (
               <>
                 <div className="actions">
