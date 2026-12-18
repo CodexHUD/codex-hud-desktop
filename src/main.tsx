@@ -14,7 +14,7 @@ import {
   type ReactNode,
 } from "react";
 import { createRoot } from "react-dom/client";
-import { LOCALE_OPTIONS, t, useLocale, type LocalePreference } from "./i18n";
+import { t, useLocale } from "./i18n";
 import { QRCodeSVG } from "qrcode.react";
 import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
@@ -5073,14 +5073,7 @@ function WorkspaceApp() {
               />
             )}
             renderAgentsPanel={() => <AgentPanel state={state} task={task} />}
-            renderDevicesPanel={() => (
-              <CloudPanel
-                state={state}
-                task={task}
-                prefs={prefs}
-                onUpdatePrefs={updatePrefs}
-              />
-            )}
+            renderDevicesPanel={() => <CloudPanel state={state} task={task} />}
             renderUsagePanel={() => <UsagePanel infos={state.agents} />}
           />
         )}
@@ -6007,17 +6000,7 @@ function AgentPanel({ state, task }: { state: State; task: Task }) {
   );
 }
 
-function CloudPanel({
-  state,
-  task,
-  prefs,
-  onUpdatePrefs,
-}: {
-  state: State;
-  task: Task;
-  prefs: AppPreferences;
-  onUpdatePrefs: (patch: Partial<AppPreferences>) => void;
-}) {
+function CloudPanel({ state, task }: { state: State; task: Task }) {
   useLocale();
   const [url, setURL] = useState(
     state.cloud?.url ||
@@ -6265,27 +6248,6 @@ function CloudPanel({
               </>
             )}
             {tunnel?.issue && <small>{tunnel.issue}</small>}
-          </Section>
-
-          <Section
-            title={t("界面语言")}
-            description={t("切换主窗口与桌面灵动岛的显示语言，支持跟随系统或手动指定。")}
-          >
-            <div className="segmented-group" style={{ flexWrap: "wrap" }}>
-              {LOCALE_OPTIONS.map((opt) => (
-                <button
-                  type="button"
-                  key={opt.id}
-                  aria-pressed={prefs.locale === opt.id}
-                  className={`segmented-btn ${prefs.locale === opt.id ? "chosen" : ""}`}
-                  onClick={() =>
-                    onUpdatePrefs({ locale: opt.id as LocalePreference })
-                  }
-                >
-                  {opt.id === "system" ? t("跟随系统") : opt.nativeLabel}
-                </button>
-              ))}
-            </div>
           </Section>
 
           <Section
