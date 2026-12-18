@@ -1,3 +1,4 @@
+import { t, useLocale } from "../i18n";
 import { useEffect, useRef, useState } from "react";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { Terminal } from "@xterm/xterm";
@@ -100,6 +101,7 @@ export default function ProjectTerminal({
   onHide: () => void;
   onClose: () => void;
 }) {
+  useLocale();
   const [tabs, setTabs] = useState<TerminalTab[]>(() => [
     { id: 1, layout: { id: 1, project: { path, name } }, focused: 1 },
   ]);
@@ -175,7 +177,7 @@ export default function ProjectTerminal({
     <section
       id="project-terminal"
       className={`project-terminal${stacked ? " is-stacked" : ""}`}
-      aria-label="项目终端"
+      aria-label={t("项目终端")}
       hidden={!visible}
       onKeyDownCapture={(event) => {
         if (
@@ -202,7 +204,7 @@ export default function ProjectTerminal({
         <div
           className="project-terminal-tabs"
           role="tablist"
-          aria-label="终端标签"
+          aria-label={t("终端标签")}
           onKeyDown={(event) => {
             if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
             event.preventDefault();
@@ -226,7 +228,7 @@ export default function ProjectTerminal({
               tabIndex={selected.tab.id === tab.id ? 0 : -1}
               onClick={() => setSelectedTab(tab.id)}
             >
-              终端 {index + 1}
+              {t("终端")} {index + 1}
               {panes.length > 1 && <small>{panes.length}</small>}
             </button>
           ))}
@@ -235,8 +237,8 @@ export default function ProjectTerminal({
           <button
             type="button"
             className="icon-btn"
-            aria-label="左右拆分终端"
-            title={isMac ? "左右拆分终端 (⌘D)" : "左右拆分终端"}
+            aria-label={t("左右拆分终端")}
+            title={isMac ? t("左右拆分终端 (⌘D)") : t("左右拆分终端")}
             disabled={!canSplit}
             onClick={() => split("columns")}
           >
@@ -245,8 +247,8 @@ export default function ProjectTerminal({
           <button
             type="button"
             className="icon-btn"
-            aria-label="上下拆分终端"
-            title={isMac ? "上下拆分终端 (⇧⌘D)" : "上下拆分终端"}
+            aria-label={t("上下拆分终端")}
+            title={isMac ? t("上下拆分终端 (⇧⌘D)") : t("上下拆分终端")}
             disabled={!canSplit}
             onClick={() => split("rows")}
           >
@@ -255,8 +257,8 @@ export default function ProjectTerminal({
           <button
             type="button"
             className="icon-btn"
-            aria-label="新建终端"
-            title={isMac ? "新建终端 (⌘T)" : "新建终端"}
+            aria-label={t("新建终端")}
+            title={isMac ? t("新建终端 (⌘T)") : t("新建终端")}
             disabled={!canAdd}
             onClick={addTab}
           >
@@ -265,8 +267,8 @@ export default function ProjectTerminal({
           <button
             type="button"
             className="icon-btn"
-            title="关闭当前终端会话"
-            aria-label="关闭终端会话"
+            title={t("关闭当前终端会话")}
+            aria-label={t("关闭终端会话")}
             onClick={closeFocused}
           >
             <TrashIcon size={14} />
@@ -274,8 +276,8 @@ export default function ProjectTerminal({
           <button
             type="button"
             className="icon-btn"
-            title="隐藏终端"
-            aria-label="隐藏终端"
+            title={t("隐藏终端")}
+            aria-label={t("隐藏终端")}
             onClick={onHide}
           >
             <CloseIcon size={14} />
@@ -326,6 +328,7 @@ export default function ProjectTerminal({
 }
 
 function TerminalSurface({ path, active }: { path: string; active: boolean }) {
+  useLocale();
   const surface = useRef<HTMLDivElement>(null);
   const terminal = useRef<Terminal>(null);
   const [generation, setGeneration] = useState(0);
@@ -383,7 +386,7 @@ function TerminalSurface({ path, active }: { path: string; active: boolean }) {
         id = undefined;
         term.options.disableStdin = true;
         term.writeln(
-          `\r\n终端已退出${event.code === null ? "" : `（${event.code}）`}`,
+          t("\r\n终端已退出{p0}", { p0: event.code === null ? "" : `（${event.code}）` }),
         );
         setStatus("closed");
       }
@@ -429,7 +432,7 @@ function TerminalSurface({ path, active }: { path: string; active: boolean }) {
       })
       .catch((error) => {
         if (disposed) return;
-        term.writeln(`无法打开终端 · ${String(error)}`);
+        term.writeln(t("无法打开终端 · {p0}", { p0: String(error) }));
         setStatus("closed");
       });
 
@@ -456,8 +459,8 @@ function TerminalSurface({ path, active }: { path: string; active: boolean }) {
         <button
           type="button"
           className="icon-btn terminal-restart"
-          title="重新启动终端"
-          aria-label="重新启动终端"
+          title={t("重新启动终端")}
+          aria-label={t("重新启动终端")}
           onClick={() => {
             setStatus("starting");
             setGeneration((value) => value + 1);

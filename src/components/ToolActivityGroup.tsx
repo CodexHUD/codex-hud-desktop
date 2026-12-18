@@ -1,3 +1,4 @@
+import { t, useLocale } from "../i18n";
 import { useEffect, useState } from "react";
 import {
   agentOf,
@@ -48,6 +49,7 @@ export function ToolActivityGroup({
   messages,
   ...props
 }: SharedProps & { messages: GroupMessage[] }) {
+  useLocale();
   const [expanded, setExpanded] = useState(props.visibility === "expanded");
   useEffect(
     () => setExpanded(props.visibility === "expanded"),
@@ -76,13 +78,13 @@ export function ToolActivityGroup({
           />
           <strong>
             {agent && `${agentOf(agent).name} · `}
-            {messages.length} 项工具活动
+            {messages.length} {t("项工具活动")}
           </strong>
           {running > 0 && (
-            <span className="tool-status is-running">{running} 项进行中</span>
+            <span className="tool-status is-running">{running} {t("项进行中")}</span>
           )}
           {failed > 0 && (
-            <span className="tool-status is-failed">{failed} 项失败</span>
+            <span className="tool-status is-failed">{failed} {t("项失败")}</span>
           )}
         </button>
       )}
@@ -102,6 +104,7 @@ function ToolActivityRow({
   loadText,
   notify,
 }: SharedProps & { message: GroupMessage }) {
+  useLocale();
   const [expanded, setExpanded] = useState(visibility === "expanded");
   const [fullText, setFullText] = useState<string>();
   const [loading, setLoading] = useState(false);
@@ -110,7 +113,7 @@ function ToolActivityRow({
   const detail = activity?.detail;
   const presentation = tools[activity?.kind ?? "tool"];
   const title =
-    activity?.title ?? message.text.split("\n", 1)[0]?.trim() ?? "工具活动";
+    activity?.title ?? message.text.split("\n", 1)[0]?.trim() ?? t("工具活动");
   const output = fullText ?? message.text;
   const time = formatTimeByPreference(message.createdAt, timestampFormat);
   const readOutput = async () => (await loadText(message.id)).text;
@@ -118,9 +121,9 @@ function ToolActivityRow({
   async function copy(value: string | (() => Promise<string>)) {
     try {
       await copyChatText(value);
-      notify("已复制到剪贴板", "success");
+      notify(t("已复制到剪贴板"), "success");
     } catch {
-      notify("复制失败", "error");
+      notify(t("复制失败"), "error");
     }
   }
 
@@ -136,7 +139,7 @@ function ToolActivityRow({
   }
 
   return (
-    <article className="message tool" aria-label="工具活动">
+    <article className="message tool" aria-label={t("工具活动")}>
       <div className="message-tool-bar">
         <button
           type="button"
@@ -150,24 +153,24 @@ function ToolActivityRow({
             className={`ws-chevron ${expanded ? "is-open" : ""}`}
           />
           <presentation.Icon size={14} />
-          <span className="tool-category">{presentation.label}</span>
+          <span className="tool-category">{t(presentation.label)}</span>
           <span
             className={`tool-preview${activity?.kind === "command" ? " is-command" : ""}`}
           >
-            {title || "工具活动"}
+            {title || t("工具活动")}
           </span>
         </button>
         {activity && (
           <span className={`tool-status is-${activity.status}`}>
-            {statusLabel[activity.status]}
+            {t(statusLabel[activity.status])}
           </span>
         )}
         {output && (
           <button
             type="button"
             className="msg-act-btn"
-            title="复制工具输出"
-            aria-label="复制工具输出"
+            title={t("复制工具输出")}
+            aria-label={t("复制工具输出")}
             onClick={() => void copy(message.truncated ? readOutput : output)}
           >
             <CopyIcon size={13} />
@@ -182,8 +185,8 @@ function ToolActivityRow({
               <button
                 type="button"
                 className="msg-act-btn"
-                title="复制工具参数"
-                aria-label="复制工具参数"
+                title={t("复制工具参数")}
+                aria-label={t("复制工具参数")}
                 onClick={() => void copy(detail)}
               >
                 <CopyIcon size={13} />
@@ -195,12 +198,12 @@ function ToolActivityRow({
           ) : (
             <p className="tool-empty">
               {activity?.status === "running"
-                ? "等待工具输出…"
-                : "暂无文本输出"}
+                ? t("等待工具输出…")
+                : t("暂无文本输出")}
             </p>
           )}
           {activity?.outputLimited && (
-            <p className="tool-empty">输出过长，已截断末尾。</p>
+            <p className="tool-empty">{t("输出过长，已截断末尾。")}</p>
           )}
           <div className="tool-details-footer">
             <time dateTime={new Date(message.createdAt).toISOString()}>
@@ -214,7 +217,7 @@ function ToolActivityRow({
               </span>
             )}
             {activity?.exitCode !== undefined && (
-              <span>退出码 {activity.exitCode}</span>
+              <span>{t("退出码")} {activity.exitCode}</span>
             )}
             {message.truncated && (
               <button
@@ -226,7 +229,7 @@ function ToolActivityRow({
                   else setFullText(undefined);
                 }}
               >
-                {fullText === undefined ? "展开工具输出" : "收起长输出"}
+                {fullText === undefined ? t("展开工具输出") : t("收起长输出")}
               </button>
             )}
           </div>

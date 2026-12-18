@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import {
   memo,
   useCallback,
@@ -217,7 +218,7 @@ export const TurnNavigator = memo(function TurnNavigator({
   return (
     <nav
       className="turn-nav-frame"
-      aria-label="对话上下文刻度导航"
+      aria-label={t("对话上下文刻度导航")}
       data-previewing={highlightedTurn !== null ? "" : undefined}
       data-scrubbing={scrubbing ? "" : undefined}
       onPointerLeave={() => {
@@ -254,7 +255,7 @@ export const TurnNavigator = memo(function TurnNavigator({
                 }`}
                 style={{ top: RAIL_INSET_PX + idx * TURN_SPACING_PX }}
                 data-neighbor-distance={neighborDistance}
-                aria-label={`跳转到第 ${idx + 1} 轮对话`}
+                aria-label={t("跳转到第 {p0} 轮对话", { p0: idx + 1 })}
                 aria-current={isActive ? "true" : undefined}
                 onFocus={() => setFocusedTurn(idx)}
                 onBlur={() => setFocusedTurn((prev) => (prev === idx ? null : prev))}
@@ -280,7 +281,7 @@ export const TurnNavigator = memo(function TurnNavigator({
           }
         >
           <div className="turn-nav-preview-prompt">
-            {previewItem.prompt || `第 ${previewItem.turn + 1} 轮对话`}
+            {previewItem.prompt || t("第 {p0} 轮对话", { p0: previewItem.turn + 1 })}
           </div>
           {previewItem.response && (
             <div className="turn-nav-preview-response">

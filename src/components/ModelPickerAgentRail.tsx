@@ -1,3 +1,4 @@
+import { t, useLocale } from "../i18n";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { agentId, type AgentId } from "@codexhud/contracts";
 import { PlusIcon, StarIcon } from "../icons";
@@ -48,6 +49,7 @@ export function ModelPickerAgentRail({
   onManage: () => void;
   mark: (id: AgentId) => ReactNode;
 }) {
+  useLocale();
   const [savedOrder, setSavedOrder] = useState(loadOrder);
   const [dragging, setDragging] = useState<AgentId>();
   const [drop, setDrop] = useState<DropTarget>();
@@ -143,11 +145,11 @@ export function ModelPickerAgentRail({
   }
 
   return (
-    <div className="model-picker-rail" role="group" aria-label="按 Agent 浏览">
+    <div className="model-picker-rail" role="group" aria-label={t("按 Agent 浏览")}>
       <button
         type="button"
-        title="收藏模型"
-        aria-label="收藏模型"
+        title={t("收藏模型")}
+        aria-label={t("收藏模型")}
         aria-pressed={scope === "favorites"}
         onClick={() => onBrowse("favorites")}
       >
@@ -192,7 +194,7 @@ export function ModelPickerAgentRail({
             type="button"
             key={agent.id}
             data-agent-id={agent.id}
-            title={agent.name + " · 拖动排序"}
+            title={agent.name + t(" · 拖动排序")}
             aria-label={agent.name}
             aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
             aria-pressed={scope === agent.id}
@@ -245,8 +247,8 @@ export function ModelPickerAgentRail({
       </div>
       <button
         type="button"
-        title="管理 Agent"
-        aria-label="管理 Agent"
+        title={t("管理 Agent")}
+        aria-label={t("管理 Agent")}
         onClick={onManage}
       >
         <PlusIcon size={16} />

@@ -41,6 +41,7 @@ import {
   type DiffLayoutMode,
   type EffortDisplayMode,
   type IslandProgressEffect,
+  type LocalePreference,
   type ProjectSortOrder,
   type SendShortcutMode,
   type ShortcutCommandId,
@@ -49,6 +50,7 @@ import {
   type TimeFormatPreset,
   type ToolCallVisibility,
 } from "../preferences";
+import { LOCALE_OPTIONS, t, useLocale } from "../i18n";
 
 export type SettingsSectionId =
   | "general"
@@ -78,7 +80,7 @@ export const SETTINGS_SECTIONS: SectionMeta[] = [
     description: "灵动岛行为、提醒通知、时间格式与侧边栏组织方式。",
     group: "偏好配置",
     icon: SlidersIcon,
-    keywords: "常规 灵动岛 开机 启动 自启 贴边 拖动 位置 通知 提醒 时间 侧边栏 分组 排序 working shelf",
+    keywords: "常规 语言 国际化 language locale i18n 灵动岛 开机 启动 自启 贴边 拖动 位置 通知 提醒 时间 侧边栏 分组 排序 working shelf",
   },
   {
     id: "appearance",
@@ -204,6 +206,7 @@ export function SettingsCenter({
   renderDevicesPanel,
   renderUsagePanel,
 }: SettingsCenterProps) {
+  useLocale();
   const [navSearch, setNavSearch] = useState("");
   const [kbSearch, setKbSearch] = useState("");
   const [islandAutostart, setIslandAutostart] = useState(false);
@@ -232,12 +235,12 @@ export function SettingsCenter({
       const next = await invoke<boolean>("island_autostart_set", { enabled });
       setIslandAutostart(Boolean(next));
       onNotify(
-        next ? "已开启灵动岛独立开机自动启动" : "已关闭灵动岛开机自动启动",
+        next ? t("已开启灵动岛独立开机自动启动") : t("已关闭灵动岛开机自动启动"),
         "success",
       );
     } catch (err) {
       onNotify(
-        err instanceof Error ? err.message : "更新灵动岛开机启动失败",
+        err instanceof Error ? err.message : t("更新灵动岛开机启动失败"),
         "error",
       );
     } finally {
@@ -248,10 +251,10 @@ export function SettingsCenter({
   async function handleResetIslandPosition() {
     try {
       await invoke("island_reset_position");
-      onNotify("已重置灵动岛到屏幕顶部居中位置", "success");
+      onNotify(t("已重置灵动岛到屏幕顶部居中位置"), "success");
     } catch (err) {
       onNotify(
-        err instanceof Error ? err.message : "重置灵动岛位置失败",
+        err instanceof Error ? err.message : t("重置灵动岛位置失败"),
         "error",
       );
     }
@@ -295,7 +298,7 @@ export function SettingsCenter({
       if (combo) {
         onUpdateKeybinding(recordingKb, combo);
         setRecordingKb(null);
-        onNotify(`已更新快捷键为 ${formatShortcut(combo)}`, "success");
+        onNotify(t("已更新快捷键为 {p0}", { p0: formatShortcut(combo) }), "success");
       }
     };
     window.addEventListener("keydown", onKeyDown, true);
@@ -306,7 +309,7 @@ export function SettingsCenter({
     const q = navSearch.trim().toLocaleLowerCase();
     if (!q) return SETTINGS_SECTIONS;
     return SETTINGS_SECTIONS.filter((sec) =>
-      `${sec.title} ${sec.description} ${sec.keywords}`
+      `${t(sec.title)} ${t(sec.description)} ${sec.title} ${sec.description} ${sec.keywords}`
         .toLocaleLowerCase()
         .includes(q),
     );
@@ -329,9 +332,9 @@ export function SettingsCenter({
   const handleCopyText = async (text: string, label: string) => {
     try {
       await navigator.clipboard.writeText(text);
-      onNotify(`已复制${label}`, "success");
+      onNotify(t("已复制{p0}", { p0: label }), "success");
     } catch {
-      onNotify("复制失败，请检查剪贴板权限", "error");
+      onNotify(t("复制失败，请检查剪贴板权限"), "error");
     }
   };
 
@@ -345,7 +348,7 @@ export function SettingsCenter({
       null,
       2,
     );
-    await handleCopyText(payload, "配置 JSON 到剪贴板");
+    await handleCopyText(payload, t("配置 JSON 到剪贴板"));
   };
 
   const handleDesktopNotifToggle = async (enabled: boolean) => {
@@ -354,7 +357,7 @@ export function SettingsCenter({
         try {
           const perm = await Notification.requestPermission();
           if (perm !== "granted") {
-            onNotify("系统未授予桌面通知权限", "error");
+            onNotify(t("系统未授予桌面通知权限"), "error");
             onUpdatePrefs({ desktopNotifications: false });
             return;
           }
@@ -362,7 +365,7 @@ export function SettingsCenter({
           // 忽略权限请求异常
         }
       } else if (Notification.permission === "denied") {
-        onNotify("桌面通知权限已被系统禁用，请在系统设置中开启", "error");
+        onNotify(t("桌面通知权限已被系统禁用，请在系统设置中开启"), "error");
         onUpdatePrefs({ desktopNotifications: false });
         return;
       }
@@ -373,14 +376,14 @@ export function SettingsCenter({
   return (
     <div className="settings-shell">
       {/* 左侧可搜索分组导航（复刻 t3code SettingsSidebarNav） */}
-      <aside className="settings-nav-rail" aria-label="设置分组导航">
+      <aside className="settings-nav-rail" aria-label={t("设置分组导航")}>
         <div className="settings-nav-search">
           <SearchIcon size={13} className="settings-nav-search-icon" />
           <input
             ref={searchRef}
             type="search"
-            placeholder="搜索设置…"
-            aria-label="搜索设置项"
+            placeholder={t("搜索设置…")}
+            aria-label={t("搜索设置项")}
             value={navSearch}
             onChange={(e) => setNavSearch(e.target.value)}
           />
@@ -389,11 +392,11 @@ export function SettingsCenter({
 
         <nav className="settings-nav-groups">
           {!groupedSections.length ? (
-            <div className="settings-nav-empty">无匹配设置项</div>
+            <div className="settings-nav-empty">{t("无匹配设置项")}</div>
           ) : (
             groupedSections.map(({ group, items }) => (
               <div className="settings-nav-group" key={group}>
-                <div className="settings-nav-group-label">{group}</div>
+                <div className="settings-nav-group-label">{t(group)}</div>
                 {items.map((sec) => {
                   const Icon = sec.icon;
                   const active = sec.id === activeSection;
@@ -406,7 +409,7 @@ export function SettingsCenter({
                       onClick={() => onSelectSection(sec.id)}
                     >
                       <Icon size={14} />
-                      <span>{sec.title}</span>
+                      <span>{t(sec.title)}</span>
                     </button>
                   );
                 })}
@@ -422,12 +425,12 @@ export function SettingsCenter({
             disabled={modifiedCount === 0}
             onClick={() => {
               onResetPrefs();
-              onNotify("已恢复全部默认偏好设置", "info");
+              onNotify(t("已恢复全部默认偏好设置"), "info");
             }}
           >
             <RotateCcwIcon size={13} />
             <span>
-              恢复默认设置{modifiedCount > 0 ? ` (${modifiedCount})` : ""}
+              {t("恢复默认设置")}{modifiedCount > 0 ? ` (${modifiedCount})` : ""}
             </span>
           </button>
         </div>
@@ -437,17 +440,17 @@ export function SettingsCenter({
       <div className="settings-content-pane">
         <div className="settings-pane-header">
           <div>
-            <h2>{currentMeta.title}</h2>
-            <p>{currentMeta.description}</p>
+            <h2>{t(currentMeta.title)}</h2>
+            <p>{t(currentMeta.description)}</p>
           </div>
           <button
             type="button"
             className="ghost"
             onClick={onClose}
-            title="返回工作台"
+            title={t("返回工作台")}
           >
             <CloseIcon size={13} />
-            返回聊天
+            {t("返回聊天")}
           </button>
         </div>
 
@@ -456,13 +459,44 @@ export function SettingsCenter({
           <div className="settings-scroll">
             <div className="settings-container">
               <div className="settings-group-block">
-                <h3 className="settings-subhead">灵动岛与工作台</h3>
+                <h3 className="settings-subhead">{t("语言与地区")}</h3>
                 <div className="settings-list">
                   <div className="setting-row">
                     <div className="setting-name">
-                      <b>桌面灵动岛</b>
+                      <b>{t("界面语言")}</b>
                       <small>
-                        常驻屏幕边缘显示 Agent 状态、剩余额度与快捷审批；鼠标长按可拖动并自动贴边记忆位置，关闭主窗口不影响灵动岛使用。
+                        {t("切换主窗口与桌面灵动岛的显示语言，支持跟随系统或手动指定。")}
+                      </small>
+                    </div>
+                    <div className="segmented-group" style={{ flexWrap: "wrap" }}>
+                      {LOCALE_OPTIONS.map((opt) => (
+                        <button
+                          type="button"
+                          key={opt.id}
+                          aria-pressed={prefs.locale === opt.id}
+                          className={`segmented-btn ${
+                            prefs.locale === opt.id ? "chosen" : ""
+                          }`}
+                          onClick={() =>
+                            onUpdatePrefs({ locale: opt.id as LocalePreference })
+                          }
+                        >
+                          {opt.id === "system" ? t("跟随系统") : opt.nativeLabel}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="settings-group-block">
+                <h3 className="settings-subhead">{t("灵动岛与工作台")}</h3>
+                <div className="settings-list">
+                  <div className="setting-row">
+                    <div className="setting-name">
+                      <b>{t("桌面灵动岛")}</b>
+                      <small>
+                        {t("常驻屏幕边缘显示 Agent 状态、剩余额度与快捷审批；鼠标长按可拖动并自动贴边记忆位置，关闭主窗口不影响灵动岛使用。")}
                       </small>
                     </div>
                     <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
@@ -470,13 +504,13 @@ export function SettingsCenter({
                         type="button"
                         className="btn-ghost"
                         onClick={() => void handleResetIslandPosition()}
-                        title="恢复灵动岛到屏幕顶部居中"
+                        title={t("恢复灵动岛到屏幕顶部居中")}
                       >
                         <RotateCcwIcon size={13} />
-                        重置位置
+                        {t("重置位置")}
                       </button>
                       {renderSwitch({
-                        name: "桌面灵动岛",
+                        name: t("桌面灵动岛"),
                         enabled: island,
                         change: onToggleIsland,
                       })}
@@ -485,13 +519,13 @@ export function SettingsCenter({
 
                   <div className="setting-row">
                     <div className="setting-name">
-                      <b>灵动岛开机自动启动</b>
+                      <b>{t("灵动岛开机自动启动")}</b>
                       <small>
-                        系统登录时独立在后台启动并显示灵动岛（不自动弹出主窗口），关闭主窗口后灵动岛仍继续独立工作。
+                        {t("系统登录时独立在后台启动并显示灵动岛（不自动弹出主窗口），关闭主窗口后灵动岛仍继续独立工作。")}
                       </small>
                     </div>
                     {renderSwitch({
-                      name: "灵动岛开机自动启动",
+                      name: t("灵动岛开机自动启动"),
                       enabled: islandAutostart,
                       pending: islandAutostartPending,
                       change: (v) => void handleToggleIslandAutostart(v),
@@ -500,17 +534,17 @@ export function SettingsCenter({
 
                   <div className="setting-row">
                     <div className="setting-name">
-                      <b>任务进度动效风格</b>
+                      <b>{t("任务进度动效风格")}</b>
                       <small>
-                        选择灵动岛任务卡片的背景动态进度效果：状态烟雾、量子噪点或液态涌浪。
+                        {t("选择灵动岛任务卡片的背景动态进度效果：状态烟雾、量子噪点或液态涌浪。")}
                       </small>
                     </div>
                     <div className="segmented-group">
                       {(
                         [
-                          { id: "stateSmoke", label: "状态烟雾" },
-                          { id: "dropField", label: "量子噪点" },
-                          { id: "sloshFlow", label: "液态涌浪" },
+                          { id: "stateSmoke", label: t("状态烟雾") },
+                          { id: "dropField", label: t("量子噪点") },
+                          { id: "sloshFlow", label: t("液态涌浪") },
                         ] as { id: IslandProgressEffect; label: string }[]
                       ).map((opt) => (
                         <button
@@ -534,13 +568,13 @@ export function SettingsCenter({
 
                   <div className="setting-row">
                     <div className="setting-name">
-                      <b>授权与任务消息自动弹出</b>
+                      <b>{t("授权与任务消息自动弹出")}</b>
                       <small>
-                        收到新的授权批准请求或关键任务提醒时，自动展开灵动岛消息栏并显示快捷批准按钮。
+                        {t("收到新的授权批准请求或关键任务提醒时，自动展开灵动岛消息栏并显示快捷批准按钮。")}
                       </small>
                     </div>
                     {renderSwitch({
-                      name: "授权与任务消息自动弹出",
+                      name: t("授权与任务消息自动弹出"),
                       enabled: prefs.islandAutoPopup,
                       change: (v) => onUpdatePrefs({ islandAutoPopup: v }),
                     })}
@@ -548,13 +582,13 @@ export function SettingsCenter({
 
                   <div className="setting-row">
                     <div className="setting-name">
-                      <b>应用内状态提示 (Toast)</b>
+                      <b>{t("应用内状态提示 (Toast)")}</b>
                       <small>
-                        显示会话、授权和订阅额度重置等应用内提示。
+                        {t("显示会话、授权和订阅额度重置等应用内提示。")}
                       </small>
                     </div>
                     {renderSwitch({
-                      name: "应用内状态提示",
+                      name: t("应用内状态提示"),
                       enabled: prefs.inAppNotifications,
                       change: (v) => onUpdatePrefs({ inAppNotifications: v }),
                     })}
@@ -562,13 +596,13 @@ export function SettingsCenter({
 
                   <div className="setting-row">
                     <div className="setting-name">
-                      <b>系统桌面通知</b>
+                      <b>{t("系统桌面通知")}</b>
                       <small>
-                        后台收到授权请求、任务错误或确认订阅额度重置时发送系统通知。
+                        {t("后台收到授权请求、任务错误或确认订阅额度重置时发送系统通知。")}
                       </small>
                     </div>
                     {renderSwitch({
-                      name: "系统桌面通知",
+                      name: t("系统桌面通知"),
                       enabled: prefs.desktopNotifications,
                       change: (v) => void handleDesktopNotifToggle(v),
                     })}
@@ -577,17 +611,17 @@ export function SettingsCenter({
               </div>
 
               <div className="settings-group-block">
-                <h3 className="settings-subhead">侧边栏与时间显示</h3>
+                <h3 className="settings-subhead">{t("侧边栏与时间显示")}</h3>
                 <div className="settings-list">
                   <div className="setting-row">
                     <div className="setting-name">
-                      <b>进行中置顶区 (Working Shelf)</b>
+                      <b>{t("进行中置顶区 (Working Shelf)")}</b>
                       <small>
-                        在侧边栏顶部置顶显示所有正在运行或等待授权的会话，方便跨项目盯盘。
+                        {t("在侧边栏顶部置顶显示所有正在运行或等待授权的会话，方便跨项目盯盘。")}
                       </small>
                     </div>
                     {renderSwitch({
-                      name: "进行中置顶区",
+                      name: t("进行中置顶区"),
                       enabled: prefs.sidebarWorkingShelf,
                       change: (v) => onUpdatePrefs({ sidebarWorkingShelf: v }),
                     })}
@@ -595,14 +629,14 @@ export function SettingsCenter({
 
                   <div className="setting-row">
                     <div className="setting-name">
-                      <b>侧边栏会话组织方式</b>
-                      <small>按项目目录树分组展示，或按最近活跃顺序平铺所有会话。</small>
+                      <b>{t("侧边栏会话组织方式")}</b>
+                      <small>{t("按项目目录树分组展示，或按最近活跃顺序平铺所有会话。")}</small>
                     </div>
                     <div className="segmented-group">
                       {(
                         [
-                          { id: "workspace", label: "项目树" },
-                          { id: "flat", label: "平铺列表" },
+                          { id: "workspace", label: t("项目树") },
+                          { id: "flat", label: t("平铺列表") },
                         ] as { id: SidebarGroupingMode; label: string }[]
                       ).map((opt) => (
                         <button
@@ -623,14 +657,14 @@ export function SettingsCenter({
 
                   <div className="setting-row">
                     <div className="setting-name">
-                      <b>项目排序方式</b>
-                      <small>控制侧边栏项目目录的默认排列顺序。</small>
+                      <b>{t("项目排序方式")}</b>
+                      <small>{t("控制侧边栏项目目录的默认排列顺序。")}</small>
                     </div>
                     <div className="segmented-group">
                       {(
                         [
-                          { id: "recent", label: "最近活跃" },
-                          { id: "name", label: "名称 A-Z" },
+                          { id: "recent", label: t("最近活跃") },
+                          { id: "name", label: t("名称 A-Z") },
                         ] as { id: ProjectSortOrder; label: string }[]
                       ).map((opt) => (
                         <button
@@ -651,15 +685,15 @@ export function SettingsCenter({
 
                   <div className="setting-row">
                     <div className="setting-name">
-                      <b>消息时间格式</b>
-                      <small>设置对话时间轴中消息时间戳的显示制式。</small>
+                      <b>{t("消息时间格式")}</b>
+                      <small>{t("设置对话时间轴中消息时间戳的显示制式。")}</small>
                     </div>
                     <div className="segmented-group">
                       {(
                         [
-                          { id: "24h", label: "24 小时" },
-                          { id: "12h", label: "12 小时" },
-                          { id: "system", label: "跟随系统" },
+                          { id: "24h", label: t("24 小时") },
+                          { id: "12h", label: t("12 小时") },
+                          { id: "system", label: t("跟随系统") },
                         ] as { id: TimeFormatPreset; label: string }[]
                       ).map((opt) => (
                         <button
@@ -688,22 +722,22 @@ export function SettingsCenter({
           <div className="settings-scroll">
             <div className="settings-container">
               <div className="settings-group-block">
-                <h3 className="settings-subhead">色彩主题</h3>
+                <h3 className="settings-subhead">{t("色彩主题")}</h3>
                 <div className="settings-list">
                   <div className="setting-row">
                     <div className="setting-name">
-                      <b>外观模式</b>
+                      <b>{t("外观模式")}</b>
                       <small>
-                        选择深色、浅色、跟随系统，或开启苹果 26 液态玻璃（主界面与灵动岛同步生效）。
+                        {t("选择深色、浅色、跟随系统，或开启苹果 26 液态玻璃（主界面与灵动岛同步生效）。")}
                       </small>
                     </div>
                     <div className="segmented-group">
                       {(
                         [
-                          { id: "system", label: "跟随系统" },
-                          { id: "dark", label: "深色", icon: MoonIcon },
-                          { id: "light", label: "浅色", icon: SunIcon },
-                          { id: "glass", label: "液态玻璃", icon: GlassIcon },
+                          { id: "system", label: t("跟随系统") },
+                          { id: "dark", label: t("深色"), icon: MoonIcon },
+                          { id: "light", label: t("浅色"), icon: SunIcon },
+                          { id: "glass", label: t("液态玻璃"), icon: GlassIcon },
                         ] as {
                           id: ThemePreference;
                           label: string;
@@ -733,9 +767,9 @@ export function SettingsCenter({
                     <>
                       <div className="setting-row">
                         <div className="setting-name">
-                          <b>灵动岛液态玻璃通透度</b>
+                          <b>{t("灵动岛液态玻璃通透度")}</b>
                           <small>
-                            调节顶部纯黑刘海向下方通透液态玻璃过渡的羽化比例（越高越通透）。
+                            {t("调节顶部纯黑刘海向下方通透液态玻璃过渡的羽化比例（越高越通透）。")}
                           </small>
                         </div>
                         <div className="range-control">
@@ -745,7 +779,7 @@ export function SettingsCenter({
                             max={80}
                             step={1}
                             value={Math.round(prefs.islandGlassDegree * 100)}
-                            aria-label="灵动岛液态玻璃通透度"
+                            aria-label={t("灵动岛液态玻璃通透度")}
                             onChange={(e) =>
                               onUpdatePrefs({
                                 islandGlassDegree: Number(e.target.value) / 100,
@@ -760,9 +794,9 @@ export function SettingsCenter({
 
                       <div className="setting-row">
                         <div className="setting-name">
-                          <b>液态玻璃暗度底色</b>
+                          <b>{t("液态玻璃暗度底色")}</b>
                           <small>
-                            控制玻璃底层黑色压暗强度，兼顾背景折射与文字可读性。
+                            {t("控制玻璃底层黑色压暗强度，兼顾背景折射与文字可读性。")}
                           </small>
                         </div>
                         <div className="range-control">
@@ -772,7 +806,7 @@ export function SettingsCenter({
                             max={55}
                             step={1}
                             value={Math.round(prefs.islandGlassTint * 100)}
-                            aria-label="液态玻璃暗度底色"
+                            aria-label={t("液态玻璃暗度底色")}
                             onChange={(e) =>
                               onUpdatePrefs({
                                 islandGlassTint: Number(e.target.value) / 100,
@@ -789,10 +823,10 @@ export function SettingsCenter({
 
                   <div className="setting-row">
                     <div className="setting-name">
-                      <b>全局强调色</b>
-                      <small>用于选中态、聚焦环、发送按钮与主操作高亮。</small>
+                      <b>{t("全局强调色")}</b>
+                      <small>{t("用于选中态、聚焦环、发送按钮与主操作高亮。")}</small>
                     </div>
-                    <div className="accent-swatches" role="radiogroup" aria-label="全局强调色">
+                    <div className="accent-swatches" role="radiogroup" aria-label={t("全局强调色")}>
                       {ACCENT_SWATCHES.map((sw) => {
                         const active = prefs.accent === sw.id;
                         return (
@@ -802,14 +836,14 @@ export function SettingsCenter({
                             role="radio"
                             aria-checked={active}
                             className={`accent-swatch ${active ? "is-active" : ""}`}
-                            title={sw.label}
+                            title={t(sw.label)}
                             onClick={() => onUpdatePrefs({ accent: sw.id })}
                           >
                             <span
                               className="accent-swatch-dot"
                               style={{ background: sw.dark }}
                             />
-                            <span>{sw.label}</span>
+                            <span>{t(sw.label)}</span>
                           </button>
                         );
                       })}
@@ -818,14 +852,14 @@ export function SettingsCenter({
 
                   <div className="setting-row">
                     <div className="setting-name">
-                      <b>界面对比度</b>
-                      <small>调整边框线条与文字层级的视觉对比强度。</small>
+                      <b>{t("界面对比度")}</b>
+                      <small>{t("调整边框线条与文字层级的视觉对比强度。")}</small>
                     </div>
                     <div className="segmented-group">
                       {[
-                        { val: 0, label: "柔和" },
-                        { val: 1, label: "标准" },
-                        { val: 2, label: "高对比" },
+                        { val: 0, label: t("柔和") },
+                        { val: 1, label: t("标准") },
+                        { val: 2, label: t("高对比") },
                       ].map((opt) => (
                         <button
                           type="button"
@@ -844,19 +878,19 @@ export function SettingsCenter({
               </div>
 
               <div className="settings-group-block">
-                <h3 className="settings-subhead">排版与布局</h3>
+                <h3 className="settings-subhead">{t("排版与布局")}</h3>
                 <div className="settings-list">
                   <div className="setting-row">
                     <div className="setting-name">
-                      <b>对话区阅读宽度</b>
-                      <small>控制消息流与输入卡片的最大水平宽度。</small>
+                      <b>{t("对话区阅读宽度")}</b>
+                      <small>{t("控制消息流与输入卡片的最大水平宽度。")}</small>
                     </div>
                     <div className="segmented-group">
                       {(
                         [
-                          { id: "comfortable", label: "舒适 760px" },
-                          { id: "wide", label: "宽幅 960px" },
-                          { id: "full", label: "铺满全宽" },
+                          { id: "comfortable", label: t("舒适 760px") },
+                          { id: "wide", label: t("宽幅 960px") },
+                          { id: "full", label: t("铺满全宽") },
                         ] as { id: ChatWidthPreset; label: string }[]
                       ).map((opt) => (
                         <button
@@ -875,8 +909,8 @@ export function SettingsCenter({
 
                   <div className="setting-row">
                     <div className="setting-name">
-                      <b>界面正文字号</b>
-                      <small>调整消息文本与界面控件字体大小（当前 {prefs.fontSizeUi}px）。</small>
+                      <b>{t("界面正文字号")}</b>
+                      <small>{t("调整消息文本与界面控件字体大小（当前")} {prefs.fontSizeUi}px）。</small>
                     </div>
                     <div className="slider-control">
                       <input
@@ -897,8 +931,8 @@ export function SettingsCenter({
 
                   <div className="setting-row">
                     <div className="setting-name">
-                      <b>代码与 Diff 字号</b>
-                      <small>控制代码块、工具输出与代码对比字号（当前 {prefs.fontSizeCode}px）。</small>
+                      <b>{t("代码与 Diff 字号")}</b>
+                      <small>{t("控制代码块、工具输出与代码对比字号（当前")} {prefs.fontSizeCode}px）。</small>
                     </div>
                     <div className="slider-control">
                       <input
@@ -919,11 +953,11 @@ export function SettingsCenter({
 
                   <div className="setting-row">
                     <div className="setting-name">
-                      <b>减少动态效果</b>
-                      <small>关闭过渡动画与微动效以获得更即时的响应反馈。</small>
+                      <b>{t("减少动态效果")}</b>
+                      <small>{t("关闭过渡动画与微动效以获得更即时的响应反馈。")}</small>
                     </div>
                     {renderSwitch({
-                      name: "减少动态效果",
+                      name: t("减少动态效果"),
                       enabled: prefs.reduceMotion,
                       change: (v) => onUpdatePrefs({ reduceMotion: v }),
                     })}
@@ -939,18 +973,18 @@ export function SettingsCenter({
           <div className="settings-scroll">
             <div className="settings-container">
               <div className="settings-group-block">
-                <h3 className="settings-subhead">输入与发送</h3>
+                <h3 className="settings-subhead">{t("输入与发送")}</h3>
                 <div className="settings-list">
                   <div className="setting-row">
                     <div className="setting-name">
-                      <b>发送消息快捷键</b>
-                      <small>选择 Enter 直接发送（Shift+Enter 换行）或 ⌘/Ctrl+Enter 发送。</small>
+                      <b>{t("发送消息快捷键")}</b>
+                      <small>{t("选择 Enter 直接发送（Shift+Enter 换行）或 ⌘/Ctrl+Enter 发送。")}</small>
                     </div>
                     <div className="segmented-group">
                       {(
                         [
-                          { id: "enter", label: "↵ 直接发送" },
-                          { id: "mod-enter-only", label: "⌘/Ctrl+↵ 发送" },
+                          { id: "enter", label: t("↵ 直接发送") },
+                          { id: "mod-enter-only", label: t("⌘/Ctrl+↵ 发送") },
                         ] as { id: SendShortcutMode; label: string }[]
                       ).map((opt) => (
                         <button
@@ -972,11 +1006,11 @@ export function SettingsCenter({
 
                   <div className="setting-row">
                     <div className="setting-name">
-                      <b>启用斜杠指令 (/)</b>
-                      <small>在输入框开头键入 / 快速触发新建对话、清空草稿、打开 Git 变更与用量统计等命令。</small>
+                      <b>{t("启用斜杠指令 (/)")}</b>
+                      <small>{t("在输入框开头键入 / 快速触发新建对话、清空草稿、打开 Git 变更与用量统计等命令。")}</small>
                     </div>
                     {renderSwitch({
-                      name: "启用斜杠指令",
+                      name: t("启用斜杠指令"),
                       enabled: prefs.slashCommands,
                       change: (v) => onUpdatePrefs({ slashCommands: v }),
                     })}
@@ -984,11 +1018,11 @@ export function SettingsCenter({
 
                   <div className="setting-row">
                     <div className="setting-name">
-                      <b>按会话自动保存草稿</b>
-                      <small>切换会话或重启应用时自动保留尚未发送的输入内容。</small>
+                      <b>{t("按会话自动保存草稿")}</b>
+                      <small>{t("切换会话或重启应用时自动保留尚未发送的输入内容。")}</small>
                     </div>
                     {renderSwitch({
-                      name: "按会话自动保存草稿",
+                      name: t("按会话自动保存草稿"),
                       enabled: prefs.saveDrafts,
                       change: (v) => onUpdatePrefs({ saveDrafts: v }),
                     })}
@@ -997,15 +1031,15 @@ export function SettingsCenter({
               </div>
 
               <div className="settings-group-block">
-                <h3 className="settings-subhead">消息展示与悬浮指标</h3>
+                <h3 className="settings-subhead">{t("消息展示与悬浮指标")}</h3>
                 <div className="settings-list">
                   <div className="setting-row">
                     <div className="setting-name">
-                      <b>发送按钮左侧用量与余额小图表</b>
-                      <small>显示额度圆环、Token/费用迷你柱状图与上下文占用环，鼠标经过自动弹出详情。</small>
+                      <b>{t("发送按钮左侧用量与余额小图表")}</b>
+                      <small>{t("显示额度圆环、Token/费用迷你柱状图与上下文占用环，鼠标经过自动弹出详情。")}</small>
                     </div>
                     {renderSwitch({
-                      name: "发送按钮左侧用量小图表",
+                      name: t("发送按钮左侧用量小图表"),
                       enabled: prefs.showUsageDock,
                       change: (v) => onUpdatePrefs({ showUsageDock: v }),
                     })}
@@ -1013,15 +1047,15 @@ export function SettingsCenter({
 
                   <div className="setting-row">
                     <div className="setting-name">
-                      <b>工具输出默认展开策略</b>
-                      <small>控制聊天流中命令行/工具返回块默认展开、折叠或隐藏。</small>
+                      <b>{t("工具输出默认展开策略")}</b>
+                      <small>{t("控制聊天流中命令行/工具返回块默认展开、折叠或隐藏。")}</small>
                     </div>
                     <div className="segmented-group">
                       {(
                         [
-                          { id: "expanded", label: "默认展开" },
-                          { id: "collapsed", label: "默认折叠" },
-                          { id: "hidden", label: "隐藏工具块" },
+                          { id: "expanded", label: t("默认展开") },
+                          { id: "collapsed", label: t("默认折叠") },
+                          { id: "hidden", label: t("隐藏工具块") },
                         ] as { id: ToolCallVisibility; label: string }[]
                       ).map((opt) => (
                         <button
@@ -1042,14 +1076,14 @@ export function SettingsCenter({
 
                   <div className="setting-row">
                     <div className="setting-name">
-                      <b>推理强度标签样式</b>
-                      <small>在模型选择器中展示文字档位（低/中/高）或信号格强度。</small>
+                      <b>{t("推理强度标签样式")}</b>
+                      <small>{t("在模型选择器中展示文字档位（低/中/高）或信号格强度。")}</small>
                     </div>
                     <div className="segmented-group">
                       {(
                         [
-                          { id: "label", label: "文字档位" },
-                          { id: "bars", label: "简洁圆点" },
+                          { id: "label", label: t("文字档位") },
+                          { id: "bars", label: t("简洁圆点") },
                         ] as { id: EffortDisplayMode; label: string }[]
                       ).map((opt) => (
                         <button
@@ -1070,11 +1104,11 @@ export function SettingsCenter({
 
                   <div className="setting-row">
                     <div className="setting-name">
-                      <b>切换模型默认携带上下文交接</b>
-                      <small>在活跃会话切换模型或 Agent 时默认勾选携带对话摘要。</small>
+                      <b>{t("切换模型默认携带上下文交接")}</b>
+                      <small>{t("在活跃会话切换模型或 Agent 时默认勾选携带对话摘要。")}</small>
                     </div>
                     {renderSwitch({
-                      name: "默认携带上下文交接",
+                      name: t("默认携带上下文交接"),
                       enabled: prefs.autoHandoffContext,
                       change: (v) => onUpdatePrefs({ autoHandoffContext: v }),
                     })}
@@ -1092,14 +1126,14 @@ export function SettingsCenter({
               <div className="settings-list">
                 <div className="setting-row">
                   <div className="setting-name">
-                    <b>默认 Diff 对比布局</b>
-                    <small>在右侧 Git 变更面板中默认采用统一单栏（Unified）或左右双栏对比（Split）。</small>
+                    <b>{t("默认 Diff 对比布局")}</b>
+                    <small>{t("在右侧 Git 变更面板中默认采用统一单栏（Unified）或左右双栏对比（Split）。")}</small>
                   </div>
                   <div className="segmented-group">
                     {(
                       [
-                        { id: "unified", label: "统一单栏" },
-                        { id: "split", label: "双栏对比" },
+                        { id: "unified", label: t("统一单栏") },
+                        { id: "split", label: t("双栏对比") },
                       ] as { id: DiffLayoutMode; label: string }[]
                     ).map((opt) => (
                       <button
@@ -1118,11 +1152,11 @@ export function SettingsCenter({
 
                 <div className="setting-row">
                   <div className="setting-name">
-                    <b>长代码行自动折行</b>
-                    <small>开启后 Diff 面板不再产生水平滚动条，长行自动换行显示。</small>
+                    <b>{t("长代码行自动折行")}</b>
+                    <small>{t("开启后 Diff 面板不再产生水平滚动条，长行自动换行显示。")}</small>
                   </div>
                   {renderSwitch({
-                    name: "长代码行自动折行",
+                    name: t("长代码行自动折行"),
                     enabled: prefs.diffWordWrap,
                     change: (v) => onUpdatePrefs({ diffWordWrap: v }),
                   })}
@@ -1130,14 +1164,14 @@ export function SettingsCenter({
 
                 <div className="setting-row">
                   <div className="setting-name">
-                    <b>增删行配色方案</b>
-                    <small>提供传统红绿或蓝橙高区分度色盲友好配色。</small>
+                    <b>{t("增删行配色方案")}</b>
+                    <small>{t("提供传统红绿或蓝橙高区分度色盲友好配色。")}</small>
                   </div>
                   <div className="segmented-group">
                     {(
                       [
-                        { id: "classic", label: "经典绿 / 红" },
-                        { id: "colorblind", label: "蓝 / 橙友好" },
+                        { id: "classic", label: t("经典绿 / 红") },
+                        { id: "colorblind", label: t("蓝 / 橙友好") },
                       ] as { id: DiffColorScheme; label: string }[]
                     ).map((opt) => (
                       <button
@@ -1169,13 +1203,13 @@ export function SettingsCenter({
                   <SearchIcon size={13} className="settings-nav-search-icon" />
                   <input
                     type="search"
-                    placeholder="筛选快捷键命令…"
+                    placeholder={t("筛选快捷键命令…")}
                     value={kbSearch}
                     onChange={(e) => setKbSearch(e.target.value)}
                   />
                 </div>
                 <small className="muted">
-                  点击任意按键胶囊后按下新组合键即可录制，按 Esc 取消。
+                  {t("点击任意按键胶囊后按下新组合键即可录制，按 Esc 取消。")}
                 </small>
               </div>
 
@@ -1183,7 +1217,7 @@ export function SettingsCenter({
                 {KEYBINDING_META.filter((item) => {
                   const q = kbSearch.trim().toLocaleLowerCase();
                   if (!q) return true;
-                  return `${item.label} ${item.description} ${item.group}`
+                  return `${t(item.label)} ${t(item.description)} ${t(item.group)} ${item.label} ${item.description} ${item.group}`
                     .toLocaleLowerCase()
                     .includes(q);
                 }).map((item) => {
@@ -1195,10 +1229,10 @@ export function SettingsCenter({
                     <div className="setting-row" key={item.id}>
                       <div className="setting-name">
                         <b>
-                          {item.label}
-                          <span className="kb-group-tag">{item.group}</span>
+                          {t(item.label)}
+                          <span className="kb-group-tag">{t(item.group)}</span>
                         </b>
-                        <small>{item.description}</small>
+                        <small>{t(item.description)}</small>
                       </div>
                       <div className="actions">
                         <button
@@ -1209,15 +1243,15 @@ export function SettingsCenter({
                           }
                         >
                           {isRecording
-                            ? "请按下组合键…"
+                            ? t("请按下组合键…")
                             : formatShortcut(currentCombo)}
                         </button>
                         {!isDefault && (
                           <button
                             type="button"
                             className="icon-btn"
-                            title="恢复此项默认快捷键"
-                            aria-label={`恢复 ${item.label} 默认快捷键`}
+                            title={t("恢复此项默认快捷键")}
+                            aria-label={t("恢复 {p0} 默认快捷键", { p0: t(item.label) })}
                             onClick={() =>
                               onUpdateKeybinding(
                                 item.id,
@@ -1243,8 +1277,8 @@ export function SettingsCenter({
             <div className="settings-container">
               <div className="settings-head">
                 <div>
-                  <h3>工作目录列表 ({state.workspaces.length})</h3>
-                  <p>所有在工作台注册的本地项目目录，点击即可快速切换并开启新会话。</p>
+                  <h3>{t("工作目录列表 (")}{state.workspaces.length})</h3>
+                  <p>{t("所有在工作台注册的本地项目目录，点击即可快速切换并开启新会话。")}</p>
                 </div>
                 <button
                   type="button"
@@ -1252,13 +1286,13 @@ export function SettingsCenter({
                   onClick={() => void onAddDirectory()}
                 >
                   <PlusIcon size={13} />
-                  添加项目目录
+                  {t("添加项目目录")}
                 </button>
               </div>
 
               {!state.workspaces.length ? (
                 <div className="settings-card">
-                  <p className="muted">尚未添加任何本地项目目录。</p>
+                  <p className="muted">{t("尚未添加任何本地项目目录。")}</p>
                 </div>
               ) : (
                 <div className="settings-list">
@@ -1276,24 +1310,24 @@ export function SettingsCenter({
                           <b>
                             {ws.name}
                             {isCurrent && (
-                              <span className="agent-auth ready">当前目录</span>
+                              <span className="agent-auth ready">{t("当前目录")}</span>
                             )}
                           </b>
                           <small className="mono-path" title={ws.path}>
                             {ws.path}
                           </small>
                           <small>
-                            {sessionCount} 个会话 · {groupCount} 个群聊
+                            {sessionCount} {t("个会话 ·")} {groupCount} {t("个群聊")}
                           </small>
                         </div>
                         <div className="actions">
                           <button
                             type="button"
                             className="icon-btn"
-                            title="复制目录路径"
-                            aria-label={`复制 ${ws.name} 路径`}
+                            title={t("复制目录路径")}
+                            aria-label={t("复制 {p0} 路径", { p0: ws.name })}
                             onClick={() =>
-                              void handleCopyText(ws.path, "项目路径")
+                              void handleCopyText(ws.path, t("项目路径"))
                             }
                           >
                             <CopyIcon size={13} />
@@ -1302,7 +1336,7 @@ export function SettingsCenter({
                             type="button"
                             onClick={() => onOpenWorkspaceChat(ws.id)}
                           >
-                            打开并新聊
+                            {t("打开并新聊")}
                           </button>
                         </div>
                       </div>
@@ -1330,34 +1364,34 @@ export function SettingsCenter({
               <div className="settings-card about-card">
                 <div className="about-kv-grid">
                   <div className="about-kv">
-                    <span>应用名称</span>
+                    <span>{t("应用名称")}</span>
                     <strong>CodexHUD Desktop</strong>
                   </div>
                   <div className="about-kv">
-                    <span>本机运行时</span>
+                    <span>{t("本机运行时")}</span>
                     <strong>
-                      {connectionError ? "断开 / 异常" : "运行正常 (Tauri IPC)"}
+                      {connectionError ? t("断开 / 异常") : t("运行正常 (Tauri IPC)")}
                     </strong>
                   </div>
                   <div className="about-kv">
-                    <span>已注册项目目录</span>
+                    <span>{t("已注册项目目录")}</span>
                     <strong>{state.workspaces.length}</strong>
                   </div>
                   <div className="about-kv">
-                    <span>历史会话 / 群聊</span>
+                    <span>{t("历史会话 / 群聊")}</span>
                     <strong>
                       {state.sessions.length} / {state.groups.length}
                     </strong>
                   </div>
                   <div className="about-kv">
-                    <span>已启用 Agent</span>
+                    <span>{t("已启用 Agent")}</span>
                     <strong>
                       {state.agents.filter((a) => a.enabled).length} /{" "}
                       {state.agents.length}
                     </strong>
                   </div>
                   <div className="about-kv">
-                    <span>待处理审批</span>
+                    <span>{t("待处理审批")}</span>
                     <strong>{state.approvals.length}</strong>
                   </div>
                 </div>
@@ -1366,31 +1400,31 @@ export function SettingsCenter({
               <div className="settings-list">
                 <div className="setting-row">
                   <div className="setting-name">
-                    <b>导出当前偏好配置</b>
-                    <small>将外观、编辑器、Diff 与快捷键配置以 JSON 格式复制到剪贴板。</small>
+                    <b>{t("导出当前偏好配置")}</b>
+                    <small>{t("将外观、编辑器、Diff 与快捷键配置以 JSON 格式复制到剪贴板。")}</small>
                   </div>
                   <button
                     type="button"
                     onClick={() => void handleExportConfig()}
                   >
                     <CopyIcon size={13} />
-                    复制配置 JSON
+                    {t("复制配置 JSON")}
                   </button>
                 </div>
 
                 <div className="setting-row">
                   <div className="setting-name">
-                    <b>清除已保存的会话草稿</b>
-                    <small>清空本地缓存的未发送草稿，不会影响已有的历史对话记录。</small>
+                    <b>{t("清除已保存的会话草稿")}</b>
+                    <small>{t("清空本地缓存的未发送草稿，不会影响已有的历史对话记录。")}</small>
                   </div>
                   <button
                     type="button"
                     onClick={() => {
                       onClearDrafts();
-                      onNotify("已清空本地会话草稿缓存", "info");
+                      onNotify(t("已清空本地会话草稿缓存"), "info");
                     }}
                   >
-                    清空草稿
+                    {t("清空草稿")}
                   </button>
                 </div>
               </div>

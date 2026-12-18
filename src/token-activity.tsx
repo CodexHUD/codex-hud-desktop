@@ -1,3 +1,4 @@
+import { t, useLocale } from "./i18n";
 import {
   useEffect,
   useId,
@@ -115,6 +116,7 @@ function TokenWave({
   select: (index?: number) => void;
   rangeLabel: string;
 }) {
+  useLocale();
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const surface = canvas.current;
@@ -161,7 +163,7 @@ function TokenWave({
       height={58}
       className="token-wave"
       role="img"
-      aria-label={rangeLabel + "输入与输出 Token 趋势"}
+      aria-label={rangeLabel + t("输入与输出 Token 趋势")}
       onPointerMove={(event) => {
         const bounds = event.currentTarget.getBoundingClientRect();
         const portion = Math.min(
@@ -194,6 +196,7 @@ export function TokenActivityCard({
   showRangeLabel?: boolean;
   children: ReactNode;
 }) {
+  useLocale();
   const card = useRef<HTMLElement>(null);
   const tip = useRef<HTMLDivElement>(null);
   const tipId = useId();
@@ -220,7 +223,7 @@ export function TokenActivityCard({
     };
   }, [agent, history]);
   const recorded = agentBuckets.length > 0;
-  const rangeLabel = usageRangeLabel[history?.range ?? "24h"];
+  const rangeLabel = t(usageRangeLabel[history?.range ?? "24h"]);
   const period =
     index !== undefined && history
       ? history.start + index * history.interval
@@ -310,10 +313,10 @@ export function TokenActivityCard({
         ) : (
           <span>
             {history === undefined
-              ? "读取用量趋势…"
+              ? t("读取用量趋势…")
               : history === null
-                ? "暂无法读取近期用量"
-                : "暂无近期用量"}
+                ? t("暂无法读取近期用量")
+                : t("暂无近期用量")}
           </span>
         )}
       </div>
@@ -325,12 +328,12 @@ export function TokenActivityCard({
             ref={tip}
             role="tooltip"
           >
-            <strong>{name} · Token 用量</strong>
+            <strong>{name} {t("· Token 用量")}</strong>
             <table>
               <thead>
                 <tr>
-                  <th scope="col" aria-label="用量类型" />
-                  <th scope="col">本机累计</th>
+                  <th scope="col" aria-label={t("用量类型")} />
+                  <th scope="col">{t("本机累计")}</th>
                   <th scope="col">
                     {period === undefined ? rangeLabel : hour.format(period)}
                   </th>
@@ -338,7 +341,7 @@ export function TokenActivityCard({
               </thead>
               <tbody>
                 <tr>
-                  <th scope="row">总量</th>
+                  <th scope="row">{t("总量")}</th>
                   <td>{format(total(totals))}</td>
                   <td>{format(total(recent))}</td>
                 </tr>
@@ -351,7 +354,7 @@ export function TokenActivityCard({
                   )
                   .map(({ id, label }) => (
                     <tr key={id}>
-                      <th scope="row">{label}</th>
+                      <th scope="row">{t(label)}</th>
                       <td>{format(totals?.[id])}</td>
                       <td>{format(recent?.[id])}</td>
                     </tr>
@@ -360,7 +363,7 @@ export function TokenActivityCard({
             </table>
             {!recent && (
               <small>
-                {period === undefined ? "暂无近期记录" : "该时段暂无记录"}
+                {period === undefined ? t("暂无近期记录") : t("该时段暂无记录")}
               </small>
             )}
           </div>,

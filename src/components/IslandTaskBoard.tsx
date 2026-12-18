@@ -1,3 +1,4 @@
+import { t, useLocale } from "../i18n";
 import {
   useLayoutEffect,
   useMemo,
@@ -96,18 +97,18 @@ export function buildIslandTasks(params: {
     let statusLabel: string;
     if (approval || session.status === "waiting") {
       visualState = "awaitingConfirmation";
-      statusLabel = "待批准";
+      statusLabel = t("待批准");
     } else if (session.status === "running") {
       // 区分刚启动（思考中）与持续执行（工作中）
       const runningSec = Math.max(0, (now - session.updatedAt) / 1000);
       visualState = runningSec < 8 ? "thinking" : "working";
-      statusLabel = visualState === "thinking" ? "思考中" : "工作中";
+      statusLabel = visualState === "thinking" ? t("思考中") : t("工作中");
     } else if (session.status === "failed") {
       visualState = "error";
-      statusLabel = "失败";
+      statusLabel = t("失败");
     } else {
       visualState = "completed";
-      statusLabel = "已完成";
+      statusLabel = t("已完成");
     }
 
     const agentInfo = agentMap.get(session.agent);
@@ -141,7 +142,7 @@ export function buildIslandTasks(params: {
       id: ap.session,
       workspace: "",
       agent: ap.agent,
-      title: `${agentOf(ap.agent).name} 授权请求`,
+      title: t("{p0} 授权请求", { p0: agentOf(ap.agent).name }),
       status: "waiting",
       updatedAt: now,
     };
@@ -151,7 +152,7 @@ export function buildIslandTasks(params: {
       agentInfo,
       workspaceName: "",
       visualState: "awaitingConfirmation",
-      statusLabel: "待批准",
+      statusLabel: t("待批准"),
       detailText: ap.summary,
       modelLabel: agentOf(ap.agent).name,
       durationLabel: "<1m",
@@ -184,12 +185,12 @@ export function buildIslandTasks(params: {
             : "completed";
     const statusLabel =
       visualState === "thinking"
-        ? "思考中"
+        ? t("思考中")
         : visualState === "working"
-          ? "工作中"
+          ? t("工作中")
           : visualState === "error"
-            ? "失败"
-            : "已完成";
+            ? t("失败")
+            : t("已完成");
     const agentInfo = agentMap.get(nt.agent);
     const pseudoSession: Session = {
       id: nt.id,
@@ -262,7 +263,7 @@ export function IslandTaskList({
   collectingActive = false,
   recycleTargetRef,
   maxVisible = 12,
-  emptyText = "等待任务开始",
+  emptyText = t("等待任务开始"),
 }: {
   tasks: IslandTaskItem[];
   effect: IslandProgressEffect;
@@ -278,6 +279,7 @@ export function IslandTaskList({
   maxVisible?: number;
   emptyText?: string;
 }) {
+  useLocale();
   const [busyApprovalId, setBusyApprovalId] = useState<string | null>(null);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -333,7 +335,7 @@ export function IslandTaskList({
   let collectingIndex = 0;
 
   return (
-    <div className="island-task-list" role="list" aria-label="任务消息列表">
+    <div className="island-task-list" role="list" aria-label={t("任务消息列表")}>
       {visibleTasks.map((task) => {
         const isCollecting = Boolean(collectingIds?.has(task.id));
         const collectDelayMs = isCollecting ? collectingIndex++ * 55 : 0;
@@ -439,8 +441,8 @@ export function IslandTaskList({
                       <button
                         type="button"
                         className="island-task-clear-btn"
-                        title="隐藏此任务"
-                        aria-label="隐藏此任务"
+                        title={t("隐藏此任务")}
+                        aria-label={t("隐藏此任务")}
                         onClick={(e) => {
                           e.stopPropagation();
                           onDismissTask(task.id);
@@ -493,17 +495,17 @@ export function IslandTaskList({
                         disabled={isBusy}
                         onClick={(e) => void handleDecision(e, "accept")}
                       >
-                        {isBusy ? "处理中" : "批准"}
+                        {isBusy ? t("处理中") : t("批准")}
                       </button>
                       <button
                         type="button"
                         className="island-decline-btn"
                         disabled={isBusy}
-                        title="拒绝此请求"
-                        aria-label="拒绝此请求"
+                        title={t("拒绝此请求")}
+                        aria-label={t("拒绝此请求")}
                         onClick={(e) => void handleDecision(e, "decline")}
                       >
-                        拒绝
+                        {t("拒绝")}
                       </button>
                     </>
                   ) : (
@@ -516,7 +518,7 @@ export function IslandTaskList({
               }
             }}
                     >
-                      去回答
+                      {t("去回答")}
                     </button>
                   )}
                 </div>
@@ -531,7 +533,7 @@ export function IslandTaskList({
                     {renderMark(task.session.agent, task.agentInfo)}
                   </span>
                   <span>
-                    {agentOf(task.session.agent).name} 子 Agent (
+                    {agentOf(task.session.agent).name} {t("子 Agent (")}
                     <b>{task.subagents.length}</b>)
                   </span>
                 </span>
@@ -539,12 +541,12 @@ export function IslandTaskList({
                   {task.subagents.slice(0, 3).map((sub) => {
                     const st =
                       sub.status === "working"
-                        ? "工作中"
+                        ? t("工作中")
                         : sub.status === "thinking"
-                          ? "思考中"
+                          ? t("思考中")
                           : sub.status === "failed"
-                            ? "失败"
-                            : "已完成";
+                            ? t("失败")
+                            : t("已完成");
                     return (
                       <span key={sub.id} className="island-task-subagent-item">
                         <b>{sub.name}</b>

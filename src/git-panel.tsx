@@ -1,3 +1,4 @@
+import { t, useLocale } from "./i18n";
 import { useEffect, useMemo, useState } from "react";
 import type { Command, WorkspaceChanges } from "@codexhud/contracts";
 import {
@@ -144,6 +145,7 @@ export function GitPanel({
   onToggleWrap: () => void;
   onCopied?: (msg: string) => void;
 }) {
+  useLocale();
   const [section, setSection] =
     useState<(typeof sections)[number]["id"]>("status");
   const [refresh, setRefresh] = useState(0);
@@ -199,7 +201,7 @@ export function GitPanel({
     if (!content) return;
     try {
       await navigator.clipboard.writeText(content);
-      onCopied?.("已复制当前变更内容");
+      onCopied?.(t("已复制当前变更内容"));
     } catch {
       // 忽略剪贴板权限错误
     }
@@ -210,12 +212,12 @@ export function GitPanel({
       className={`git-panel ${layout === "split" && isDiffSection ? "is-split" : ""} ${
         wordWrap ? "is-wrap" : ""
       }`}
-      aria-label="Git 变更"
+      aria-label={t("Git 变更")}
     >
       <header>
         <div className="git-heading">
           <GitBranchIcon size={14} />
-          <strong>Git 变更</strong>
+          <strong>{t("Git 变更")}</strong>
           <small title={workspaceName}>{workspaceName}</small>
         </div>
         <div className="actions">
@@ -225,9 +227,9 @@ export function GitPanel({
                 type="button"
                 className={`icon-btn ${layout === "split" ? "is-active" : ""}`}
                 title={
-                  layout === "split" ? "切换为统一单栏 Diff" : "切换为双栏对比 Diff"
+                  layout === "split" ? t("切换为统一单栏 Diff") : t("切换为双栏对比 Diff")
                 }
-                aria-label="切换 Diff 布局"
+                aria-label={t("切换 Diff 布局")}
                 onClick={onToggleLayout}
               >
                 <SplitColumnsIcon size={14} />
@@ -235,10 +237,10 @@ export function GitPanel({
               <button
                 type="button"
                 className={`git-mini-toggle ${wordWrap ? "is-active" : ""}`}
-                title="切换长行自动折行"
+                title={t("切换长行自动折行")}
                 onClick={onToggleWrap}
               >
-                折行
+                {t("折行")}
               </button>
             </>
           )}
@@ -246,8 +248,8 @@ export function GitPanel({
             <button
               type="button"
               className="icon-btn"
-              title="复制当前变更文本"
-              aria-label="复制变更内容"
+              title={t("复制当前变更文本")}
+              aria-label={t("复制变更内容")}
               onClick={() => void copyContent()}
             >
               <CopyIcon size={13} />
@@ -256,8 +258,8 @@ export function GitPanel({
           <button
             type="button"
             className="icon-btn"
-            title="刷新"
-            aria-label="刷新 Git 变更"
+            title={t("刷新")}
+            aria-label={t("刷新 Git 变更")}
             disabled={pending}
             onClick={() => setRefresh((n) => n + 1)}
           >
@@ -266,8 +268,8 @@ export function GitPanel({
           <button
             type="button"
             className="icon-btn"
-            title="关闭"
-            aria-label="关闭 Git 变更面板"
+            title={t("关闭")}
+            aria-label={t("关闭 Git 变更面板")}
             onClick={close}
           >
             <CloseIcon size={14} />
@@ -276,7 +278,7 @@ export function GitPanel({
       </header>
 
       <div className="git-subbar">
-        <nav className="segmented-group" aria-label="变更类型">
+        <nav className="segmented-group" aria-label={t("变更类型")}>
           {sections.map((tab) => (
             <button
               type="button"
@@ -285,12 +287,12 @@ export function GitPanel({
               className={`segmented-btn ${section === tab.id ? "chosen" : ""}`}
               onClick={() => setSection(tab.id)}
             >
-              {tab.label}
+              {t(tab.label)}
             </button>
           ))}
         </nav>
         {diffStats && (
-          <div className="git-stats" aria-label="增删行数统计">
+          <div className="git-stats" aria-label={t("增删行数统计")}>
             <span className="git-stat-add">+{diffStats.added}</span>
             <span className="git-stat-del">-{diffStats.removed}</span>
           </div>
@@ -299,7 +301,7 @@ export function GitPanel({
 
       {pending ? (
         <p className="muted git-empty-state" role="status">
-          正在读取 Git 变更…
+          {t("正在读取 Git 变更…")}
         </p>
       ) : error ? (
         <p className="error git-empty-state" role="alert">
@@ -381,13 +383,13 @@ export function GitPanel({
         </div>
       ) : (
         <p className="muted git-empty-state">
-          没有
+          {t("没有")}
           {section === "status"
-            ? "文件"
+            ? t("文件")
             : section === "staged"
-              ? "已暂存"
-              : "未暂存"}
-          变更
+              ? t("已暂存")
+              : t("未暂存")}
+          {t("变更")}
         </p>
       )}
     </aside>

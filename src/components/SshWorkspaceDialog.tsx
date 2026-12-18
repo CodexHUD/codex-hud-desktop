@@ -1,3 +1,4 @@
+import { t, useLocale } from "../i18n";
 import {
   useEffect,
   useLayoutEffect,
@@ -24,6 +25,7 @@ export function SshWorkspaceDialog({
   connect: (target: SshConnectInput) => Promise<void>;
   onClose: () => void;
 }) {
+  useLocale();
   const dialog = useRef<HTMLDialogElement>(null);
   const hostInput = useRef<HTMLInputElement>(null);
   const [hosts, setHosts] = useState<SshHostEntry[]>([]);
@@ -88,7 +90,7 @@ export function SshWorkspaceDialog({
     if (!parsed.success) {
       setError(
         parsed.error.issues[0]?.path[0] === "port"
-          ? "端口应为 1–65535，默认 22。"
+          ? t("端口应为 1–65535，默认 22。")
           : parsed.error.issues[0].message,
       );
       return;
@@ -115,14 +117,14 @@ export function SshWorkspaceDialog({
     >
       <form onSubmit={submit}>
         <h2 id="ssh-workspace-title">
-          <TerminalIcon size={16} /> 连接 SSH 项目
+          <TerminalIcon size={16} /> {t("连接 SSH 项目")}
         </h2>
         <p className="ssh-workspace-hint">
-          自动读取本机 ~/.ssh/config（未指定端口默认 22），连接后自动获取远程用户目录。
+          {t("自动读取本机 ~/.ssh/config（未指定端口默认 22），连接后自动获取远程用户目录。")}
         </p>
 
         {hosts.length > 0 && (
-          <div className="ssh-host-presets" role="group" aria-label="本机 SSH 配置">
+          <div className="ssh-host-presets" role="group" aria-label={t("本机 SSH 配置")}>
             {hosts.map((entry) => (
               <button
                 key={entry.alias}
@@ -134,7 +136,7 @@ export function SshWorkspaceDialog({
                     entry.user && entry.hostName
                       ? `${entry.user}@${entry.hostName}`
                       : entry.hostName,
-                    `端口 ${entry.port}`,
+                    t("端口 {p0}", { p0: entry.port }),
                   ]
                     .filter(Boolean)
                     .join(" · ")
@@ -150,7 +152,7 @@ export function SshWorkspaceDialog({
 
         <div className="ssh-workspace-address">
           <label>
-            主机或 SSH 别名
+            {t("主机或 SSH 别名")}
             <input
               ref={hostInput}
               value={target}
@@ -158,7 +160,7 @@ export function SshWorkspaceDialog({
               maxLength={255}
               disabled={connecting}
               onChange={(event) => handleTargetChange(event.target.value)}
-              placeholder="从配置选择或输入 user@host"
+              placeholder={t("从配置选择或输入 user@host")}
               list="ssh-workspace-hosts"
               autoCapitalize="none"
               autoCorrect="off"
@@ -166,7 +168,7 @@ export function SshWorkspaceDialog({
             />
           </label>
           <label>
-            端口
+            {t("端口")}
             <input
               value={port}
               disabled={connecting}
@@ -190,14 +192,14 @@ export function SshWorkspaceDialog({
         )}
         <div className="sidebar-rename-actions">
           <button type="button" onClick={onClose} disabled={connecting}>
-            取消
+            {t("取消")}
           </button>
           <button
             type="submit"
             className="primary"
             disabled={connecting || !target.trim()}
           >
-            {connecting ? "正在连接…" : "连接"}
+            {connecting ? t("正在连接…") : t("连接")}
           </button>
         </div>
       </form>

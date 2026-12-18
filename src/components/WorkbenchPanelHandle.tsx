@@ -1,3 +1,4 @@
+import { t, useLocale } from "../i18n";
 import { useEffect, useRef, useState } from "react";
 
 export function useWorkbenchPanelWidth(
@@ -31,6 +32,7 @@ export function WorkbenchPanelHandle({
   max: number;
   onWidth: (width: number) => void;
 }) {
+  useLocale();
   const drag = useRef<
     { start: number; width: number; limit: number } | undefined
   >(undefined);
@@ -43,7 +45,7 @@ export function WorkbenchPanelHandle({
       role="separator"
       tabIndex={0}
       aria-orientation="vertical"
-      aria-label={side === "left" ? "调整左侧栏宽度" : "调整右侧栏宽度"}
+      aria-label={side === "left" ? t("调整左侧栏宽度") : t("调整右侧栏宽度")}
       aria-controls={controls}
       aria-valuemin={min}
       aria-valuemax={max}

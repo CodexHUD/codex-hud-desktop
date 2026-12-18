@@ -1,3 +1,4 @@
+import { t, useLocale } from "../i18n";
 import {
   Children,
   isValidElement,
@@ -40,9 +41,9 @@ type Notify = (message: string, tone: "success" | "error") => void;
 async function copyText(value: string | (() => Promise<string>), notify: Notify) {
   try {
     await copyChatText(value);
-    notify("已复制到剪贴板", "success");
+    notify(t("已复制到剪贴板"), "success");
   } catch {
-    notify("复制失败", "error");
+    notify(t("复制失败"), "error");
   }
 }
 
@@ -109,6 +110,7 @@ export default function MessageCard({
   resendDisabled: boolean;
   notify: Notify;
 }) {
+  useLocale();
   const [fullText, setFullText] = useState<string>();
   const [editing, setEditing] = useState<string>();
   const [loading, setLoading] = useState(false);
@@ -212,19 +214,19 @@ export default function MessageCard({
         else setFullText(undefined);
       }}
     >
-      {fullText === undefined ? "展开完整消息" : "收起长消息"}
+      {fullText === undefined ? t("展开完整消息") : t("收起长消息")}
     </button>
   );
 
   const role = message.role;
   const name =
     role === "user"
-      ? "你"
+      ? t("你")
       : role === "assistant"
         ? agent
           ? agentOf(agent).name
           : "Agent"
-        : "运行错误";
+        : t("运行错误");
   return (
     <article
       className={`message ${role}`}
@@ -242,7 +244,7 @@ export default function MessageCard({
           <textarea
             ref={editor}
             value={editing}
-            aria-label="编辑消息"
+            aria-label={t("编辑消息")}
             rows={4}
             disabled={sending}
             onChange={(event) => setEditing(event.target.value)}
@@ -268,14 +270,14 @@ export default function MessageCard({
               disabled={sending}
               onClick={() => setEditing(undefined)}
             >
-              取消
+              {t("取消")}
             </button>
             <button
               type="submit"
               className="primary"
               disabled={sending || resendDisabled || !editing?.trim()}
             >
-              重新发送
+              {t("重新发送")}
             </button>
           </div>
         </form>
@@ -324,21 +326,21 @@ export default function MessageCard({
           <button
             type="button"
             className="msg-act-btn"
-            title="编辑后重新发送"
-            aria-label="编辑消息"
+            title={t("编辑后重新发送")}
+            aria-label={t("编辑消息")}
             disabled={loading}
             onClick={() => void withMessage(setEditing)}
           >
             <EditIcon size={13} />
           </button>
         )}
-        {copyButton("复制消息内容")}
+        {copyButton(t("复制消息内容"))}
         {onQuote && !isEditing && (
           <button
             type="button"
             className="msg-act-btn"
-            title="引用到输入框"
-            aria-label="引用消息"
+            title={t("引用到输入框")}
+            aria-label={t("引用消息")}
             disabled={loading}
             onClick={() => onQuote(message.text)}
           >
@@ -349,8 +351,8 @@ export default function MessageCard({
           <button
             type="button"
             className="msg-act-btn"
-            title={role === "user" ? "重新发送消息" : "重发本轮提问"}
-            aria-label={role === "user" ? "重新发送消息" : "重发本轮提问"}
+            title={role === "user" ? t("重新发送消息") : t("重发本轮提问")}
+            aria-label={role === "user" ? t("重新发送消息") : t("重发本轮提问")}
             disabled={sending || resendDisabled}
             onClick={() => void replay()}
           >
@@ -375,7 +377,7 @@ const AssistantMarkdown = memo(function AssistantMarkdown({
       try {
         await invoke("open_chat_link", { url: href });
       } catch {
-        notify("无法打开链接", "error");
+        notify(t("无法打开链接"), "error");
       }
     }
 
@@ -401,7 +403,7 @@ const AssistantMarkdown = memo(function AssistantMarkdown({
             className="ghost"
             onClick={() => void openLink(src)}
           >
-            {alt || "打开图片"}
+            {alt || t("打开图片")}
           </button>
         ) : (
           <span>{alt}</span>
@@ -429,7 +431,7 @@ const AssistantMarkdown = memo(function AssistantMarkdown({
               <span>
                 {props?.className?.match(
                   /(?:^|\s)language-([^\s]+)/,
-                )?.[1] ?? "代码"}
+                )?.[1] ?? t("代码")}
               </span>
               {source !== undefined && (
                 <button
@@ -438,7 +440,7 @@ const AssistantMarkdown = memo(function AssistantMarkdown({
                   onClick={() => void copyText(source, notify)}
                 >
                   <CopyIcon size={12} />
-                  复制代码
+                  {t("复制代码")}
                 </button>
               )}
             </div>

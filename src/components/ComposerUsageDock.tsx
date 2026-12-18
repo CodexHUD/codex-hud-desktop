@@ -1,3 +1,4 @@
+import { t, useLocale } from "../i18n";
 import {
   useCallback,
   useEffect,
@@ -45,9 +46,9 @@ function formatUsd(usd?: number): string {
 function formatResetShort(resetAt?: number): string {
   if (!resetAt) return "";
   const diffMs = resetAt - Date.now();
-  if (diffMs <= 0) return "即将重置";
+  if (diffMs <= 0) return t("即将重置");
   const mins = Math.ceil(diffMs / 60_000);
-  if (mins < 60) return `${mins}m 后重置`;
+  if (mins < 60) return t("{p0}m 后重置", { p0: mins });
   const hours = Math.floor(mins / 60);
   const remMins = mins % 60;
   if (hours < 24) return remMins ? `${hours}h ${remMins}m` : `${hours}h`;
@@ -72,6 +73,7 @@ function MiniRing({
   strokeWidth?: number;
   color: string;
 }) {
+  useLocale();
   const r = (size - strokeWidth) / 2;
   const c = 2 * Math.PI * r;
   const clamped =
@@ -119,6 +121,7 @@ function MiniSparkBars({
   bars: [number, number, number, number];
   active: boolean;
 }) {
+  useLocale();
   return (
     <svg
       width={15}
@@ -184,6 +187,7 @@ export function ComposerUsageDock({
   onOpenUsage,
   onRefreshQuota,
 }: ComposerUsageDockProps) {
+  useLocale();
   const [openKind, setOpenKind] = useState<PopoverKind>(null);
   const [pinned, setPinned] = useState<PopoverKind>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -286,13 +290,13 @@ export function ComposerUsageDock({
 
   const credits = agentInfo?.credits;
   const creditLabel = credits?.unlimited
-    ? "不限额"
+    ? t("不限额")
     : credits?.balance !== undefined
-      ? `${credits.balance} 点`
+      ? t("{p0} 点", { p0: credits.balance })
       : credits
         ? credits.hasCredits
-          ? "有可用点数"
-          : "无可用点数"
+          ? t("有可用点数")
+          : t("无可用点数")
         : undefined;
   const checkedAt = primaryWindow?.checkedAt ?? credits?.checkedAt;
   const history = useTokenHistory();
@@ -301,7 +305,7 @@ export function ComposerUsageDock({
     [history, agentId],
   );
   const tokens = recent ?? agentInfo?.observedTokens;
-  const period = recent ? "近 24 小时" : "工作台累计";
+  const period = recent ? t("近 24 小时") : t("工作台累计");
   const totalTokens = tokens && tokens.input + tokens.output;
   const cacheHitRate =
     tokens && tokens.input > 0
@@ -378,7 +382,7 @@ export function ComposerUsageDock({
         className={`composer-metric-chip ${
           activePopover === "quota" ? "is-open" : ""
         }`}
-        aria-label="订阅额度与余额详情"
+        aria-label={t("订阅额度与余额详情")}
         aria-expanded={activePopover === "quota"}
         onMouseEnter={() => handleEnter("quota")}
         onClick={() => togglePin("quota")}
@@ -392,7 +396,7 @@ export function ComposerUsageDock({
         <span className={`composer-metric-val level-${qLevel}`}>
           {remaining !== undefined
             ? `${remaining}%`
-            : (creditLabel ?? (agentInfo?.detecting ? "读取中" : "未提供"))}
+            : (creditLabel ?? (agentInfo?.detecting ? t("读取中") : t("未提供")))}
         </span>
       </button>
 
@@ -402,7 +406,7 @@ export function ComposerUsageDock({
         className={`composer-metric-chip ${
           activePopover === "usage" ? "is-open" : ""
         }`}
-        aria-label="Token 消耗与费用详情"
+        aria-label={t("Token 消耗与费用详情")}
         aria-expanded={activePopover === "usage"}
         onMouseEnter={() => handleEnter("usage")}
         onClick={() => togglePin("usage")}
@@ -422,7 +426,7 @@ export function ComposerUsageDock({
           {totalTokens !== undefined
             ? formatCompact(totalTokens)
             : history === undefined
-              ? "读取中"
+              ? t("读取中")
               : "--"}
         </span>
       </button>
@@ -433,7 +437,7 @@ export function ComposerUsageDock({
         className={`composer-metric-chip ${
           activePopover === "context" ? "is-open" : ""
         }`}
-        aria-label="上下文窗口占用详情"
+        aria-label={t("上下文窗口占用详情")}
         aria-expanded={activePopover === "context"}
         onMouseEnter={() => handleEnter("context")}
         onClick={() => togglePin("context")}
@@ -457,10 +461,10 @@ export function ComposerUsageDock({
           role="dialog"
           aria-label={
             activePopover === "quota"
-              ? "订阅额度与余额详情"
+              ? t("订阅额度与余额详情")
               : activePopover === "usage"
-                ? "Token 与性能详情"
-                : "上下文窗口详情"
+                ? t("Token 与性能详情")
+                : t("上下文窗口详情")
           }
           onMouseEnter={cancelClose}
           onMouseLeave={scheduleClose}
@@ -469,24 +473,24 @@ export function ComposerUsageDock({
             <>
               <div className="cmp-head">
                 <div>
-                  <strong>{agentMeta?.name ?? agentId} · 额度与余额</strong>
+                  <strong>{agentMeta?.name ?? agentId} {t("· 额度与余额")}</strong>
                   <small>
                     {agentInfo?.detecting
-                      ? "正在检测账号"
+                      ? t("正在检测账号")
                       : agentInfo?.auth === "signed-in"
                         ? agentInfo.authMethod === "api-key"
-                          ? "API Key 计费模式"
-                          : "账号已连接"
+                          ? t("API Key 计费模式")
+                          : t("账号已连接")
                         : agentInfo?.auth === "sign-in-required"
-                          ? "需要登录授权"
-                          : "登录状态未知"}
+                          ? t("需要登录授权")
+                          : t("登录状态未知")}
                   </small>
                 </div>
                 <button
                   type="button"
                   className={`cmp-icon-btn ${refreshing ? "is-spinning" : ""}`}
-                  title="刷新额度快照"
-                  aria-label="刷新额度快照"
+                  title={t("刷新额度快照")}
+                  aria-label={t("刷新额度快照")}
                   onClick={() => void handleRefresh()}
                 >
                   <RefreshIcon size={12} />
@@ -513,7 +517,7 @@ export function ComposerUsageDock({
                         {rem !== undefined && (
                           <QuotaBar
                             remaining={rem}
-                            ariaLabel={`${w.label} 剩余额度`}
+                            ariaLabel={t("{p0} 剩余额度", { p0: w.label })}
                           />
                         )}
                       </div>
@@ -524,14 +528,14 @@ export function ComposerUsageDock({
                 !credits && (
                   <p className="cmp-empty">
                     {refreshing || agentInfo?.detecting
-                      ? "正在读取账号额度…"
-                      : "当前 Agent 未提供账户额度或余额快照。"}
+                      ? t("正在读取账号额度…")
+                      : t("当前 Agent 未提供账户额度或余额快照。")}
                   </p>
                 )
               )}
               {creditLabel && (
                 <div className="cmp-kv-row">
-                  <span>账户点数余额</span>
+                  <span>{t("账户点数余额")}</span>
                   <strong>{creditLabel}</strong>
                 </div>
               )}
@@ -539,8 +543,8 @@ export function ComposerUsageDock({
               <div className="cmp-foot">
                 <span>
                   {checkedAt
-                    ? `快照 ${new Date(checkedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
-                    : "按本机 CLI 快照读取"}
+                    ? t("快照 {p0}", { p0: new Date(checkedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) })
+                    : t("按本机 CLI 快照读取")}
                 </span>
                 <button
                   type="button"
@@ -552,7 +556,7 @@ export function ComposerUsageDock({
                   }}
                 >
                   <BarChartIcon size={11} />
-                  用量总览
+                  {t("用量总览")}
                 </button>
               </div>
             </>
@@ -562,7 +566,7 @@ export function ComposerUsageDock({
             <>
               <div className="cmp-head">
                 <div>
-                  <strong>Token 消耗与性能</strong>
+                  <strong>{t("Token 消耗与性能")}</strong>
                   <small>
                     {agentMeta?.name ?? agentId}
                     {tokens ? ` · ${period}` : ""}
@@ -570,7 +574,7 @@ export function ComposerUsageDock({
                 </div>
                 {costUsd !== undefined && (
                   <span className="cmp-cost-badge">
-                    估算 {formatUsd(costUsd)}
+                    {t("估算")} {formatUsd(costUsd)}
                   </span>
                 )}
               </div>
@@ -606,7 +610,7 @@ export function ComposerUsageDock({
                   if (optional && value === undefined) return null;
                   return (
                     <div className="cmp-kv-row" key={id}>
-                      <span>{label} Token</span>
+                      <span>{t(label)} Token</span>
                       <strong
                         title={
                           value === undefined ? undefined : numFmt.format(value)
@@ -618,11 +622,11 @@ export function ComposerUsageDock({
                   );
                 })}
                 <div className="cmp-kv-row">
-                  <span>{liveTps ? "实时生成速率" : "最近输出速率"}</span>
+                  <span>{liveTps ? t("实时生成速率") : t("最近输出速率")}</span>
                   <strong>
                     {displayTps
                       ? `${displayTps.toFixed(1)} tok/s`
-                      : "待本轮输出"}
+                      : t("待本轮输出")}
                   </strong>
                 </div>
               </div>
@@ -630,7 +634,7 @@ export function ComposerUsageDock({
               {cacheHitRate !== undefined && (
                 <div className="cmp-cache-bar-wrap">
                   <div className="cmp-quota-row">
-                    <span>提示词缓存命中率</span>
+                    <span>{t("提示词缓存命中率")}</span>
                     <strong>{cacheHitRate.toFixed(1)}%</strong>
                   </div>
                   <div className="cmp-progress-track">
@@ -645,12 +649,12 @@ export function ComposerUsageDock({
               <div className="cmp-foot">
                 <span>
                   {tokens
-                    ? `按 ${modelId || "默认模型"} 单价估算`
+                    ? t("按 {p0} 单价估算", { p0: modelId || t("默认模型") })
                     : history === undefined
-                      ? "正在读取用量…"
+                      ? t("正在读取用量…")
                       : history === null
-                        ? "用量读取失败，正在重试"
-                        : "此 Agent 暂无用量记录"}
+                        ? t("用量读取失败，正在重试")
+                        : t("此 Agent 暂无用量记录")}
                 </span>
                 <button
                   type="button"
@@ -662,7 +666,7 @@ export function ComposerUsageDock({
                   }}
                 >
                   <BarChartIcon size={11} />
-                  完整统计
+                  {t("完整统计")}
                 </button>
               </div>
             </>
@@ -672,12 +676,12 @@ export function ComposerUsageDock({
             <>
               <div className="cmp-head">
                 <div>
-                  <strong>上下文窗口占用</strong>
+                  <strong>{t("上下文窗口占用")}</strong>
                   <small>
                     {formatCompact(contextInfo.usedTokens)} /{" "}
                     {contextInfo.contextWindow
                       ? formatCompact(contextInfo.contextWindow)
-                      : "未知"}{" "}
+                      : t("未知")}{" "}
                     tokens
                   </small>
                 </div>
@@ -712,29 +716,29 @@ export function ComposerUsageDock({
                 <div className="cmp-kv-row">
                   <span className="cmp-legend">
                     <i className="cmp-dot is-sys" />
-                    系统提示与指令
+                    {t("系统提示与指令")}
                   </span>
                   <strong>{formatCompact(contextInfo.systemTokens)}</strong>
                 </div>
                 <div className="cmp-kv-row">
                   <span className="cmp-legend">
                     <i className="cmp-dot is-tool" />
-                    工具与命令输出
+                    {t("工具与命令输出")}
                   </span>
                   <strong>{formatCompact(contextInfo.toolsTokens)}</strong>
                 </div>
                 <div className="cmp-kv-row">
                   <span className="cmp-legend">
                     <i className="cmp-dot is-msg" />
-                    对话消息正文 ({messages.length} 条)
+                    {t("对话消息正文 (")}{messages.length} {t("条)")}
                   </span>
                   <strong>{formatCompact(contextInfo.messageTokens)}</strong>
                 </div>
               </div>
 
               <div className="cmp-foot">
-                <span>基于当前对话消息内容实时估算</span>
-                <span>剩余 {Math.max(0, 100 - contextInfo.percent)}%</span>
+                <span>{t("基于当前对话消息内容实时估算")}</span>
+                <span>{t("剩余")} {Math.max(0, 100 - contextInfo.percent)}%</span>
               </div>
             </>
           )}

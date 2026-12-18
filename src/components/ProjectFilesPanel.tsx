@@ -1,3 +1,4 @@
+import { t, useLocale } from "../i18n";
 import {
   useCallback,
   useEffect,
@@ -46,6 +47,7 @@ export function ProjectFilesPanel({
   onClose: () => void;
   notify: (message: string, tone: "success" | "error") => void;
 }) {
+  useLocale();
   const [directories, setDirectories] = useState(
     () => new Map<string, LoadState<WorkspaceFileListing>>(),
   );
@@ -181,14 +183,14 @@ export function ProjectFilesPanel({
     if (!listing?.data)
       return (
         <span className="file-panel-notice" style={style} role="status">
-          {searching ? "正在搜索…" : "正在读取…"}
+          {searching ? t("正在搜索…") : t("正在读取…")}
         </span>
       );
     const { entries, limited } = listing.data;
     if (!entries.length)
       return (
         <span className="file-panel-notice" style={style}>
-          {searching ? "没有匹配的文件" : "空目录"}
+          {searching ? t("没有匹配的文件") : t("空目录")}
         </span>
       );
     return (
@@ -236,8 +238,8 @@ export function ProjectFilesPanel({
         {limited && (
           <span className="file-panel-notice" style={style}>
             {searching
-              ? "只显示部分结果，请缩小搜索范围。"
-              : "只显示目录中的前 1,500 项。"}
+              ? t("只显示部分结果，请缩小搜索范围。")
+              : t("只显示目录中的前 1,500 项。")}
           </span>
         )}
       </>
@@ -254,16 +256,16 @@ export function ProjectFilesPanel({
       : undefined;
 
   return (
-    <section className="project-files" aria-label="项目文件" hidden={!visible}>
+    <section className="project-files" aria-label={t("项目文件")} hidden={!visible}>
       <header className="project-files-header">
         <FolderIcon size={14} />
-        <strong>项目文件</strong>
+        <strong>{t("项目文件")}</strong>
         <span title={workspace.path}>{workspace.name}</span>
         <button
           type="button"
           className="icon-btn"
-          title="刷新文件"
-          aria-label="刷新文件"
+          title={t("刷新文件")}
+          aria-label={t("刷新文件")}
           onClick={refreshFiles}
         >
           <RefreshIcon size={14} />
@@ -271,8 +273,8 @@ export function ProjectFilesPanel({
         <button
           type="button"
           className="icon-btn"
-          title="收起文件侧栏"
-          aria-label="收起文件侧栏"
+          title={t("收起文件侧栏")}
+          aria-label={t("收起文件侧栏")}
           onClick={onClose}
         >
           <CloseIcon size={14} />
@@ -282,8 +284,8 @@ export function ProjectFilesPanel({
         <SearchIcon size={14} />
         <input
           type="search"
-          aria-label="搜索项目文件"
-          placeholder="搜索文件名或路径"
+          aria-label={t("搜索项目文件")}
+          placeholder={t("搜索文件名或路径")}
           maxLength={256}
           value={query}
           onChange={(event) => {
@@ -292,22 +294,22 @@ export function ProjectFilesPanel({
           }}
         />
       </label>
-      <div className="file-panel-tree" aria-label="文件列表">
+      <div className="file-panel-tree" aria-label={t("文件列表")}>
         {renderListing(filter ? search : directories.get(""), 0, !!filter)}
       </div>
       {selected && (
-        <section className="file-panel-preview" aria-label="文件预览">
+        <section className="file-panel-preview" aria-label={t("文件预览")}>
           <header className="file-panel-preview-bar">
             <strong title={selected.path}>{selected.name}</strong>
             {file && <small>{fileSize.format(file.size / 1024)}</small>}
             <button
               type="button"
               className="icon-btn"
-              title="复制相对路径"
-              aria-label="复制相对路径"
+              title={t("复制相对路径")}
+              aria-label={t("复制相对路径")}
               onClick={() => {
                 void navigator.clipboard.writeText(selected.path).then(
-                  () => notify("已复制相对路径", "success"),
+                  () => notify(t("已复制相对路径"), "success"),
                   (error) => notify(failure(error), "error"),
                 );
               }}
@@ -318,8 +320,8 @@ export function ProjectFilesPanel({
               <button
                 type="button"
                 className="icon-btn"
-                title="在文件管理器中显示"
-                aria-label="在文件管理器中显示"
+                title={t("在文件管理器中显示")}
+                aria-label={t("在文件管理器中显示")}
                 onClick={() => {
                   void invoke("reveal_workspace_file", {
                     path: file.fullPath,
@@ -332,8 +334,8 @@ export function ProjectFilesPanel({
             <button
               type="button"
               className="icon-btn"
-              title="关闭文件预览"
-              aria-label="关闭文件预览"
+              title={t("关闭文件预览")}
+              aria-label={t("关闭文件预览")}
               onClick={() => setSelected(undefined)}
             >
               <CloseIcon size={13} />
@@ -346,7 +348,7 @@ export function ProjectFilesPanel({
               </p>
             ) : !file ? (
               <p className="file-panel-notice" role="status">
-                正在载入预览…
+                {t("正在载入预览…")}
               </p>
             ) : file.kind === "image" ? (
               <img alt={selected.name} src={file.dataUrl} />
@@ -357,11 +359,11 @@ export function ProjectFilesPanel({
               </div>
             ) : (
               <p className="file-panel-notice">
-                {file.kind === "text" ? "空文件" : "此文件无法在侧栏预览。"}
+                {file.kind === "text" ? t("空文件") : t("此文件无法在侧栏预览。")}
               </p>
             )}
             {file?.kind === "text" && file.truncated && (
-              <p className="file-panel-notice">只预览文件的前 128 KB。</p>
+              <p className="file-panel-notice">{t("只预览文件的前 128 KB。")}</p>
             )}
           </div>
         </section>

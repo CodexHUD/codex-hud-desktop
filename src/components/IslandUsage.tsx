@@ -1,3 +1,4 @@
+import { t, useLocale } from "../i18n";
 import { useId, useMemo, useState, type ReactNode } from "react";
 import {
   agentOf,
@@ -59,8 +60,8 @@ function compactQuotaLabel(window: QuotaWindow, agent: AgentInfo["id"]) {
   if (agent !== "antigravity") return window.label;
   return window.label
     .replace(/^Gemini Models\b/i, "Gemini")
-    .replace(/^Claude and GPT models\b/i, "第三方")
-    .replace(/\bWeekly\b/i, "每周");
+    .replace(/^Claude and GPT models\b/i, t("第三方"))
+    .replace(/\bWeekly\b/i, t("每周"));
 }
 
 export function shortTokens(n: number) {
@@ -71,7 +72,7 @@ export function shortTokens(n: number) {
 }
 function resetTime(reset: number, now: number) {
   const minutes = Math.ceil((reset - now) / 60_000);
-  if (minutes <= 0) return "等待确认";
+  if (minutes <= 0) return t("等待确认");
   if (minutes < 60) return `${minutes}m`;
   if (minutes < 1440) {
     const remainder = minutes % 60;
@@ -94,6 +95,7 @@ export function IslandAgentMetrics({
   now: number;
   header: ReactNode;
 }) {
+  useLocale();
   const allWindows = info.quotaWindows ?? (info.quota ? [info.quota] : []);
   const windows =
     info.id === "antigravity"
@@ -116,7 +118,7 @@ export function IslandAgentMetrics({
         {showAccountDetails && hasQuota && (
           <div
             role="group"
-            aria-label={agentOf(info.id).name + " 用量视图"}
+            aria-label={agentOf(info.id).name + t(" 用量视图")}
             className="island-segments"
           >
             <button
@@ -124,7 +126,7 @@ export function IslandAgentMetrics({
               aria-pressed={mode === "quota"}
               onClick={() => setView("quota")}
             >
-              {sessionCredits && !windows.length && !credits ? "积分" : "额度"}
+              {sessionCredits && !windows.length && !credits ? t("积分") : t("额度")}
             </button>
             <button
               type="button"
@@ -152,18 +154,18 @@ export function IslandAgentMetrics({
                 </span>
                 <QuotaBar
                   remaining={remaining}
-                  ariaLabel={window.label + " 剩余"}
+                  ariaLabel={window.label + t(" 剩余")}
                 />
                 <strong
                   className={`level-${quotaLevel(remaining)}`}
-                  aria-label={`剩余 ${remaining}%`}
+                  aria-label={t("剩余 {p0}%", { p0: remaining })}
                 >
                   {remaining}%
                 </strong>
                 <time
                   title={
                     window.resetAt
-                      ? "重置于 " + dates.format(window.resetAt)
+                      ? t("重置于 ") + dates.format(window.resetAt)
                       : undefined
                   }
                 >
@@ -174,21 +176,21 @@ export function IslandAgentMetrics({
           })}
           {credits && (
             <div className="island-balance">
-              <span>点数余额</span>
+              <span>{t("点数余额")}</span>
               <strong>
                 {credits.unlimited
-                  ? "不限额"
+                  ? t("不限额")
                   : (credits.balance ??
-                    (credits.hasCredits ? "可用" : "未提供"))}
+                    (credits.hasCredits ? t("可用") : t("未提供")))}
               </strong>
             </div>
           )}
           {sessionCredits && (
             <div className="island-balance">
-              <span>会话已用积分</span>
+              <span>{t("会话已用积分")}</span>
               <strong>{numbers.format(sessionCredits.used)}</strong>
-              <small className="island-metric-source" title="包含的本机会话数">
-                · {sessionCredits.sessions} 会话
+              <small className="island-metric-source" title={t("包含的本机会话数")}>
+                · {sessionCredits.sessions} {t("会话")}
               </small>
             </div>
           )}
@@ -201,14 +203,14 @@ export function IslandAgentMetrics({
       ) : (
         <>
           {tokens ? (
-            <dl className="island-token-metrics" title={origins[info.id]}>
+            <dl className="island-token-metrics" title={origins[info.id] ? t(origins[info.id]!) : undefined}>
               {tokenFields
                 .filter(
                   ({ id, optional }) => !optional || tokens[id] !== undefined,
                 )
                 .map(({ id, label }) => (
                   <div key={id}>
-                    <dt>{label}</dt>
+                    <dt>{t(label)}</dt>
                     <dd title={numbers.format(tokens[id] ?? 0)}>
                       {shortTokens(tokens[id] ?? 0)}
                     </dd>
@@ -217,11 +219,11 @@ export function IslandAgentMetrics({
             </dl>
           ) : (
             <small className="island-metric-source">
-              {history === undefined ? "正在读取 Token…" : "暂无 Token 记录"}
+              {history === undefined ? t("正在读取 Token…") : t("暂无 Token 记录")}
             </small>
           )}
           {tokens && !recent && (
-            <small className="island-metric-source">工作台累计</small>
+            <small className="island-metric-source">{t("工作台累计")}</small>
           )}
         </>
       )}
@@ -309,6 +311,7 @@ export function IslandTokenOverview({
   changeRange: (range: UsageRange) => void;
   variant?: "island" | "panel";
 }) {
+  useLocale();
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const [selected, setSelected] = useState<number>();
   const [hoveredAgent, setHoveredAgent] = useState<AgentInfo["id"]>();
@@ -428,11 +431,11 @@ export function IslandTokenOverview({
           ? "settings-card usage-overview-card"
           : "island-card island-overview"
       }
-      aria-label="多模型 Token 用量曲线对比"
+      aria-label={t("多模型 Token 用量曲线对比")}
     >
       <header className="island-card-head">
         <strong className="island-card-name">
-          {variant === "panel" ? "多模型用量曲线对比" : "Token 用量"}
+          {variant === "panel" ? t("多模型用量曲线对比") : t("Token 用量")}
         </strong>
         {!!total && (
           <span className="island-metric-source">
@@ -444,7 +447,7 @@ export function IslandTokenOverview({
             variant === "panel" ? "segmented-group" : "island-segments"
           }
           role="group"
-          aria-label="Token 统计时段"
+          aria-label={t("Token 统计时段")}
         >
           {intervals.map((value) => (
             <button
@@ -474,7 +477,7 @@ export function IslandTokenOverview({
               variant === "panel" ? "is-panel" : "is-island"
             }`}
             role="img"
-            aria-label={usageRangeLabel[range] + " 各 Agent Token 多线曲线对比"}
+            aria-label={t(usageRangeLabel[range]) + t(" 各 Agent Token 多线曲线对比")}
             onPointerMove={(e) =>
               handlePointer(e.clientX, e.currentTarget.getBoundingClientRect())
             }
@@ -624,7 +627,7 @@ export function IslandTokenOverview({
                   className={`legend-chip ${isPinned ? "is-pinned" : ""} ${
                     isDimmed ? "is-dimmed" : ""
                   }`}
-                  title={`${agentOf(id).name}：${numbers.format(n)} Token（点击聚焦/取消）`}
+                  title={t("{p0}：{p1} Token（点击聚焦/取消）", { p0: agentOf(id).name, p1: numbers.format(n) })}
                   onMouseEnter={() => setHoveredAgent(id)}
                   onMouseLeave={() => setHoveredAgent(undefined)}
                   onClick={() =>
@@ -637,16 +640,16 @@ export function IslandTokenOverview({
                 </button>
               );
             })}
-            {current && current.size === 0 && <span>该时段暂无记录</span>}
+            {current && current.size === 0 && <span>{t("该时段暂无记录")}</span>}
           </div>
         </>
       ) : (
         <small className="island-metric-source">
           {history === undefined
-            ? "正在读取用量…"
+            ? t("正在读取用量…")
             : history === null
-              ? "暂时无法读取用量"
-              : "该时段暂无记录"}
+              ? t("暂时无法读取用量")
+              : t("该时段暂无记录")}
         </small>
       )}
     </section>

@@ -1,3 +1,4 @@
+import { t, useLocale } from "../i18n";
 import {
   useEffect,
   useMemo,
@@ -54,14 +55,14 @@ export function resolveModelOption(
       ? list.find((m) => m.id === old.base && m.efforts?.includes(old.effort))
       : undefined) ??
     (modelId === "default"
-      ? { id: "default", label: "Agent 默认模型" }
+      ? { id: "default", label: t("Agent 默认模型") }
       : undefined) ??
     (modelId && preserveUnknown
       ? { id: modelId, label: modelId }
       : undefined) ??
     (infos.find((a) => a.id === id)?.modelSource !== "builtin"
       ? list.find((m) => m.isDefault)
-      : undefined) ?? { id: "default", label: "Agent 默认模型" }
+      : undefined) ?? { id: "default", label: t("Agent 默认模型") }
   );
 }
 
@@ -140,6 +141,7 @@ export function WorkspaceChip({
   onSelect: (id: string) => void;
   onAdd: () => void;
 }) {
+  useLocale();
   const [open, setOpen] = useState(false);
   const [menuSpace, setMenuSpace] = useState({ above: false, width: 340, height: 280 });
   const rootRef = useRef<HTMLDivElement>(null);
@@ -192,13 +194,13 @@ export function WorkspaceChip({
         {current?.ssh ? <TerminalIcon size={14} className="workspace-chip-icon" />
           : <FolderIcon size={14} className="workspace-chip-icon" />}
         <span className="workspace-chip-label">
-          {current ? current.name : "添加项目目录…"}
+          {current ? current.name : t("添加项目目录…")}
         </span>
         <ChevronDownIcon size={12} className="workspace-chip-caret" />
       </button>
 
       {open && (
-        <div ref={menu} className="composer-menu workspace-menu" role="menu" aria-label="项目工作目录"
+        <div ref={menu} className="composer-menu workspace-menu" role="menu" aria-label={t("项目工作目录")}
           data-placement={menuSpace.above ? "above" : "below"}
           style={{ width: menuSpace.width, maxHeight: menuSpace.height }}
           onKeyDown={(event) => {
@@ -217,7 +219,7 @@ export function WorkspaceChip({
             event.preventDefault();
             items[next]?.focus();
           }}>
-          <div className="composer-menu-title">项目工作目录</div>
+          <div className="composer-menu-title">{t("项目工作目录")}</div>
           <div className="composer-menu-scroll">
             {workspaces.map((w) => {
               const chosen = w.id === selectedId;
@@ -259,7 +261,7 @@ export function WorkspaceChip({
             }}
           >
             <PlusIcon size={14} className="composer-menu-icon" />
-            <span className="composer-menu-name">添加项目目录…</span>
+            <span className="composer-menu-name">{t("添加项目目录…")}</span>
           </button>
         </div>
       )}
@@ -284,6 +286,7 @@ function EffortSegments({
   disabled: boolean;
   select: (level: ReasoningEffort) => void;
 }) {
+  useLocale();
   const [preview, setPreview] = useState<number>();
   const drag = useRef<{ x: number; index?: number } | undefined>(undefined);
   const ignoreClick = useRef(false);
@@ -293,7 +296,7 @@ function EffortSegments({
       <div
         className="model-efforts"
         role="radiogroup"
-        aria-label={label + " 推理强度"}
+        aria-label={label + t(" 推理强度")}
         style={
           {
             "--level-count": levels.length,
@@ -351,7 +354,7 @@ function EffortSegments({
             tabIndex={value === level ? 0 : -1}
             title={
               level === defaultValue
-                ? effortLabels[level] + " · 默认"
+                ? effortLabels[level] + t(" · 默认")
                 : effortLabels[level]
             }
             aria-disabled={disabled}
@@ -420,6 +423,7 @@ export function ModelSelect({
   ) => Promise<void>;
   onManageAgents: () => void;
 }) {
+  useLocale();
   const [open, setOpen] = useState(false);
   const [scope, setScope] = useState<AgentId | "favorites">(agentId);
   const [query, setQuery] = useState("");
@@ -617,7 +621,7 @@ export function ModelSelect({
         className={`model-chip-trigger ${open ? "is-open" : ""}`}
         aria-haspopup="dialog"
         aria-expanded={open}
-        aria-label="切换模型与推理强度"
+        aria-label={t("切换模型与推理强度")}
         disabled={disabled}
         onClick={() => {
           if (open) close();
@@ -663,7 +667,7 @@ export function ModelSelect({
           className="composer-menu model-picker"
           style={{ maxHeight: space.height, left: space.offset }}
           role="dialog"
-          aria-label="模型与推理强度"
+          aria-label={t("模型与推理强度")}
           aria-busy={applying}
         >
           <div className="model-picker-body">
@@ -671,17 +675,17 @@ export function ModelSelect({
               <div className="model-picker-heading">
                 <strong>
                   {effectiveScope === "favorites"
-                    ? "收藏模型"
+                    ? t("收藏模型")
                     : agentOf(effectiveScope).name}
                 </strong>
-                {effectiveScope === agentId && <small>当前 Agent</small>}
+                {effectiveScope === agentId && <small>{t("当前 Agent")}</small>}
               </div>
               <div className="composer-search-box">
                 <SearchIcon size={14} />
                 <input
                   ref={search}
-                  placeholder="搜索模型或 Agent…"
-                  aria-label="搜索模型"
+                  placeholder={t("搜索模型或 Agent…")}
+                  aria-label={t("搜索模型")}
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
                 />
@@ -689,7 +693,7 @@ export function ModelSelect({
                   <button
                     type="button"
                     className="icon-btn"
-                    aria-label="清空搜索"
+                    aria-label={t("清空搜索")}
                     onClick={() => setQuery("")}
                   >
                     <CloseIcon size={12} />
@@ -701,17 +705,17 @@ export function ModelSelect({
                 ref={list}
                 aria-label={
                   effectiveScope === "favorites"
-                    ? "收藏模型"
-                    : agentOf(effectiveScope).name + " 模型"
+                    ? t("收藏模型")
+                    : agentOf(effectiveScope).name + t(" 模型")
                 }
               >
                 {!visibleModels.length && (
                   <div className="composer-menu-empty">
                     {query
-                      ? "没有匹配的模型"
+                      ? t("没有匹配的模型")
                       : effectiveScope === "favorites"
-                        ? "暂无收藏模型"
-                        : "暂无可用模型"}
+                        ? t("暂无收藏模型")
+                        : t("暂无可用模型")}
                   </div>
                 )}
                 {visibleModels.map(({ agent, model }) => {
@@ -740,13 +744,13 @@ export function ModelSelect({
                         </span>
                         {current && <CheckIcon size={13} />}
                         {model.isDefault && (
-                          <span className="composer-menu-badge">默认</span>
+                          <span className="composer-menu-badge">{t("默认")}</span>
                         )}
                       </button>
                       <button
                         type="button"
                         className={`model-star-btn ${starred ? "is-starred" : ""}`}
-                        aria-label={`${starred ? "取消收藏" : "收藏"} ${model.label}`}
+                        aria-label={`${starred ? t("取消收藏") : t("收藏")} ${model.label}`}
                         aria-pressed={starred}
                         onClick={() =>
                           void onToggleStar(agent, model.id, !starred)
@@ -771,11 +775,11 @@ export function ModelSelect({
                       onClick={() =>
                         pick(effectiveScope, {
                           id: "default",
-                          label: "Agent 默认模型",
+                          label: t("Agent 默认模型"),
                         })
                       }
                     >
-                      <span>Agent 默认模型</span>
+                      <span>{t("Agent 默认模型")}</span>
                       {selection.model === "default" && <CheckIcon size={13} />}
                     </button>
                   )}
@@ -799,7 +803,7 @@ export function ModelSelect({
           </div>
           {levels.length > 0 && (
             <div className="model-picker-footer">
-              <span className="model-effort-label">推理强度</span>
+              <span className="model-effort-label">{t("推理强度")}</span>
               <EffortSegments
                 key={JSON.stringify([selection.agent, selection.model])}
                 levels={levels}
@@ -822,14 +826,14 @@ export function ModelSelect({
                       checked={handoff}
                       onChange={(event) => setHandoff(event.target.checked)}
                     />
-                    交接对话上下文
+                    {t("交接对话上下文")}
                   </label>
                 )}
               </div>
               <button
                 type="button"
                 className="model-switch-button"
-                title={`切换到 ${agentOf(selection.agent).name}`}
+                title={t("切换到 {p0}", { p0: agentOf(selection.agent).name })}
                 disabled={
                   applying ||
                   disabled ||
@@ -841,7 +845,7 @@ export function ModelSelect({
                   selection.agent,
                   infos.find((info) => info.id === selection.agent),
                 )}
-                <span>切换到 {agentOf(selection.agent).name}</span>
+                <span>{t("切换到")} {agentOf(selection.agent).name}</span>
                 <ChevronRightIcon size={13} />
               </button>
             </div>

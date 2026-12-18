@@ -1,5 +1,13 @@
 import type { AgentId, Message, TokenCounts } from "@codexhud/contracts";
+import {
+  getIntlLocale,
+  isLocalePreference,
+  setLocalePreference,
+  t,
+  type LocalePreference,
+} from "./i18n";
 
+export type { LocalePreference };
 export type ThemePreference = "system" | "dark" | "light" | "glass";
 export type ResolvedTheme = "dark" | "light" | "glass";
 export type AccentPreset =
@@ -31,6 +39,7 @@ export type ShortcutCommandId =
 
 export interface AppPreferences {
   // 常规
+  locale: LocalePreference;
   inAppNotifications: boolean;
   desktopNotifications: boolean;
   islandProgressEffect: IslandProgressEffect;
@@ -130,6 +139,7 @@ export const KEYBINDING_META: {
 ];
 
 export const DEFAULT_PREFERENCES: AppPreferences = {
+  locale: "system",
   inAppNotifications: true,
   desktopNotifications: false,
   islandProgressEffect: "dropField",
@@ -182,6 +192,9 @@ export function loadPreferences(): AppPreferences {
       return { ...DEFAULT_PREFERENCES };
     }
     const parsed = JSON.parse(raw) as Partial<AppPreferences>;
+    const validLocale: LocalePreference = isLocalePreference(parsed.locale)
+      ? parsed.locale
+      : DEFAULT_PREFERENCES.locale;
     const validTheme: ThemePreference =
       parsed.theme === "system" ||
       parsed.theme === "dark" ||
@@ -208,6 +221,7 @@ export function loadPreferences(): AppPreferences {
     return {
       ...DEFAULT_PREFERENCES,
       ...parsed,
+      locale: validLocale,
       theme: validTheme,
       islandProgressEffect: validEffect,
       islandGlassDegree: glassDegree,
@@ -278,6 +292,7 @@ export const ACCENT_SWATCHES: {
 ];
 
 export function applyPreferencesToDocument(prefs: AppPreferences) {
+  setLocalePreference(prefs.locale);
   const root = document.documentElement;
   const resolved = resolveTheme(prefs.theme);
   root.dataset.theme = resolved;
@@ -328,7 +343,7 @@ export const isMac =
 
 /** 将快捷键字符串（如 "mod+shift+l"）格式化为人类可读按键标签 */
 export function formatShortcut(combo: string): string {
-  if (!combo) return "未设置";
+  if (!combo) return t("未设置");
   const parts = combo.toLowerCase().split("+").filter(Boolean);
   return parts
     .map((p) => {
@@ -372,21 +387,22 @@ export function formatTimeByPreference(
   format: TimeFormatPreset,
 ): string {
   const date = new Date(timestamp);
+  const loc = getIntlLocale();
   if (format === "12h") {
-    return date.toLocaleTimeString([], {
+    return date.toLocaleTimeString(loc, {
       hour: "numeric",
       minute: "2-digit",
       hour12: true,
     });
   }
   if (format === "24h") {
-    return date.toLocaleTimeString([], {
+    return date.toLocaleTimeString(loc, {
       hour: "2-digit",
       minute: "2-digit",
       hour12: false,
     });
   }
-  return date.toLocaleTimeString([], {
+  return date.toLocaleTimeString(loc, {
     hour: "2-digit",
     minute: "2-digit",
   });

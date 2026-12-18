@@ -1,3 +1,4 @@
+import { t, useLocale } from "../i18n";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { SearchIcon } from "../icons";
 import { formatShortcut } from "../preferences";
@@ -22,6 +23,7 @@ export function CommandPalette({
   actions: PaletteAction[];
   onClose: () => void;
 }) {
+  useLocale();
   const [query, setQuery] = useState("");
   const [selectedIndex, setSelectedIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -88,7 +90,7 @@ export function CommandPalette({
         className="palette-dialog"
         role="dialog"
         aria-modal="true"
-        aria-label="命令面板"
+        aria-label={t("命令面板")}
         onKeyDown={(e) => {
           if (e.key === "Escape") {
             e.preventDefault();
@@ -115,7 +117,7 @@ export function CommandPalette({
             ref={inputRef}
             type="text"
             className="palette-input"
-            placeholder="输入命令、项目目录、历史会话或设置项…"
+            placeholder={t("输入命令、项目目录、历史会话或设置项…")}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
@@ -124,7 +126,7 @@ export function CommandPalette({
 
         <div ref={listRef} className="palette-list">
           {!grouped.length ? (
-            <div className="palette-empty">未找到匹配「{query}」的命令</div>
+            <div className="palette-empty">{t("未找到匹配「")}{query}{t("」的命令")}</div>
           ) : (
             grouped.map(([groupName, items]) => (
               <div className="palette-group" key={groupName}>
@@ -161,9 +163,9 @@ export function CommandPalette({
         </div>
 
         <div className="palette-foot">
-          <span>↑↓ 选择</span>
-          <span>↵ 执行</span>
-          <span>ESC 关闭</span>
+          <span>{t("↑↓ 选择")}</span>
+          <span>{t("↵ 执行")}</span>
+          <span>{t("ESC 关闭")}</span>
         </div>
       </div>
     </div>

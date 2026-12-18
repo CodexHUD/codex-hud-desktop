@@ -14,6 +14,7 @@ import {
   type ReactNode,
 } from "react";
 import { createRoot } from "react-dom/client";
+import { LOCALE_OPTIONS, t, useLocale, type LocalePreference } from "./i18n";
 import { QRCodeSVG } from "qrcode.react";
 import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
@@ -294,6 +295,7 @@ function Mark({
   ring?: boolean;
   quota?: QuotaWindow | null;
 }) {
+  useLocale();
   const agent = agentOf(id);
   const percent = remainingQuota(quota ?? undefined);
   const level = quotaLevel(percent);
@@ -309,8 +311,8 @@ function Mark({
     agent.name +
     (ring
       ? percent === undefined
-        ? " · 额度未知"
-        : ` · ${quota?.label ?? "额度"} · 剩余 ${percent}%`
+        ? t(" · 额度未知")
+        : t(" · {p0} · 剩余 {p1}%", { p0: quota?.label ?? t("额度"), p1: percent })
       : "");
   return (
     <span
@@ -356,6 +358,7 @@ function ApprovalCard({
   compact?: boolean;
   onOpenWorkbench?: (session: string) => void;
 }) {
+  useLocale();
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -379,7 +382,7 @@ function ApprovalCard({
         <div className="approval-head-meta">
           <span className="approval-eyebrow">
             <ShieldAlertIcon size={12} />
-            {request.questions ? "等待回答" : "等待授权"}
+            {request.questions ? t("等待回答") : t("等待授权")}
           </span>
           <strong>{agentOf(request.agent).name}</strong>
         </div>
@@ -407,7 +410,7 @@ function ApprovalCard({
                 </div>
               ) : null}
               <input
-                placeholder="输入答案"
+                placeholder={t("输入答案")}
                 value={answers[q.id] ?? ""}
                 onChange={(e) =>
                   setAnswers({ ...answers, [q.id]: e.target.value })
@@ -425,7 +428,7 @@ function ApprovalCard({
           onClick={() => void submit("decline")}
         >
           <CloseIcon size={13} />
-          拒绝
+          {t("拒绝")}
         </button>
         {request.questions ? (
           compact ? (
@@ -444,7 +447,7 @@ function ApprovalCard({
               }}
             >
               <ExternalWindowIcon size={13} />
-              在工作台回答
+              {t("在工作台回答")}
             </button>
           ) : (
             <button
@@ -463,7 +466,7 @@ function ApprovalCard({
               }
             >
               <CheckIcon size={13} />
-              提交答案
+              {t("提交答案")}
             </button>
           )
         ) : (
@@ -474,7 +477,7 @@ function ApprovalCard({
             onClick={() => void submit("accept")}
           >
             <CheckIcon size={13} />
-            允许一次
+            {t("允许一次")}
           </button>
         )}
       </div>
@@ -491,6 +494,7 @@ function AgentUsage({
   compact?: boolean;
   recent?: TokenCounts;
 }) {
+  useLocale();
   const tokens = recent ?? info.observedTokens;
   const windows = info.quotaWindows ?? (info.quota ? [info.quota] : []);
   return (
@@ -498,16 +502,16 @@ function AgentUsage({
       {tokens ? (
         <dl
           className="usage-metrics"
-          aria-label={recent ? "近 24 小时用量" : "工作台累计用量"}
+          aria-label={recent ? t("近 24 小时用量") : t("工作台累计用量")}
         >
           <div>
-            <dt>输入</dt>
+            <dt>{t("输入")}</dt>
             <dd title={count.format(tokens.input)}>
               {compact ? formatCompact(tokens.input) : count.format(tokens.input)}
             </dd>
           </div>
           <div>
-            <dt>输出</dt>
+            <dt>{t("输出")}</dt>
             <dd title={count.format(tokens.output)}>
               {compact
                 ? formatCompact(tokens.output)
@@ -515,7 +519,7 @@ function AgentUsage({
             </dd>
           </div>
           <div>
-            <dt>缓存</dt>
+            <dt>{t("缓存")}</dt>
             <dd title={count.format(tokens.cached)}>
               {compact
                 ? formatCompact(tokens.cached)
@@ -524,7 +528,7 @@ function AgentUsage({
           </div>
         </dl>
       ) : (
-        <p className="muted">暂无本机工作台 Token 记录</p>
+        <p className="muted">{t("暂无本机工作台 Token 记录")}</p>
       )}
       {windows.length ? (
         windows.map((quota, index) => {
@@ -533,27 +537,27 @@ function AgentUsage({
           return (
             <div className="usage-quota" key={`${quota.label}-${index}`}>
               <div className="usage-quota-row">
-                <span>{quota.label} 额度</span>
+                <span>{quota.label} {t("额度")}</span>
                 <strong className={`level-${level}`}>
-                  {remaining === undefined ? "暂无数据" : `剩余 ${remaining}%`}
+                  {remaining === undefined ? t("暂无数据") : t("剩余 {p0}%", { p0: remaining })}
                 </strong>
               </div>
               {remaining !== undefined && (
                 <QuotaBar
                   remaining={remaining}
-                  ariaLabel={`${quota.label} 额度剩余`}
+                  ariaLabel={t("{p0} 额度剩余", { p0: quota.label })}
                 />
               )}
               {quota.resetAt && (
                 <small>
-                  重置于 {new Date(quota.resetAt).toLocaleString()}
+                  {t("重置于")} {new Date(quota.resetAt).toLocaleString()}
                 </small>
               )}
             </div>
           );
         })
       ) : (
-        <small>暂无订阅额度数据</small>
+        <small>{t("暂无订阅额度数据")}</small>
       )}
     </div>
   );
@@ -579,6 +583,7 @@ function HandoffBadge({
   disabled: boolean;
   onClear: () => Promise<void>;
 }) {
+  useLocale();
   const [open, setOpen] = useState(false);
   const [clearing, setClearing] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -607,10 +612,10 @@ function HandoffBadge({
         type="button"
         className={`handoff-pill ${open ? "is-open" : ""}`}
         onClick={() => setOpen((v) => !v)}
-        title="点击查看或取消即将发送的上下文交接检查点"
+        title={t("点击查看或取消即将发送的上下文交接检查点")}
       >
         <SwapIcon size={11} />
-        已备上下文交接
+        {t("已备上下文交接")}
         {charCount > 0 && (
           <span className="handoff-pill-size">
             {charCount >= 1000
@@ -620,11 +625,11 @@ function HandoffBadge({
         )}
       </button>
       {open && (
-        <div className="handoff-popover" role="dialog" aria-label="上下文交接预览">
+        <div className="handoff-popover" role="dialog" aria-label={t("上下文交接预览")}>
           <div className="handoff-popover-head">
             <div>
-              <strong>上下文交接检查点</strong>
-              <small>发送下一条消息时自动附带，完成后自动清除</small>
+              <strong>{t("上下文交接检查点")}</strong>
+              <small>{t("发送下一条消息时自动附带，完成后自动清除")}</small>
             </div>
             <button
               type="button"
@@ -640,11 +645,11 @@ function HandoffBadge({
                 }
               }}
             >
-              清空交接
+              {t("清空交接")}
             </button>
           </div>
           <pre className="handoff-popover-body">
-            {preview || "当前会话已准备结构化上下文检查点。"}
+            {preview || t("当前会话已准备结构化上下文检查点。")}
           </pre>
         </div>
       )}
@@ -653,6 +658,7 @@ function HandoffBadge({
 }
 
 function Island() {
+  useLocale();
   const { state } = useLocal();
   const [islandPrefs, setIslandPrefs] = useState<AppPreferences>(() => {
     const initial = loadPreferences();
@@ -1065,12 +1071,12 @@ function Island() {
       else completed++;
     }
     const parts: string[] = [];
-    if (awaiting > 0) parts.push(`${awaiting} 待批准`);
-    if (thinking > 0) parts.push(`${thinking} 思考中`);
-    if (working > 0) parts.push(`${working} 工作中`);
-    if (failed > 0) parts.push(`${failed} 已中断`);
-    if (completed > 0) parts.push(`${completed} 已完成`);
-    return parts.join(" · ") || "空闲";
+    if (awaiting > 0) parts.push(t("{p0} 待批准", { p0: awaiting }));
+    if (thinking > 0) parts.push(t("{p0} 思考中", { p0: thinking }));
+    if (working > 0) parts.push(t("{p0} 工作中", { p0: working }));
+    if (failed > 0) parts.push(t("{p0} 已中断", { p0: failed }));
+    if (completed > 0) parts.push(t("{p0} 已完成", { p0: completed }));
+    return parts.join(" · ") || t("空闲");
   }, [allTasks]);
 
   const leadingOrbState: ActivityVisualState = useMemo(() => {
@@ -1604,7 +1610,7 @@ function Island() {
                 {percent !== undefined ? (
                   <span
                     className={`island-strip-percent level-${quotaLevel(percent)}`}
-                    title={`${agent.name} · ${quota?.label} · 剩余 ${percent}%`}
+                    title={t("{p0} · {p1} · 剩余 {p2}%", { p0: agent.name, p1: quota?.label, p2: percent })}
                   >
                     {percent}%
                   </span>
@@ -1628,7 +1634,7 @@ function Island() {
           },
         )}
         {!!moreAgents && (
-          <span className="island-strip-more" title="更多 Agent">
+          <span className="island-strip-more" title={t("更多 Agent")}>
             +{moreAgents}
           </span>
         )}
@@ -1640,14 +1646,14 @@ function Island() {
               agentOf(latestReset.agent).name +
               " " +
               latestReset.label +
-              " 额度已重置"
+              t(" 额度已重置")
             }
           >
-            已重置
+            {t("已重置")}
           </span>
         )}
         {!agentCount && !pending && (
-          <span className="muted">无已启用 Agent</span>
+          <span className="muted">{t("无已启用 Agent")}</span>
         )}
       </>
     );
@@ -1665,8 +1671,8 @@ function Island() {
         aria-pressed={islandView === "usage"}
         title={
           islandView === "tasks"
-            ? "点击切换到 Agent Token 用量卡片"
-            : "点击返回任务消息列表"
+            ? t("点击切换到 Agent Token 用量卡片")
+            : t("点击返回任务消息列表")
         }
         onClick={toggleIslandView}
       >
@@ -1817,7 +1823,7 @@ function Island() {
                 <button
                   type="button"
                   className="island-badge"
-                  aria-label={`查看 ${state.approvals.length} 项待审批`}
+                  aria-label={t("查看 {p0} 项待审批", { p0: state.approvals.length })}
                   onClick={() => {
                     setIslandView("tasks");
                     setExpanded(true);
@@ -1836,18 +1842,18 @@ function Island() {
                     type="button"
                     className="island-chrome-pill"
                     onClick={() => setIslandView("tasks")}
-                    title="返回任务消息列表"
+                    title={t("返回任务消息列表")}
                   >
                     <ChevronRightIcon size={11} className="island-page-back" />
-                    <span>返回任务</span>
+                    <span>{t("返回任务")}</span>
                   </button>
                 ) : (
                   <button
                     type="button"
                     className="island-token-pill"
                     onClick={() => setIslandView("usage")}
-                    title="Token 用量统计"
-                    aria-label="查看 Token 用量统计"
+                    title={t("Token 用量统计")}
+                    aria-label={t("查看 Token 用量统计")}
                   >
                     <ActivityOrb
                       state={leadingOrbState}
@@ -1872,7 +1878,7 @@ function Island() {
                       attentionOnly ? "is-active" : ""
                     }`}
                     aria-pressed={attentionOnly}
-                    title="筛选待批准或异常任务"
+                    title={t("筛选待批准或异常任务")}
                     onClick={() => setAttentionOnly((v) => !v)}
                   >
                     <span className="island-attention-dot" aria-hidden="true" />
@@ -1883,8 +1889,8 @@ function Island() {
                   type="button"
                   className={`island-chrome-icon island-pin-btn ${pinned ? "is-active" : ""}`}
                   aria-pressed={pinned}
-                  title={pinned ? "取消固定" : "固定展开"}
-                  aria-label={pinned ? "取消固定" : "固定展开"}
+                  title={pinned ? t("取消固定") : t("固定展开")}
+                  aria-label={pinned ? t("取消固定") : t("固定展开")}
                   onClick={() => setPinned((v) => !v)}
                 >
                   <PinIcon
@@ -1895,8 +1901,8 @@ function Island() {
                 <button
                   type="button"
                   className="island-chrome-icon"
-                  title="收起灵动岛"
-                  aria-label="收起灵动岛"
+                  title={t("收起灵动岛")}
+                  aria-label={t("收起灵动岛")}
                   onClick={collapseNow}
                 >
                   <ChevronDownIcon size={12} className="island-chevron-up" />
@@ -1908,10 +1914,10 @@ function Island() {
                     disabled={clearableTaskIds.length === 0}
                     title={
                       clearableTaskIds.length > 0
-                        ? `清理 ${clearableTaskIds.length} 条已完成/异常消息`
-                        : "暂无可清理消息"
+                        ? t("清理 {p0} 条已完成/异常消息", { p0: clearableTaskIds.length })
+                        : t("暂无可清理消息")
                     }
-                    aria-label="清理已完成与异常消息"
+                    aria-label={t("清理已完成与异常消息")}
                     onClick={clearAllTasks}
                   >
                     <TrashIcon size={12} />
@@ -1925,7 +1931,7 @@ function Island() {
             <section
               className="island-dashboard"
               aria-label={
-                islandView === "tasks" ? "任务消息列表" : "Agent 用量概览"
+                islandView === "tasks" ? t("任务消息列表") : t("Agent 用量概览")
               }
             >
               <div className="island-measure">
@@ -1956,7 +1962,7 @@ function Island() {
                         collectingActive={collectingActive}
                         recycleTargetRef={recycleBtnRef}
                         maxVisible={showRecycled ? 30 : 4}
-                        emptyText={showRecycled ? "暂无回收消息" : "等待任务开始"}
+                        emptyText={showRecycled ? t("暂无回收消息") : t("等待任务开始")}
                       />
                     ) : (
                       <>
@@ -1966,14 +1972,14 @@ function Island() {
                             open={latestReset ? true : undefined}
                           >
                             <summary>
-                              额度重置记录 <span>{resets.length}</span>
+                              {t("额度重置记录")} <span>{resets.length}</span>
                             </summary>
                             <ul>
                               {resets.slice(0, 8).map((r) => (
                                 <li key={r.id}>
                                   <strong>{agentOf(r.agent).name}</strong>{" "}
                                   <span>
-                                    {r.label} · 剩余 {r.remaining}%
+                                    {r.label} {t("· 剩余")} {r.remaining}%
                                   </span>
                                   <time dateTime={new Date(r.at).toISOString()}>
                                     {new Date(r.at).toLocaleTimeString([], {
@@ -1995,8 +2001,8 @@ function Island() {
                           {pageCards.map(({ agent, info, running, waiting }) => {
                             if (!info) return null;
                             const activity = [
-                              running ? `${running} 运行中` : "",
-                              waiting ? `${waiting} 待审批` : "",
+                              running ? t("{p0} 运行中", { p0: running }) : "",
+                              waiting ? t("{p0} 待审批", { p0: waiting }) : "",
                             ]
                               .filter(Boolean)
                               .join(" · ");
@@ -2049,16 +2055,16 @@ function Island() {
                           type="button"
                           className="island-chrome-pill"
                           onClick={() => setShowRecycled(false)}
-                          title="返回当前主任务"
+                          title={t("返回当前主任务")}
                         >
                           <ChevronRightIcon size={11} className="island-page-back" />
-                          <span>回收消息 ({recycledTasks.length}) · 保留3天</span>
+                          <span>{t("回收消息 (")}{recycledTasks.length}{t(") · 保留3天")}</span>
                         </button>
                       ) : (
                         <span className="island-footer-count">
-                          {primaryTask ? "1 条当前任务" : "0 个会话"}
+                          {primaryTask ? t("1 条当前任务") : t("0 个会话")}
                           {recycledTasks.length > 0
-                            ? ` · ${recycledTasks.length} 条已回收`
+                            ? t(" · {p0} 条已回收", { p0: recycledTasks.length })
                             : ""}
                         </span>
                       )
@@ -2073,15 +2079,15 @@ function Island() {
                           }}
                         >
                           {onlyEnabled
-                            ? `本机 (${visibleDashboardCards.length})`
-                            : `全部 (${cards.length})`}
+                            ? t("本机 ({p0})", { p0: visibleDashboardCards.length })
+                            : t("全部 ({p0})", { p0: cards.length })}
                         </button>
                         {pageCount > 1 && (
-                          <nav className="island-pages" aria-label="Agent 详情分页">
+                          <nav className="island-pages" aria-label={t("Agent 详情分页")}>
                             <button
                               type="button"
                               className="island-chrome-icon"
-                              aria-label="上一页 Agent"
+                              aria-label={t("上一页 Agent")}
                               disabled={page === 0}
                               onClick={() => changePage(page - 1)}
                             >
@@ -2096,7 +2102,7 @@ function Island() {
                             <button
                               type="button"
                               className="island-chrome-icon"
-                              aria-label="下一页 Agent"
+                              aria-label={t("下一页 Agent")}
                               disabled={page === pageCount - 1}
                               onClick={() => changePage(page + 1)}
                             >
@@ -2123,12 +2129,12 @@ function Island() {
                       aria-pressed={showRecycled}
                       title={
                         showRecycled
-                          ? "返回当前主任务"
+                          ? t("返回当前主任务")
                           : recycledTasks.length > 0
-                            ? `回收消息（${recycledTasks.length} 条，保留 3 天）`
-                            : "回收消息（暂无）"
+                            ? t("回收消息（{p0} 条，保留 3 天）", { p0: recycledTasks.length })
+                            : t("回收消息（暂无）")
                       }
-                      aria-label="回收消息"
+                      aria-label={t("回收消息")}
                       onClick={() => {
                         if (islandView !== "tasks") {
                           setIslandView("tasks");
@@ -2150,8 +2156,8 @@ function Island() {
                       className={`island-chrome-icon ${
                         refreshing ? "is-spinning" : ""
                       }`}
-                      title="刷新状态与用量"
-                      aria-label="刷新状态与用量"
+                      title={t("刷新状态与用量")}
+                      aria-label={t("刷新状态与用量")}
                       onClick={() => void refreshAgents()}
                     >
                       <RefreshIcon size={12} />
@@ -2159,8 +2165,8 @@ function Island() {
                     <button
                       type="button"
                       className="island-chrome-icon"
-                      title="打开设置"
-                      aria-label="打开设置"
+                      title={t("打开设置")}
+                      aria-label={t("打开设置")}
                       onClick={() => handoffToWorkbench(null, "general")}
                     >
                       <SettingsIcon size={12} />
@@ -2244,6 +2250,7 @@ const SLASH_COMMANDS: SlashCommandItem[] = [
 ];
 
 function WorkspaceApp() {
+  useLocale();
   const [prefs, setPrefs] = useState<AppPreferences>(loadPreferences);
   const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>(() =>
     resolveTheme(loadPreferences().theme),
@@ -2504,7 +2511,7 @@ function WorkspaceApp() {
           { paths },
         );
         if (!items.length) {
-          notify("未检测到可上传的本地文件（不支持直接上传文件夹）", "info");
+          notify(t("未检测到可上传的本地文件（不支持直接上传文件夹）"), "info");
           return;
         }
         setPendingAttachments((prev) => {
@@ -2520,7 +2527,7 @@ function WorkspaceApp() {
         });
       } catch (err) {
         notify(
-          err instanceof Error ? err.message : "读取文件失败",
+          err instanceof Error ? err.message : t("读取文件失败"),
           "error",
         );
       }
@@ -2555,7 +2562,7 @@ function WorkspaceApp() {
           saved.push(payload);
         } catch (err) {
           notify(
-            err instanceof Error ? err.message : "保存粘贴附件失败",
+            err instanceof Error ? err.message : t("保存粘贴附件失败"),
             "error",
           );
         }
@@ -2581,13 +2588,13 @@ function WorkspaceApp() {
       const picked = await open({
         multiple: true,
         directory: false,
-        title: "选择要上传的图片或文件",
+        title: t("选择要上传的图片或文件"),
       });
       if (!picked) return;
       const paths = Array.isArray(picked) ? picked : [picked];
       await attachLocalPaths(paths);
     } catch (err) {
-      notify(err instanceof Error ? err.message : "打开文件选择器失败", "error");
+      notify(err instanceof Error ? err.message : t("打开文件选择器失败"), "error");
     }
   }, [attachLocalPaths, notify]);
 
@@ -2630,10 +2637,10 @@ function WorkspaceApp() {
       if (before === "running" && s.status !== "running") {
         const msg =
           s.status === "waiting"
-            ? `${agentOf(s.agent).name} 等待授权：${s.title}`
+            ? t("{p0} 等待授权：{p1}", { p0: agentOf(s.agent).name, p1: s.title })
             : s.status === "failed"
-              ? `${agentOf(s.agent).name} 运行出错：${s.title}`
-              : `${agentOf(s.agent).name} 已完成：${s.title}`;
+              ? t("{p0} 运行出错：{p1}", { p0: agentOf(s.agent).name, p1: s.title })
+              : t("{p0} 已完成：{p1}", { p0: agentOf(s.agent).name, p1: s.title });
         const tone =
           s.status === "failed"
             ? "error"
@@ -2667,11 +2674,11 @@ function WorkspaceApp() {
       if (seenQuotaResets.current.has(reset.id)) continue;
       seenQuotaResets.current.add(reset.id);
       if (Date.now() - reset.at > 90_000) continue;
-      const message = `${agentOf(reset.agent).name} · ${reset.label} 额度已重置，剩余 ${reset.remaining}%`;
+      const message = t("{p0} · {p1} 额度已重置，剩余 {p2}%", { p0: agentOf(reset.agent).name, p1: reset.label, p2: reset.remaining });
       notify(message, "success");
       if (prefs.desktopNotifications && document.hidden &&
         typeof Notification !== "undefined" && Notification.permission === "granted") {
-        try { new Notification("订阅额度已重置", { body: message, tag: reset.id }); } catch { /* The HUD also shows the reset. */ }
+        try { new Notification(t("订阅额度已重置"), { body: message, tag: reset.id }); } catch { /* The HUD also shows the reset. */ }
       }
     }
   }, [state.quotaResets, notify, prefs.desktopNotifications]);
@@ -2983,7 +2990,7 @@ function WorkspaceApp() {
     setRightPanel(undefined);
     setSshDialogOpen(false);
     startFreshChat(connected.id);
-    notify(`已连接 ${target.target}`, "success");
+    notify(t("已连接 {p0}", { p0: target.target }), "success");
   }
 
   const task = useCallback(async <T,>(run: () => Promise<T>) => {
@@ -3037,8 +3044,8 @@ function WorkspaceApp() {
       <button
         type="button"
         className="ws-new-btn sidebar-more-btn"
-        title="更多操作"
-        aria-label={`${entry.title}的更多操作`}
+        title={t("更多操作")}
+        aria-label={t("{p0}的更多操作", { p0: entry.title })}
         aria-haspopup="menu"
         {...sidebarEntryMenu(entry)}
         onClick={(event) => {
@@ -3072,11 +3079,11 @@ function WorkspaceApp() {
           break;
         case "copy":
           await navigator.clipboard.writeText(path ?? id);
-          notify(path ? "已复制项目路径" : "已复制 ID", "success");
+          notify(path ? t("已复制项目路径") : t("已复制 ID"), "success");
           break;
         case "pin":
           await local({ method: "entry.pin", kind, id, pinned: !entry.pinned });
-          notify(entry.pinned ? "已取消置顶" : "已置顶", "success");
+          notify(entry.pinned ? t("已取消置顶") : t("已置顶"), "success");
           break;
         case "archive":
           if (kind === "workspace") return;
@@ -3086,7 +3093,7 @@ function WorkspaceApp() {
             id,
             archived: !entry.archived,
           });
-          notify(entry.archived ? "已取消归档" : "已移至归档会话", "success");
+          notify(entry.archived ? t("已取消归档") : t("已移至归档会话"), "success");
           break;
       }
     } catch (e) {
@@ -3097,17 +3104,17 @@ function WorkspaceApp() {
     if (deletingEntry.current) return;
     deletingEntry.current = true;
     const { kind, id, title } = entry;
-    const action = sidebarDeleteLabels[kind];
+    const action = t(sidebarDeleteLabels[kind]);
     try {
       const details =
         kind === "workspace"
-          ? "该项目在 CodexHUD 中的所有会话和群聊记录都会被删除。本地项目文件和 Agent 原生历史会保留。"
-          : "此操作会删除 CodexHUD 中的聊天记录，且无法撤销。";
-      const accepted = await confirm(`确定${action}「${title}」？\n\n${details}`, {
+          ? t("该项目在 CodexHUD 中的所有会话和群聊记录都会被删除。本地项目文件和 Agent 原生历史会保留。")
+          : t("此操作会删除 CodexHUD 中的聊天记录，且无法撤销。");
+      const accepted = await confirm(t("确定{p0}「{p1}」？\n\n{p2}", { p0: action, p1: title, p2: details }), {
         title: action,
         kind: "warning",
-        okLabel: kind === "workspace" ? "移除" : "删除",
-        cancelLabel: "取消",
+        okLabel: kind === "workspace" ? t("移除") : t("删除"),
+        cancelLabel: t("取消"),
       });
       if (!accepted) return;
 
@@ -3142,7 +3149,7 @@ function WorkspaceApp() {
         saveDraftMap(next);
         return next;
       });
-      notify(`${action}成功`, "success");
+      notify(t("{p0}成功", { p0: action }), "success");
     } catch (e) {
       notify(errorText(e), "error");
     } finally {
@@ -3155,7 +3162,7 @@ function WorkspaceApp() {
       const path = await open({
         directory: true,
         multiple: false,
-        title: "添加项目工作目录",
+        title: t("添加项目工作目录"),
       });
       if (typeof path === "string") {
         const result = await local<{ id: string }>({
@@ -3169,7 +3176,7 @@ function WorkspaceApp() {
         setGroup(undefined);
         setView("chat");
         refreshState();
-        notify("已添加项目目录", "success");
+        notify(t("已添加项目目录"), "success");
         requestAnimationFrame(() => composerInput.current?.focus());
         return result.id;
       }
@@ -3266,7 +3273,7 @@ function WorkspaceApp() {
       });
       setHistory(undefined);
       display(id);
-      notify("已导入本地会话", "success");
+      notify(t("已导入本地会话"), "success");
     });
     setBusy(false);
   }
@@ -3353,7 +3360,7 @@ function WorkspaceApp() {
       pendingAttachments.forEach((att, idx) => {
         const label = pendingAttachmentMentions[idx] ?? att.name;
         const ordinal = att.isImage ? ++imageOrdinal : ++fileOrdinal;
-        const kindLabel = att.isImage ? `图片${ordinal}` : `文件${ordinal}`;
+        const kindLabel = att.isImage ? t("图片{p0}", { p0: ordinal }) : t("文件{p0}", { p0: ordinal });
         const indexTag = `${idx + 1}`;
         if (
           !q ||
@@ -3362,8 +3369,8 @@ function WorkspaceApp() {
           kindLabel.toLowerCase().includes(q) ||
           indexTag === q ||
           `#${indexTag}` === q ||
-          (att.isImage && ("image".includes(q) || "图片".includes(q))) ||
-          (!att.isImage && ("file".includes(q) || "文件".includes(q)))
+          (att.isImage && ("image".includes(q) || t("图片").includes(q))) ||
+          (!att.isImage && ("file".includes(q) || t("文件").includes(q)))
         ) {
           items.push({
             kind: "attachment",
@@ -3397,13 +3404,13 @@ function WorkspaceApp() {
         activeGroupMembers.length > 0 &&
         (!q ||
           "all".includes(q) ||
-          "所有人".includes(q) ||
-          "全体成员".includes(q))
+          t("所有人").includes(q) ||
+          t("全体成员").includes(q))
       ) {
         items.push({
           kind: "all",
           key: "__all__",
-          label: "所有人",
+          label: t("所有人"),
           count: activeGroupMembers.length,
         });
       }
@@ -3487,7 +3494,7 @@ function WorkspaceApp() {
   async function createRoom(e: FormEvent) {
     e.preventDefault();
     if (members.length < 2) {
-      setError("请至少选择 2 个已启用的 Agent 加入群聊。");
+      setError(t("请至少选择 2 个已启用的 Agent 加入群聊。"));
       return;
     }
     let ws = chosenWorkspace;
@@ -3499,7 +3506,7 @@ function WorkspaceApp() {
       .slice(0, 3)
       .map((id) => agentOf(id).name)
       .join(" · ");
-    const title = roomTitle.trim() || defaultTitle || "多 Agent 群聊";
+    const title = roomTitle.trim() || defaultTitle || t("多 Agent 群聊");
     await task(async () => {
       const result = await local<{ id: string; members: string[] }>({
         method: "group.create",
@@ -3539,12 +3546,12 @@ function WorkspaceApp() {
           return true;
         case "/clear":
           updateDraft("");
-          notify("已清空草稿", "info");
+          notify(t("已清空草稿"), "info");
           return true;
         case "/git":
           updateDraft("");
           if (chosenWorkspace) setRightPanel((panel) => panel === "git" ? undefined : "git");
-          else notify("请先选择一个项目目录", "info");
+          else notify(t("请先选择一个项目目录"), "info");
           return true;
         case "/group":
           updateDraft("");
@@ -4016,26 +4023,26 @@ function WorkspaceApp() {
     const list: PaletteAction[] = [
       {
         id: "cmd:new-chat",
-        title: "新建对话",
-        subtitle: "返回 Hero 界面直接向 Agent 提问",
-        group: "快捷操作",
+        title: t("新建对话"),
+        subtitle: t("返回 Hero 界面直接向 Agent 提问"),
+        group: t("快捷操作"),
         shortcut: prefs.keybindings.newChat,
         icon: <PlusIcon size={14} />,
         run: () => startFreshChat(),
       },
       {
         id: "cmd:add-dir",
-        title: "添加项目工作目录",
-        subtitle: "选择本地文件夹加入侧边栏项目树",
-        group: "快捷操作",
+        title: t("添加项目工作目录"),
+        subtitle: t("选择本地文件夹加入侧边栏项目树"),
+        group: t("快捷操作"),
         icon: <FolderIcon size={14} />,
         run: () => void addDirectory(),
       },
       {
         id: "cmd:new-group",
-        title: "新建多 Agent 群聊",
-        subtitle: "组合多个 Agent 在同一项目协作",
-        group: "快捷操作",
+        title: t("新建多 Agent 群聊"),
+        subtitle: t("组合多个 Agent 在同一项目协作"),
+        group: t("快捷操作"),
         icon: <UsersIcon size={14} />,
         run: () => {
           setView("chat");
@@ -4045,18 +4052,18 @@ function WorkspaceApp() {
       },
       {
         id: "cmd:import-history",
-        title: "导入本地 CLI 历史会话",
-        subtitle: "读取 Codex / Claude Code 本地历史记录",
-        group: "快捷操作",
+        title: t("导入本地 CLI 历史会话"),
+        subtitle: t("读取 Codex / Claude Code 本地历史记录"),
+        group: t("快捷操作"),
         icon: <HistoryIcon size={14} />,
         run: () =>
           void openHistory(currentAgent === "claude" ? "claude" : "codex"),
       },
       {
         id: "cmd:toggle-git",
-        title: showChanges ? "关闭 Git 变更面板" : "打开 Git 变更面板",
-        subtitle: "查看当前工作目录文件状态与代码 Diff",
-        group: "快捷操作",
+        title: showChanges ? t("关闭 Git 变更面板") : t("打开 Git 变更面板"),
+        subtitle: t("查看当前工作目录文件状态与代码 Diff"),
+        group: t("快捷操作"),
         shortcut: prefs.keybindings.toggleGitPanel,
         icon: <GitBranchIcon size={14} />,
         run: () => {
@@ -4064,7 +4071,7 @@ function WorkspaceApp() {
             setView("chat");
             setRightPanel((panel) => panel === "git" ? undefined : "git");
           } else {
-            notify("请先添加并选择一个项目目录", "info");
+            notify(t("请先添加并选择一个项目目录"), "info");
           }
         },
       },
@@ -4072,11 +4079,11 @@ function WorkspaceApp() {
         id: "cmd:toggle-theme",
         title:
           resolvedTheme === "dark"
-            ? "切换浅色外观"
+            ? t("切换浅色外观")
             : resolvedTheme === "light"
-              ? "切换液态玻璃外观 (macOS 26)"
-              : "切换深色外观",
-        group: "外观与视图",
+              ? t("切换液态玻璃外观 (macOS 26)")
+              : t("切换深色外观"),
+        group: t("外观与视图"),
         shortcut: prefs.keybindings.toggleTheme,
         icon:
           resolvedTheme === "dark" ? (
@@ -4092,9 +4099,9 @@ function WorkspaceApp() {
         id: "cmd:theme-glass",
         title:
           resolvedTheme === "glass"
-            ? "退出液态玻璃外观"
-            : "开启苹果 26 液态玻璃外观（主界面 + 灵动岛）",
-        group: "外观与视图",
+            ? t("退出液态玻璃外观")
+            : t("开启苹果 26 液态玻璃外观（主界面 + 灵动岛）"),
+        group: t("外观与视图"),
         icon: <GlassIcon size={14} />,
         run: () =>
           updatePrefs({
@@ -4103,8 +4110,8 @@ function WorkspaceApp() {
       },
       {
         id: "cmd:toggle-sidebar",
-        title: sidebarCollapsed ? "展开侧边栏" : "折叠侧边栏",
-        group: "外观与视图",
+        title: sidebarCollapsed ? t("展开侧边栏") : t("折叠侧边栏"),
+        group: t("外观与视图"),
         shortcut: prefs.keybindings.toggleSidebar,
         icon: <SidebarToggleIcon size={14} />,
         run: () => setSidebarCollapsed((v) => !v),
@@ -4115,9 +4122,9 @@ function WorkspaceApp() {
       const Icon = sec.icon;
       list.push({
         id: `settings:${sec.id}`,
-        title: `设置 · ${sec.title}`,
-        subtitle: sec.description,
-        group: "设置直达",
+        title: t("设置 · {p0}", { p0: t(sec.title) }),
+        subtitle: t(sec.description),
+        group: t("设置直达"),
         keywords: sec.keywords,
         icon: <Icon size={14} />,
         run: () => {
@@ -4132,7 +4139,7 @@ function WorkspaceApp() {
         id: `ws:${ws.id}`,
         title: ws.name,
         subtitle: ws.path,
-        group: "项目目录",
+        group: t("项目目录"),
         icon: <FolderIcon size={14} />,
         run: () => startFreshChat(ws.id),
       });
@@ -4143,7 +4150,7 @@ function WorkspaceApp() {
         id: `session:${s.id}`,
         title: s.title,
         subtitle: `${agentOf(s.agent).name} · ${statusLabel(s.status)}`,
-        group: "近期会话",
+        group: t("近期会话"),
         icon: <Mark id={s.agent} />,
         run: () => {
           setWorkspace(s.workspace);
@@ -4200,7 +4207,7 @@ function WorkspaceApp() {
     !activeGroup && selected ? (queuedBySession[selected] ?? []) : [];
   const currentQueuePaused =
     !activeGroup && selected ? (queuePausedReason[selected] ?? null) : null;
-  const sendHint = prefs.sendShortcut === "enter" ? "↵ 发送" : "⌘/Ctrl+↵ 发送";
+  const sendHint = prefs.sendShortcut === "enter" ? t("↵ 发送") : t("⌘/Ctrl+↵ 发送");
   const groupPlaceholderHint = useMemo(() => {
     if (!activeGroup) return "";
     const sample = activeGroupMembers
@@ -4208,22 +4215,22 @@ function WorkspaceApp() {
       .map((m) => `@${m.name}`)
       .join("、");
     return sample
-      ? `发给所有成员，或输入 @ 选择成员（如 ${sample}）（${sendHint}）`
-      : `发给所有成员，或输入 @ 指定成员（${sendHint}）`;
+      ? t("发给所有成员，或输入 @ 选择成员（如 {p0}）（{p1}）", { p0: sample, p1: sendHint })
+      : t("发给所有成员，或输入 @ 指定成员（{p0}）", { p0: sendHint });
   }, [activeGroup, activeGroupMembers, sendHint]);
 
   const composerNode = (
     <form className="compose" onSubmit={send}>
       {currentQueuedMessages.length > 0 && selected && (
-        <div className="compose-queue" role="region" aria-label="待发送消息队列">
+        <div className="compose-queue" role="region" aria-label={t("待发送消息队列")}>
           <div className="compose-queue-head">
             <span className="compose-queue-title">
-              待发送队列 ({currentQueuedMessages.length})
+              {t("待发送队列 (")}{currentQueuedMessages.length})
               {currentQueuePaused && (
                 <small className="compose-queue-paused">
                   {currentQueuePaused === "interrupted"
-                    ? " · 已手动停止，自动发送已暂停"
-                    : " · 上轮失败，自动发送已暂停"}
+                    ? t(" · 已手动停止，自动发送已暂停")
+                    : t(" · 上轮失败，自动发送已暂停")}
                 </small>
               )}
             </span>
@@ -4236,7 +4243,7 @@ function WorkspaceApp() {
                   if (head) void sendQueuedNow(selected, head);
                 }}
               >
-                继续发送
+                {t("继续发送")}
               </button>
             )}
           </div>
@@ -4251,7 +4258,7 @@ function WorkspaceApp() {
                   </span>
                   {item.attachmentCount > 0 && (
                     <span className="compose-queue-att">
-                      {item.attachmentCount} 附件
+                      {item.attachmentCount} {t("附件")}
                     </span>
                   )}
                   <div className="compose-queue-ops">
@@ -4261,22 +4268,22 @@ function WorkspaceApp() {
                       disabled={Boolean(steeringQueueId) || busy}
                       title={
                         stopSession
-                          ? "中止当前回复并立即引导发送此消息"
-                          : "立即发送此消息"
+                          ? t("中止当前回复并立即引导发送此消息")
+                          : t("立即发送此消息")
                       }
                       onClick={() => void sendQueuedNow(selected, item)}
                     >
                       {isSteering
-                        ? "发送中…"
+                        ? t("发送中…")
                         : stopSession
-                          ? "引导发送"
-                          : "立即发送"}
+                          ? t("引导发送")
+                          : t("立即发送")}
                     </button>
                     <button
                       type="button"
                       className="compose-queue-icon"
-                      title="编辑此消息"
-                      aria-label="编辑此消息"
+                      title={t("编辑此消息")}
+                      aria-label={t("编辑此消息")}
                       disabled={isSteering}
                       onClick={() => editQueuedItem(selected, item)}
                     >
@@ -4285,8 +4292,8 @@ function WorkspaceApp() {
                     <button
                       type="button"
                       className="compose-queue-icon"
-                      title="移除此排队消息"
-                      aria-label="移除此排队消息"
+                      title={t("移除此排队消息")}
+                      aria-label={t("移除此排队消息")}
                       disabled={isSteering}
                       onClick={() => removeQueuedItem(selected, item.id)}
                     >
@@ -4303,7 +4310,7 @@ function WorkspaceApp() {
         <div
           className="mention-menu"
           role="listbox"
-          aria-label={activeGroup ? "选择要 @ 的群成员或附件" : "选择要 @ 引用的图片或文件"}
+          aria-label={activeGroup ? t("选择要 @ 的群成员或附件") : t("选择要 @ 引用的图片或文件")}
         >
           {mentionCandidates.map((item, idx) => (
             <button
@@ -4332,7 +4339,7 @@ function WorkspaceApp() {
                     <FileIcon size={14} />
                   )}
                   <strong className="mention-name">@{item.label}</strong>
-                  <small>{item.isImage ? `图片 ${item.ordinal}` : `文件 ${item.ordinal}`}</small>
+                  <small>{item.isImage ? t("图片 {p0}", { p0: item.ordinal }) : t("文件 {p0}", { p0: item.ordinal })}</small>
                 </>
               ) : item.kind === "member" ? (
                 <>
@@ -4345,7 +4352,7 @@ function WorkspaceApp() {
                 <>
                   <span className="mention-all-badge" aria-hidden="true">@</span>
                   <strong className="mention-name">{item.label}</strong>
-                  <small>{item.count} 位入群成员</small>
+                  <small>{item.count} {t("位入群成员")}</small>
                 </>
               )}
             </button>
@@ -4354,7 +4361,7 @@ function WorkspaceApp() {
       )}
 
       {mentionCandidates.length === 0 && slashMatches.length > 0 && (
-        <div className="slash-menu" role="listbox" aria-label="斜杠快捷指令">
+        <div className="slash-menu" role="listbox" aria-label={t("斜杠快捷指令")}>
           {slashMatches.map((item, idx) => (
             <button
               key={item.cmd}
@@ -4369,22 +4376,22 @@ function WorkspaceApp() {
               }}
             >
               <code className="slash-cmd">{item.cmd}</code>
-              <strong>{item.label}</strong>
-              <small>{item.description}</small>
+              <strong>{t(item.label)}</strong>
+              <small>{t(item.description)}</small>
             </button>
           ))}
         </div>
       )}
 
       {pendingAttachments.length > 0 && (
-        <div className="compose-attachments" aria-label="待发送附件">
+        <div className="compose-attachments" aria-label={t("待发送附件")}>
           {pendingAttachments.map((item, idx) => {
             const mentionLabel = pendingAttachmentMentions[idx] ?? item.name;
             return (
               <div
                 key={item.path}
                 className={`compose-attachment-chip is-clickable ${item.isImage ? "is-image" : ""}`}
-                title={`点击在光标处插入 @${mentionLabel}\n${item.path}`}
+                title={t("点击在光标处插入 @{p0}\n{p1}", { p0: mentionLabel, p1: item.path })}
                 onClick={() => insertAttachmentMention(mentionLabel)}
               >
                 <span className="compose-attachment-index">#{idx + 1}</span>
@@ -4412,7 +4419,7 @@ function WorkspaceApp() {
                 <button
                   type="button"
                   className="compose-attachment-remove"
-                  aria-label={`移除 ${item.name}`}
+                  aria-label={t("移除 {p0}", { p0: item.name })}
                   onClick={(e) => {
                     e.stopPropagation();
                     setPendingAttachments((prev) =>
@@ -4432,17 +4439,17 @@ function WorkspaceApp() {
         <textarea
           ref={composerInput}
           rows={2}
-          aria-label="消息"
+          aria-label={t("消息")}
           placeholder={
             canQueueWhileRunning
-              ? `模型正在回复，输入内容按 ${sendHint} 加入上方队列，或点击「引导发送」立即插队…`
+              ? t("模型正在回复，输入内容按 {p0} 加入上方队列，或点击「引导发送」立即插队…", { p0: sendHint })
               : pendingAttachments.length > 0
-                ? `输入 @ 可在正文中引用已上传的图片/文件，让模型明确对应位置…（${sendHint}）`
+                ? t("输入 @ 可在正文中引用已上传的图片/文件，让模型明确对应位置…（{p0}）", { p0: sendHint })
                 : activeGroup
                   ? groupPlaceholderHint
                   : chosenWorkspaceObj
-                    ? `在 ${chosenWorkspaceObj.name} 中向 ${agentOf(currentAgent).name} 提问，支持拖拽或粘贴图片/文件…（${sendHint}）`
-                    : `输入任务内容，支持拖拽或粘贴图片/文件，发送时提示选择项目目录…（${sendHint}）`
+                    ? t("在 {p0} 中向 {p1} 提问，支持拖拽或粘贴图片/文件…（{p2}）", { p0: chosenWorkspaceObj.name, p1: agentOf(currentAgent).name, p2: sendHint })
+                    : t("输入任务内容，支持拖拽或粘贴图片/文件，发送时提示选择项目目录…（{p0}）", { p0: sendHint })
           }
           value={draft}
           onPaste={(e) => {
@@ -4561,8 +4568,8 @@ function WorkspaceApp() {
           <button
             type="button"
             className="compose-attach-btn"
-            title="添加图片或文件（支持拖拽或 ⌘V 粘贴）"
-            aria-label="添加图片或文件"
+            title={t("添加图片或文件（支持拖拽或 ⌘V 粘贴）")}
+            aria-label={t("添加图片或文件")}
             disabled={busy || (activeGroup ? groupAllBusy : false)}
             onClick={() => void pickAttachments()}
           >
@@ -4601,7 +4608,7 @@ function WorkspaceApp() {
                 const res = await task(() =>
                   local({ method: "session.clearHandoff", session: active.id }),
                 );
-                if (res) notify("已取消本次上下文交接", "info");
+                if (res) notify(t("已取消本次上下文交接"), "info");
               }}
             />
           )}
@@ -4634,7 +4641,7 @@ function WorkspaceApp() {
                 const refreshed = await task(() =>
                   local({ method: "agent.refresh", agent: currentAgent }),
                 );
-                if (refreshed) notify("已重新检查账号额度", "info");
+                if (refreshed) notify(t("已重新检查账号额度"), "info");
               }}
             />
           )}
@@ -4645,8 +4652,8 @@ function WorkspaceApp() {
                 <button
                   type="submit"
                   className="compose-send-btn is-queue"
-                  title={`加入待发送队列 (${sendHint})`}
-                  aria-label="加入待发送队列"
+                  title={t("加入待发送队列 ({p0})", { p0: sendHint })}
+                  aria-label={t("加入待发送队列")}
                 >
                   <ArrowUpIcon size={15} />
                 </button>
@@ -4654,8 +4661,8 @@ function WorkspaceApp() {
               <button
                 type="button"
                 className="compose-stop-btn"
-                title="停止当前运行"
-                aria-label="停止"
+                title={t("停止当前运行")}
+                aria-label={t("停止")}
                 onClick={() => {
                   manualStopSessionsRef.current.add(stopSession.id);
                   void task(() => local({ method: "stop", session: stopSession.id }));
@@ -4668,8 +4675,8 @@ function WorkspaceApp() {
             <button
               type="submit"
               className="compose-send-btn"
-              title={`发送消息 (${sendHint})`}
-              aria-label="发送"
+              title={t("发送消息 ({p0})", { p0: sendHint })}
+              aria-label={t("发送")}
               disabled={!canSend}
             >
               <ArrowUpIcon size={15} />
@@ -4693,8 +4700,8 @@ function WorkspaceApp() {
         <button
           type="button"
           className="icon-btn"
-          title={sidebarCollapsed ? "展开左侧栏" : "收起左侧栏"}
-          aria-label={sidebarCollapsed ? "展开左侧栏" : "收起左侧栏"}
+          title={sidebarCollapsed ? t("展开左侧栏") : t("收起左侧栏")}
+          aria-label={sidebarCollapsed ? t("展开左侧栏") : t("收起左侧栏")}
           aria-controls="project-sidebar"
           aria-expanded={!sidebarCollapsed}
           onClick={() => setSidebarCollapsed((value) => !value)}
@@ -4727,18 +4734,18 @@ function WorkspaceApp() {
           ))}
         <h1 title={activeGroup?.title ?? active?.title}>
           {view === "settings"
-            ? "设置"
+            ? t("设置")
             : (activeGroup?.title ??
-              (active && !isHero ? active.title : "新对话"))}
+              (active && !isHero ? active.title : t("新对话")))}
         </h1>
       </div>
 
-      <div className="topbar-tools" role="group" aria-label="工作台工具">
+      <div className="topbar-tools" role="group" aria-label={t("工作台工具")}>
         <button
           type="button"
           className="icon-btn"
-          aria-label="命令面板"
-          title={`打开命令面板 (${formatShortcut(prefs.keybindings.commandPalette)})`}
+          aria-label={t("命令面板")}
+          title={t("打开命令面板 ({p0})", { p0: formatShortcut(prefs.keybindings.commandPalette) })}
           onClick={() => setPaletteOpen(true)}
         >
           <CommandIcon size={15} />
@@ -4746,8 +4753,8 @@ function WorkspaceApp() {
         <button
           type="button"
           className="icon-btn"
-          title={terminalVisible ? "隐藏底部终端" : "打开底部终端"}
-          aria-label="项目终端"
+          title={terminalVisible ? t("隐藏底部终端") : t("打开底部终端")}
+          aria-label={t("项目终端")}
           aria-pressed={!sshWorkspace && terminalVisible && view === "chat"}
           aria-controls={terminalProject ? "project-terminal" : undefined}
           disabled={!!sshWorkspace || (!terminalProject && !terminalWorkspace)}
@@ -4763,8 +4770,8 @@ function WorkspaceApp() {
         <button
           type="button"
           className="icon-btn"
-          title={showFiles && view === "chat" ? "收起项目文件" : "展开项目文件"}
-          aria-label="项目文件"
+          title={showFiles && view === "chat" ? t("收起项目文件") : t("展开项目文件")}
+          aria-label={t("项目文件")}
           disabled={!terminalWorkspace}
           aria-expanded={showFiles && view === "chat" && !!terminalWorkspace}
           aria-controls={view === "chat" ? "workbench-right-panel" : undefined}
@@ -4779,18 +4786,18 @@ function WorkspaceApp() {
         </button>
       </div>
     </header>
-      <aside id="project-sidebar" className="sidebar" aria-label="项目与会话" hidden={sidebarCollapsed}>
+      <aside id="project-sidebar" className="sidebar" aria-label={t("项目与会话")} hidden={sidebarCollapsed}>
         <WorkbenchPanelHandle side="left" controls="project-sidebar" width={sidebarWidth} min={205} max={420} onWidth={setSidebarWidth} />
         {/* 顶部安静导航行 */}
         <div className="sidebar-quick">
           <button
             type="button"
             className={`nav ${view === "chat" && !active ? "active" : ""}`}
-            title={`新建会话 (${formatShortcut(prefs.keybindings.newChat)})`}
+            title={t("新建会话 ({p0})", { p0: formatShortcut(prefs.keybindings.newChat) })}
             onClick={() => startFreshChat()}
           >
             <PlusIcon size={15} />
-            <span className="nav-label">新建会话</span>
+            <span className="nav-label">{t("新建会话")}</span>
             <kbd className="nav-kbd">
               {formatShortcut(prefs.keybindings.newChat)}
             </kbd>
@@ -4807,7 +4814,7 @@ function WorkspaceApp() {
             }}
           >
             <UsersIcon size={15} />
-            <span className="nav-label">新建群聊</span>
+            <span className="nav-label">{t("新建群聊")}</span>
           </button>
           <button
             type="button"
@@ -4820,7 +4827,7 @@ function WorkspaceApp() {
             }
           >
             <HistoryIcon size={15} />
-            <span className="nav-label">导入本地历史</span>
+            <span className="nav-label">{t("导入本地历史")}</span>
           </button>
         </div>
 
@@ -4830,8 +4837,8 @@ function WorkspaceApp() {
             className="session-search"
             ref={searchInput}
             type="search"
-            aria-label="搜索会话"
-            placeholder="搜索全部会话…"
+            aria-label={t("搜索会话")}
+            placeholder={t("搜索全部会话…")}
             value={sessionSearch}
             onChange={(event) => setSessionSearch(event.target.value)}
           />
@@ -4845,7 +4852,7 @@ function WorkspaceApp() {
         {!showArchived && prefs.sidebarWorkingShelf && workingSessions.length > 0 && (
           <div className="working-shelf">
             <div className="side-title">
-              <span>进行中 · {workingSessions.length}</span>
+              <span>{t("进行中 ·")} {workingSessions.length}</span>
             </div>
             <div className="working-shelf-list">
               {workingSessions.map((session) => renderSidebarRow(session, "working"))}
@@ -4855,14 +4862,14 @@ function WorkspaceApp() {
 
         <div className="side-title">
           <span>
-            {showArchived ? "归档会话" : prefs.sidebarGrouping === "flat" ? "全部会话" : "项目与会话"}
+            {showArchived ? t("归档会话") : prefs.sidebarGrouping === "flat" ? t("全部会话") : t("项目与会话")}
           </span>
           <div className="sidebar-list-actions">
             <button
               type="button"
               className="icon-btn"
-              title={showArchived ? "返回项目与会话" : `查看归档会话（${archivedCount}）`}
-              aria-label={showArchived ? "返回项目与会话" : "查看归档会话"}
+              title={showArchived ? t("返回项目与会话") : t("查看归档会话（{p0}）", { p0: archivedCount })}
+              aria-label={showArchived ? t("返回项目与会话") : t("查看归档会话")}
               aria-pressed={showArchived}
               onClick={() => setShowArchived((value) => !value)}
             >
@@ -4871,8 +4878,8 @@ function WorkspaceApp() {
             <button
               type="button"
               className="icon-btn"
-              title="添加项目目录"
-              aria-label="添加项目目录"
+              title={t("添加项目目录")}
+              aria-label={t("添加项目目录")}
               onClick={() => {
                 setShowArchived(false);
                 void addDirectory();
@@ -4891,11 +4898,11 @@ function WorkspaceApp() {
               onClick={() => void addDirectory()}
             >
               <PlusIcon size={14} />
-              <span>添加第一个项目目录</span>
+              <span>{t("添加第一个项目目录")}</span>
             </button>
           )}
           {(showArchived || search) && listedEntries.length === 0 && (
-            <span className="ws-branch-none">{search ? "没有匹配的会话" : "暂无归档会话"}</span>
+            <span className="ws-branch-none">{search ? t("没有匹配的会话") : t("暂无归档会话")}</span>
           )}
 
           {showArchived || prefs.sidebarGrouping === "flat"
@@ -4943,8 +4950,8 @@ function WorkspaceApp() {
                       <button
                         type="button"
                         className="ws-new-btn"
-                        title={`在 ${w.name} 新建会话`}
-                        aria-label={`在 ${w.name} 新建会话`}
+                        title={t("在 {p0} 新建会话", { p0: w.name })}
+                        aria-label={t("在 {p0} 新建会话", { p0: w.name })}
                         onClick={() => startFreshChat(w.id)}
                       >
                         <PlusIcon size={13} />
@@ -4955,7 +4962,7 @@ function WorkspaceApp() {
                     {!isCollapsed && (
                       <div className="ws-branch-children">
                         {rows.map((item) => renderSidebarRow(item, "tree"))}
-                        {!rows.length && <span className="ws-branch-none">暂无会话</span>}
+                        {!rows.length && <span className="ws-branch-none">{t("暂无会话")}</span>}
                       </div>
                     )}
                   </div>
@@ -4969,17 +4976,17 @@ function WorkspaceApp() {
               type="button"
               className={`nav ${view === "settings" ? "active" : ""}`}
               aria-pressed={view === "settings"}
-              title={`设置 (${formatShortcut(prefs.keybindings.openSettings)})`}
+              title={t("设置 ({p0})", { p0: formatShortcut(prefs.keybindings.openSettings) })}
               onClick={() => setView("settings")}
             >
               <SettingsIcon size={15} />
-              <span>设置</span>
+              <span>{t("设置")}</span>
             </button>
             <button
               type="button"
               className={`icon-btn ${showChanges && view === "chat" ? "is-selected" : ""}`}
-              title={`Git 变更 (${formatShortcut(prefs.keybindings.toggleGitPanel)})`}
-              aria-label="Git 变更"
+              title={t("Git 变更 ({p0})", { p0: formatShortcut(prefs.keybindings.toggleGitPanel) })}
+              aria-label={t("Git 变更")}
               aria-expanded={showChanges && view === "chat" && !!gitWorkspace}
               aria-controls={view === "chat" ? "workbench-right-panel" : undefined}
               disabled={!gitWorkspace}
@@ -4997,17 +5004,17 @@ function WorkspaceApp() {
               className={`icon-btn ${resolvedTheme === "glass" ? "is-selected" : ""}`}
               title={
                 resolvedTheme === "dark"
-                  ? "切换浅色主题"
+                  ? t("切换浅色主题")
                   : resolvedTheme === "light"
-                    ? "切换液态玻璃主题"
-                    : "切换深色主题"
+                    ? t("切换液态玻璃主题")
+                    : t("切换深色主题")
               }
               aria-label={
                 resolvedTheme === "dark"
-                  ? "切换浅色主题"
+                  ? t("切换浅色主题")
                   : resolvedTheme === "light"
-                    ? "切换液态玻璃主题"
-                    : "切换深色主题"
+                    ? t("切换液态玻璃主题")
+                    : t("切换深色主题")
               }
               onClick={() =>
                 updatePrefs({
@@ -5066,7 +5073,14 @@ function WorkspaceApp() {
               />
             )}
             renderAgentsPanel={() => <AgentPanel state={state} task={task} />}
-            renderDevicesPanel={() => <CloudPanel state={state} task={task} />}
+            renderDevicesPanel={() => (
+              <CloudPanel
+                state={state}
+                task={task}
+                prefs={prefs}
+                onUpdatePrefs={updatePrefs}
+              />
+            )}
             renderUsagePanel={() => <UsagePanel infos={state.agents} />}
           />
         )}
@@ -5078,8 +5092,8 @@ function WorkspaceApp() {
                 <div className="chat-drop-overlay" aria-live="polite">
                   <div className="chat-drop-card">
                     <PaperclipIcon size={22} />
-                    <strong>释放即可上传图片或文件</strong>
-                    <span>支持多选图片、代码与文档，发送后自动传递给当前 Agent</span>
+                    <strong>{t("释放即可上传图片或文件")}</strong>
+                    <span>{t("支持多选图片、代码与文档，发送后自动传递给当前 Agent")}</span>
                   </div>
                 </div>
               )}
@@ -5087,7 +5101,7 @@ function WorkspaceApp() {
                 <div className="room-form native-history">
                   <div className="room-form-head">
                     <div className="actions">
-                      <strong>导入本地会话</strong>
+                      <strong>{t("导入本地会话")}</strong>
                       <div className="segmented-group">
                         <button
                           type="button"
@@ -5112,14 +5126,14 @@ function WorkspaceApp() {
                     <button
                       type="button"
                       className="icon-btn"
-                      aria-label="关闭本地会话列表"
+                      aria-label={t("关闭本地会话列表")}
                       onClick={() => setHistory(undefined)}
                     >
                       <CloseIcon size={14} />
                     </button>
                   </div>
                   {!history.sessions.length && (
-                    <p className="muted">此目录下没有可导入的会话。</p>
+                    <p className="muted">{t("此目录下没有可导入的会话。")}</p>
                   )}
                   {history.sessions.map((record) => (
                     <button
@@ -5141,20 +5155,20 @@ function WorkspaceApp() {
               {newGroup && (
                 <form className="room-form" onSubmit={createRoom}>
                   <div className="room-form-head">
-                    <strong>新建多 Agent 群聊</strong>
+                    <strong>{t("新建多 Agent 群聊")}</strong>
                     <button
                       type="button"
                       className="icon-btn"
-                      aria-label="关闭新建群聊"
+                      aria-label={t("关闭新建群聊")}
                       onClick={() => setNewGroup(false)}
                     >
                       <CloseIcon size={14} />
                     </button>
                   </div>
                   <label>
-                    群聊名称
+                    {t("群聊名称")}
                     <input
-                      placeholder="留空则按所选成员自动命名，如：前后端联调评审"
+                      placeholder={t("留空则按所选成员自动命名，如：前后端联调评审")}
                       value={roomTitle}
                       onChange={(e) => setRoomTitle(e.target.value)}
                       maxLength={100}
@@ -5185,10 +5199,10 @@ function WorkspaceApp() {
                       className="ghost"
                       onClick={() => setNewGroup(false)}
                     >
-                      取消
+                      {t("取消")}
                     </button>
                     <button className="primary" disabled={members.length < 2}>
-                      创建群聊
+                      {t("创建群聊")}
                     </button>
                   </div>
                 </form>
@@ -5204,7 +5218,7 @@ function WorkspaceApp() {
                     onClick={() => setStreamScope("room")}
                   >
                     <UsersIcon size={12} />
-                    群聊记录
+                    {t("群聊记录")}
                   </button>
                   {activeGroup.members.map((id) => {
                     const s = state.sessions.find((item) => item.id === id);
@@ -5237,7 +5251,7 @@ function WorkspaceApp() {
                   <div className="hero-stack">
                     <div className="hero-headline">
                       <BrandLogo size={40} className="hero-logo" />
-                      <h2>今天想构建什么？</h2>
+                      <h2>{t("今天想构建什么？")}</h2>
                     </div>
 
                     <div className="hero-workspace-row">
@@ -5250,15 +5264,15 @@ function WorkspaceApp() {
                         onAdd={() => void addDirectory()}
                       />
                       <button type="button" className={`workspace-chip ssh-workspace-chip${sshWorkspace ? " is-remote" : ""}`}
-                        aria-label="连接 SSH 项目" aria-haspopup="dialog"
-                        title={sshWorkspace ? `SSH · ${sshWorkspace.target}` : "连接 SSH 项目"}
+                        aria-label={t("连接 SSH 项目")} aria-haspopup="dialog"
+                        title={sshWorkspace ? `SSH · ${sshWorkspace.target}` : t("连接 SSH 项目")}
                         onClick={() => setSshDialogOpen(true)}>
                         <TerminalIcon size={14} />
-                        <span className="workspace-chip-label">{sshWorkspace ? `SSH · ${sshWorkspace.target}` : "SSH 远程"}</span>
+                        <span className="workspace-chip-label">{sshWorkspace ? `SSH · ${sshWorkspace.target}` : t("SSH 远程")}</span>
                       </button>
                       {!chosenWorkspaceObj && (
                         <span className="hero-workspace-tip">
-                          尚未选择目录，点击左侧添加或直接发送时选择
+                          {t("尚未选择目录，点击左侧添加或直接发送时选择")}
                         </span>
                       )}
                     </div>
@@ -5277,7 +5291,7 @@ function WorkspaceApp() {
                       ref={timeline.viewport}
                       className="timeline"
                       role="region"
-                      aria-label="聊天记录"
+                      aria-label={t("聊天记录")}
                       data-following={!timeline.showScrollBottom}
                       onScroll={timeline.onScroll}
                     >
@@ -5335,7 +5349,7 @@ function WorkspaceApp() {
                           <div className="turn-progress">
                             <span className="status running" aria-hidden="true" />
                             <span role="status">{turnProgress.message}</span>
-                            <small>{Math.max(0, Math.floor((Date.now() - turnProgress.since) / 1000))} 秒</small>
+                            <small>{Math.max(0, Math.floor((Date.now() - turnProgress.since) / 1000))} {t("秒")}</small>
                           </div>
                         )}
                       </div>
@@ -5345,8 +5359,8 @@ function WorkspaceApp() {
                       <button
                         type="button"
                         className="to-bottom-btn"
-                        title="回到底部"
-                        aria-label="回到底部"
+                        title={t("回到底部")}
+                        aria-label={t("回到底部")}
                         onClick={timeline.jumpToBottom}
                       >
                         <ArrowDownIcon size={15} />
@@ -5362,7 +5376,7 @@ function WorkspaceApp() {
             <aside
               id="workbench-right-panel"
               className="workbench-right"
-              aria-label="右侧栏"
+              aria-label={t("右侧栏")}
               hidden={showFiles ? !terminalWorkspace : !showChanges || !gitWorkspace}
             >
               <WorkbenchPanelHandle
@@ -5450,7 +5464,7 @@ function WorkspaceApp() {
               id: renameEntry.id,
               title,
             });
-            notify("名称已更新", "success");
+            notify(t("名称已更新"), "success");
           }}
         />
       )}
@@ -5505,6 +5519,7 @@ function PermissionModePicker({
   mode: PermissionMode;
   onChange: (next: PermissionMode) => void;
 }) {
+  useLocale();
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
 
@@ -5537,7 +5552,7 @@ function PermissionModePicker({
         className={`permission-trigger is-${current.id} ${open ? "is-open" : ""}`}
         aria-haspopup="menu"
         aria-expanded={open}
-        title={`执行权限：${current.label} — ${current.desc}`}
+        title={t("执行权限：{p0} — {p1}", { p0: current.label, p1: t(current.desc) })}
         onClick={() => setOpen((v) => !v)}
       >
         <ShieldAlertIcon size={12} />
@@ -5546,7 +5561,7 @@ function PermissionModePicker({
       </button>
 
       {open && (
-        <div className="permission-menu" role="menu" aria-label="权限模式">
+        <div className="permission-menu" role="menu" aria-label={t("权限模式")}>
           {PERMISSION_MODE_OPTIONS.map((opt) => {
             const active = opt.id === current.id;
             return (
@@ -5565,7 +5580,7 @@ function PermissionModePicker({
               >
                 <span className="permission-option-main">
                   <strong>{opt.label}</strong>
-                  <small>{opt.desc}</small>
+                  <small>{t(opt.desc)}</small>
                 </span>
                 {active && <CheckIcon size={13} />}
               </button>
@@ -5579,22 +5594,23 @@ function PermissionModePicker({
 
 function statusLabel(status: Session["status"]) {
   return {
-    idle: "空闲",
-    running: "运行中",
-    waiting: "等待授权",
-    failed: "出错",
+    idle: t("空闲"),
+    running: t("运行中"),
+    waiting: t("等待授权"),
+    failed: t("出错"),
   }[status];
 }
 
 type Task = <T>(run: () => Promise<T>) => Promise<T | undefined>;
 
 function UsagePanel({ infos }: { infos: AgentInfo[] }) {
+  useLocale();
   const [usageRange, setUsageRange] = useState<UsageRange>("24h");
   const history = useTokenHistory(true, usageRange);
   const usageStatus =
-    history === undefined ? "正在读取本机会话记录…"
-    : history === null ? "暂时无法读取本机用量，正在重试。"
-    : "尚未找到本机 Token 用量。";
+    history === undefined ? t("正在读取本机会话记录…")
+    : history === null ? t("暂时无法读取本机用量，正在重试。")
+    : t("尚未找到本机 Token 用量。");
   const recent = sumTokens(history?.buckets ?? []);
   const recorded =
     recent ??
@@ -5613,39 +5629,39 @@ function UsagePanel({ infos }: { infos: AgentInfo[] }) {
   );
   const rangeName =
     usageRange === "24h"
-      ? "近 24 小时"
+      ? t("近 24 小时")
       : usageRange === "7d"
-        ? "近 7 天"
-        : "近 30 天";
+        ? t("近 7 天")
+        : t("近 30 天");
 
   return (
     <div className="settings-scroll">
       <div className="settings-container wide">
         <div className="usage-summary-row is-five">
           <div className="kpi-tile">
-            <span>{recent ? `${rangeName}总 Token` : "工作台累计总 Token"}</span>
+            <span>{recent ? t("{p0}总 Token", { p0: rangeName }) : t("工作台累计总 Token")}</span>
             <strong title={count.format(totalTokens)}>
               {formatCompact(totalTokens)}
             </strong>
           </div>
           <div className="kpi-tile">
-            <span>输入 Token</span>
+            <span>{t("输入 Token")}</span>
             <strong title={count.format(totalInput)}>
               {formatCompact(totalInput)}
             </strong>
           </div>
           <div className="kpi-tile">
-            <span>输出 Token</span>
+            <span>{t("输出 Token")}</span>
             <strong title={count.format(totalOutput)}>
               {formatCompact(totalOutput)}
             </strong>
           </div>
           <div className="kpi-tile">
-            <span>缓存读取占比</span>
+            <span>{t("缓存读取占比")}</span>
             <strong>{totalInput > 0 ? `${cacheRate}%` : "--"}</strong>
           </div>
           <div className="kpi-tile">
-            <span>估算累计费用</span>
+            <span>{t("估算累计费用")}</span>
             <strong>
               {totalEstimatedUsd > 0 ? `$${totalEstimatedUsd.toFixed(2)}` : "--"}
             </strong>
@@ -5692,15 +5708,15 @@ function UsagePanel({ infos }: { infos: AgentInfo[] }) {
                       <strong>{agent.name}</strong>
                       <small>
                         {info.installed
-                          ? (info.version ?? "已安装")
-                          : "未检测到 CLI"}
+                          ? (info.version ?? t("已安装"))
+                          : t("未检测到 CLI")}
                       </small>
                     </div>
                     <UsageRing
                       items={ringItems}
                       size={42}
                       strokeWidth={3.8}
-                      label={`${agentOf(info.id).name} 剩余额度`}
+                      label={t("{p0} 剩余额度", { p0: agentOf(info.id).name })}
                     >
                       <span>
                         {primaryRemaining === undefined
@@ -5733,13 +5749,14 @@ function AgentSwitch({
   pending: boolean;
   change: (enabled: boolean) => void;
 }) {
+  useLocale();
   const start = useRef<number | undefined>(undefined);
   const dragged = useRef(false);
   return (
     <button
       type="button"
       role="switch"
-      aria-label={`启用 ${name}`}
+      aria-label={t("启用 {p0}", { p0: name })}
       aria-checked={enabled}
       className="agent-switch"
       disabled={pending}
@@ -5770,6 +5787,7 @@ function AgentSwitch({
 }
 
 function AgentPanel({ state, task }: { state: State; task: Task }) {
+  useLocale();
   const [pending, setPending] = useState<string>();
   const [enableChanges, setEnableChanges] = useState<
     Partial<Record<AgentId, boolean>>
@@ -5807,9 +5825,9 @@ function AgentPanel({ state, task }: { state: State; task: Task }) {
       <div className="settings-container">
         <div className="settings-head">
           <div>
-            <h2>已接入的 Agent</h2>
+            <h2>{t("已接入的 Agent")}</h2>
             <p>
-              查看本机 CLI、授权状态和可用模型，管理工作台与灵动岛中的 Agent。
+              {t("查看本机 CLI、授权状态和可用模型，管理工作台与灵动岛中的 Agent。")}
             </p>
           </div>
           <button
@@ -5818,7 +5836,7 @@ function AgentPanel({ state, task }: { state: State; task: Task }) {
             onClick={() => void run("refresh", { method: "agent.refresh" })}
           >
             <RefreshIcon size={13} />
-            {pending === "refresh" ? "正在检查…" : "重新检测"}
+            {pending === "refresh" ? t("正在检查…") : t("重新检测")}
           </button>
         </div>
 
@@ -5846,17 +5864,17 @@ function AgentPanel({ state, task }: { state: State; task: Task }) {
             const remaining = remainingQuota(info.quota);
             const ready = info.auth === "signed-in";
             const authLabel = info.loginPending
-              ? "等待完成授权"
+              ? t("等待完成授权")
               : ready
                 ? info.authMethod === "api-key"
-                  ? "API Key 已配置"
+                  ? t("API Key 已配置")
                   : info.authMethod === "provider"
-                    ? "已检测到本机授权"
-                    : "已登录"
+                    ? t("已检测到本机授权")
+                    : t("已登录")
                 : info.auth === "sign-in-required"
-                  ? "未检测到授权"
+                  ? t("未检测到授权")
                   : info.installed || info.login
-                    ? "暂无法读取授权状态"
+                    ? t("暂无法读取授权状态")
                     : "";
             const busy = !!pending;
             const shownEnabled = enableChanges[info.id] ?? info.enabled;
@@ -5868,10 +5886,10 @@ function AgentPanel({ state, task }: { state: State; task: Task }) {
                     <b>{a.name}</b>
                     <small>
                       {info.detecting && !info.version
-                        ? "正在检测…"
+                        ? t("正在检测…")
                         : info.installed
-                          ? (info.version ?? "已安装")
-                          : "未检测到 CLI"}{" "}
+                          ? (info.version ?? t("已安装"))
+                          : t("未检测到 CLI")}{" "}
                       {authLabel && (
                         <span
                           className={`agent-auth ${
@@ -5881,20 +5899,20 @@ function AgentPanel({ state, task }: { state: State; task: Task }) {
                           {authLabel}
                         </span>
                       )}
-                      {remaining !== undefined && ` · 剩余 ${remaining}%`}
+                      {remaining !== undefined && t(" · 剩余 {p0}%", { p0: remaining })}
                     </small>
                     {info.detail && <small>{info.detail}</small>}
                     {info.loginPending && (
                       <small role="status">
                         {info.id === "pi" || info.id === "omp"
-                          ? "在终端输入 /login，完成后自动检测。"
-                          : "在打开的窗口完成授权，状态会自动刷新。"}
+                          ? t("在终端输入 /login，完成后自动检测。")
+                          : t("在打开的窗口完成授权，状态会自动刷新。")}
                       </small>
                     )}
                     {info.observedTokens && (
                       <small>
-                        工作台记录 · 输入{" "}
-                        {info.observedTokens.input.toLocaleString()} · 输出{" "}
+                        {t("工作台记录 · 输入")}{" "}
+                        {info.observedTokens.input.toLocaleString()} {t("· 输出")}{" "}
                         {info.observedTokens.output.toLocaleString()}
                       </small>
                     )}
@@ -5913,10 +5931,10 @@ function AgentPanel({ state, task }: { state: State; task: Task }) {
                         }
                       >
                         {info.loginPending
-                          ? "重新打开"
+                          ? t("重新打开")
                           : ready
-                            ? "管理授权"
-                            : "登录 / 授权"}
+                            ? t("管理授权")
+                            : t("登录 / 授权")}
                       </button>
                     )}
                     {info.update && (
@@ -5931,7 +5949,7 @@ function AgentPanel({ state, task }: { state: State; task: Task }) {
                           })
                         }
                       >
-                        更新
+                        {t("更新")}
                       </button>
                     )}
                     {info.loginPending && (
@@ -5945,7 +5963,7 @@ function AgentPanel({ state, task }: { state: State; task: Task }) {
                           })
                         }
                       >
-                        检查状态
+                        {t("检查状态")}
                       </button>
                     )}
                     {isCustomAgent(info.id) && (
@@ -5959,7 +5977,7 @@ function AgentPanel({ state, task }: { state: State; task: Task }) {
                           })
                         }
                       >
-                        移除
+                        {t("移除")}
                       </button>
                     )}
                     <AgentSwitch
@@ -5989,7 +6007,18 @@ function AgentPanel({ state, task }: { state: State; task: Task }) {
   );
 }
 
-function CloudPanel({ state, task }: { state: State; task: Task }) {
+function CloudPanel({
+  state,
+  task,
+  prefs,
+  onUpdatePrefs,
+}: {
+  state: State;
+  task: Task;
+  prefs: AppPreferences;
+  onUpdatePrefs: (patch: Partial<AppPreferences>) => void;
+}) {
+  useLocale();
   const [url, setURL] = useState(
     state.cloud?.url ||
       (import.meta as { env?: Record<string, string | undefined> }).env
@@ -6049,7 +6078,7 @@ function CloudPanel({ state, task }: { state: State; task: Task }) {
         provider,
       });
       await openUrl(result.url);
-      setStatus("请在浏览器完成登录，工作台将同步账号状态。");
+      setStatus(t("请在浏览器完成登录，工作台将同步账号状态。"));
     });
   }
 
@@ -6058,8 +6087,8 @@ function CloudPanel({ state, task }: { state: State; task: Task }) {
       <div className="settings-container wide">
         <div className="cloud-grid">
           <Section
-            title="直连加密隧道（推荐）"
-            description="手机 App 通过局域网端到端加密直连此电脑（默认端口 43188），同账号云端中继共用同一安全配对码。"
+            title={t("直连加密隧道（推荐）")}
+            description={t("手机 App 通过局域网端到端加密直连此电脑（默认端口 43188），同账号云端中继共用同一安全配对码。")}
           >
             <div className="actions">
               <button
@@ -6071,35 +6100,35 @@ function CloudPanel({ state, task }: { state: State; task: Task }) {
                     if (tunnel?.running) {
                       await local({ method: "tunnel.stop" });
                       setTunnelInvite("");
-                      setStatus("直连加密隧道已停止。");
+                      setStatus(t("直连加密隧道已停止。"));
                     } else {
                       await local({
                         method: "tunnel.start",
                         port: 43188,
                         publicUrl: "",
                       });
-                      setStatus("直连加密隧道已启动，可使用手机 App 扫码连接。");
+                      setStatus(t("直连加密隧道已启动，可使用手机 App 扫码连接。"));
                     }
                   })
                 }
               >
-                {tunnel?.running ? "停止隧道" : "启动加密隧道"}
+                {tunnel?.running ? t("停止隧道") : t("启动加密隧道")}
               </button>
               <span
                 className={`agent-auth ${tunnel?.running ? "ready" : ""}`}
                 style={{ marginInlineStart: "auto" }}
               >
                 {tunnel?.running
-                  ? `监听中 :${tunnel.port} · ${tunnel.connectedPeers} 台手机已连`
-                  : "未启动"}
+                  ? t("监听中 :{p0} · {p1} 台手机已连", { p0: tunnel.port, p1: tunnel.connectedPeers })
+                  : t("未启动")}
               </span>
             </div>
 
             <label>
-              环境名称（手机端显示）
+              {t("环境名称（手机端显示）")}
               <input
                 value={tunnelName}
-                placeholder="例如：vector 的 Mac mini"
+                placeholder={t("例如：vector 的 Mac mini")}
                 onChange={(e) => setTunnelName(e.target.value)}
               />
             </label>
@@ -6123,15 +6152,15 @@ function CloudPanel({ state, task }: { state: State; task: Task }) {
                       });
                       setTunnelInvite(res.invite);
                     }
-                    setStatus("隧道配置已保存。");
+                    setStatus(t("隧道配置已保存。"));
                   })
                 }
               >
-                保存隧道配置
+                {t("保存隧道配置")}
               </button>
               {tunnel?.running && tunnel.addresses.length > 0 && (
                 <select
-                  aria-label="选择局域网地址"
+                  aria-label={t("选择局域网地址")}
                   value={selectedTunnelAddr || tunnel.addresses[0]}
                   onChange={(e) => {
                     const nextUrl = e.target.value;
@@ -6166,7 +6195,7 @@ function CloudPanel({ state, task }: { state: State; task: Task }) {
             >
               <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
                 <span className="muted" style={{ fontSize: 12 }}>
-                  PC 安全配对码（局域网直连与远程中继共用双向验证）
+                  {t("PC 安全配对码（局域网直连与远程中继共用双向验证）")}
                 </span>
                 <strong
                   style={{
@@ -6175,7 +6204,7 @@ function CloudPanel({ state, task }: { state: State; task: Task }) {
                     fontFamily: "var(--mono, ui-monospace, monospace)",
                   }}
                 >
-                  {tunnel?.pairCode || cloud?.pairCode || "生成中…"}
+                  {tunnel?.pairCode || cloud?.pairCode || t("生成中…")}
                 </strong>
               </div>
               <div className="actions" style={{ marginInlineStart: "auto" }}>
@@ -6187,11 +6216,11 @@ function CloudPanel({ state, task }: { state: State; task: Task }) {
                     if (!codeVal) return;
                     void navigator.clipboard
                       ?.writeText(codeVal)
-                      .then(() => setStatus(`已复制配对码：${codeVal}`))
-                      .catch(() => setStatus(`当前配对码：${codeVal}`));
+                      .then(() => setStatus(t("已复制配对码：{p0}", { p0: codeVal })))
+                      .catch(() => setStatus(t("当前配对码：{p0}", { p0: codeVal })));
                   }}
                 >
-                  复制配对码
+                  {t("复制配对码")}
                 </button>
                 <button
                   type="button"
@@ -6203,12 +6232,12 @@ function CloudPanel({ state, task }: { state: State; task: Task }) {
                       });
                       setTunnelInvite(next?.invite || "");
                       setStatus(
-                        `配对码已重新生成（${next?.pairCode ?? ""}），原有手机连接已断开，请使用新二维码重新扫码配对。`,
+                        t("配对码已重新生成（{p0}），原有手机连接已断开，请使用新二维码重新扫码配对。", { p0: next?.pairCode ?? "" }),
                       );
                     })
                   }
                 >
-                  重新生成配对码
+                  {t("重新生成配对码")}
                 </button>
               </div>
             </div>
@@ -6217,21 +6246,21 @@ function CloudPanel({ state, task }: { state: State; task: Task }) {
               <>
                 <div className="pair-qr">
                   <QRCodeSVG
-                    title="CodexHUD 隧道直连二维码"
+                    title={t("CodexHUD 隧道直连二维码")}
                     value={activeTunnelInvite}
                     size={170}
                     marginSize={3}
                   />
                 </div>
                 <textarea
-                  aria-label="隧道直连码"
+                  aria-label={t("隧道直连码")}
                   rows={3}
                   readOnly
                   value={activeTunnelInvite}
                   onFocus={(e) => e.currentTarget.select()}
                 />
                 <small>
-                  在手机 CodexHUD「设置 → 环境与隧道」中扫码或粘贴此连接码，手机会自动记住当前配对码（{tunnel.pairCode}），双方连接时将使用配对码进行双向加密验证。
+                  {t("在手机 CodexHUD「设置 → 环境与隧道」中扫码或粘贴此连接码，手机会自动记住当前配对码（")}{tunnel.pairCode}{t("），双方连接时将使用配对码进行双向加密验证。")}
                 </small>
               </>
             )}
@@ -6239,11 +6268,32 @@ function CloudPanel({ state, task }: { state: State; task: Task }) {
           </Section>
 
           <Section
-            title={cloud?.signedIn ? "账号已登录" : "登录账号"}
+            title={t("界面语言")}
+            description={t("切换主窗口与桌面灵动岛的显示语言，支持跟随系统或手动指定。")}
+          >
+            <div className="segmented-group" style={{ flexWrap: "wrap" }}>
+              {LOCALE_OPTIONS.map((opt) => (
+                <button
+                  type="button"
+                  key={opt.id}
+                  aria-pressed={prefs.locale === opt.id}
+                  className={`segmented-btn ${prefs.locale === opt.id ? "chosen" : ""}`}
+                  onClick={() =>
+                    onUpdatePrefs({ locale: opt.id as LocalePreference })
+                  }
+                >
+                  {opt.id === "system" ? t("跟随系统") : opt.nativeLabel}
+                </button>
+              ))}
+            </div>
+          </Section>
+
+          <Section
+            title={cloud?.signedIn ? t("账号已登录") : t("登录账号")}
             description={
               cloud?.signedIn
-                ? "当前 PC 已登录账号，同账号手机端将自动同步并优先走局域网加密直连；安全配对码与上方「直连加密隧道（推荐）」共用。"
-                : "使用邮箱验证码、密码或第三方账号登录。"
+                ? t("当前 PC 已登录账号，同账号手机端将自动同步并优先走局域网加密直连；安全配对码与上方「直连加密隧道（推荐）」共用。")
+                : t("使用邮箱验证码、密码或第三方账号登录。")
             }
           >
             {cloud?.signedIn ? (
@@ -6251,12 +6301,12 @@ function CloudPanel({ state, task }: { state: State; task: Task }) {
                 <div className="actions" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                     <span className={`agent-auth ${cloud?.connected ? "ready" : ""}`}>
-                      {cloud?.connected ? "账号同步已连接" : "已登录"}
+                      {cloud?.connected ? t("账号同步已连接") : t("已登录")}
                     </span>
                     <span className="muted" style={{ fontSize: 12 }}>
-                      账号 ID：
+                      {t("账号 ID：")}
                       <span style={{ fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", userSelect: "text" }}>
-                        {oauthAccountId || "已登录"}
+                        {oauthAccountId || t("已登录")}
                       </span>
                     </span>
                   </div>
@@ -6270,18 +6320,18 @@ function CloudPanel({ state, task }: { state: State; task: Task }) {
                         setPwdCode("");
                         setNewPassword("");
                         setConfirmPassword("");
-                        setStatus("已退出账号。");
+                        setStatus(t("已退出账号。"));
                       })
                     }
                   >
-                    退出账号
+                    {t("退出账号")}
                   </button>
                 </div>
               ) : (
                 <>
                   <div className="actions">
                     <span className={`agent-auth ${cloud?.connected ? "ready" : ""}`}>
-                      {cloud?.connected ? "账号同步已连接" : "已登录"}
+                      {cloud?.connected ? t("账号同步已连接") : t("已登录")}
                     </span>
                     {cloud?.accountLabel && (
                       <span className="muted" style={{ fontSize: 12 }}>
@@ -6298,11 +6348,11 @@ function CloudPanel({ state, task }: { state: State; task: Task }) {
                           setPwdCode("");
                           setNewPassword("");
                           setConfirmPassword("");
-                          setStatus("已退出登录。");
+                          setStatus(t("已退出登录。"));
                         })
                       }
                     >
-                      退出登录
+                      {t("退出登录")}
                     </button>
                   </div>
 
@@ -6317,13 +6367,13 @@ function CloudPanel({ state, task }: { state: State; task: Task }) {
                     }}
                   >
                     <strong style={{ fontSize: 13 }}>
-                      {cloud?.hasPassword ? "修改登录密码（需验证码）" : "设置登录密码（需验证码）"}
+                      {cloud?.hasPassword ? t("修改登录密码（需验证码）") : t("设置登录密码（需验证码）")}
                     </strong>
                     <small className="muted">
-                      向当前账号绑定的邮箱发送验证码，验证通过后即可{cloud?.hasPassword ? "修改" : "设置"}密码。
+                      {t("向当前账号绑定的邮箱发送验证码，验证通过后即可")}{cloud?.hasPassword ? t("修改") : t("设置")}{t("密码。")}
                     </small>
                     <label>
-                      验证邮箱
+                      {t("验证邮箱")}
                       <input
                         value={pwdTarget}
                         placeholder="you@example.com"
@@ -6333,7 +6383,7 @@ function CloudPanel({ state, task }: { state: State; task: Task }) {
                     <div className="actions">
                       <input
                         value={pwdCode}
-                        placeholder="6 位验证码"
+                        placeholder={t("6 位验证码")}
                         maxLength={6}
                         onChange={(e) => setPwdCode(e.target.value)}
                       />
@@ -6347,28 +6397,28 @@ function CloudPanel({ state, task }: { state: State; task: Task }) {
                               channel: "email",
                               target: pwdTarget.trim(),
                             });
-                            setStatus("验证码已发送，请查收邮件。");
+                            setStatus(t("验证码已发送，请查收邮件。"));
                           })
                         }
                       >
-                        发送验证码
+                        {t("发送验证码")}
                       </button>
                     </div>
                     <label>
-                      新密码（至少 6 位）
+                      {t("新密码（至少 6 位）")}
                       <input
                         type="password"
                         value={newPassword}
-                        placeholder="请输入新密码"
+                        placeholder={t("请输入新密码")}
                         onChange={(e) => setNewPassword(e.target.value)}
                       />
                     </label>
                     <label>
-                      确认新密码
+                      {t("确认新密码")}
                       <input
                         type="password"
                         value={confirmPassword}
-                        placeholder="请再次输入新密码"
+                        placeholder={t("请再次输入新密码")}
                         onChange={(e) => setConfirmPassword(e.target.value)}
                       />
                     </label>
@@ -6395,12 +6445,12 @@ function CloudPanel({ state, task }: { state: State; task: Task }) {
                             setNewPassword("");
                             setConfirmPassword("");
                             setStatus(
-                              cloud?.hasPassword ? "密码已修改。" : "密码已设置。",
+                              cloud?.hasPassword ? t("密码已修改。") : t("密码已设置。"),
                             );
                           })
                         }
                       >
-                        {cloud?.hasPassword ? "验证并修改密码" : "验证并设置密码"}
+                        {cloud?.hasPassword ? t("验证并修改密码") : t("验证并设置密码")}
                       </button>
                     </div>
                   </div>
@@ -6410,7 +6460,7 @@ function CloudPanel({ state, task }: { state: State; task: Task }) {
               <>
                 <div className="actions">
                   <span className="muted" style={{ fontSize: 12 }}>
-                    方式
+                    {t("方式")}
                   </span>
                   <div className="segmented-group">
                     <button
@@ -6425,7 +6475,7 @@ function CloudPanel({ state, task }: { state: State; task: Task }) {
                         setStatus("");
                       }}
                     >
-                      邮箱验证码
+                      {t("邮箱验证码")}
                     </button>
                     <button
                       type="button"
@@ -6438,7 +6488,7 @@ function CloudPanel({ state, task }: { state: State; task: Task }) {
                         setStatus("");
                       }}
                     >
-                      密码登录
+                      {t("密码登录")}
                     </button>
                     <button
                       type="button"
@@ -6453,12 +6503,12 @@ function CloudPanel({ state, task }: { state: State; task: Task }) {
                         setStatus("");
                       }}
                     >
-                      修改密码
+                      {t("修改密码")}
                     </button>
                   </div>
                 </div>
                 <label>
-                  邮箱地址
+                  {t("邮箱地址")}
                   <input
                     value={target}
                     onChange={(e) => setTarget(e.target.value)}
@@ -6468,11 +6518,11 @@ function CloudPanel({ state, task }: { state: State; task: Task }) {
                 {loginMode === "password" ? (
                   <>
                     <label>
-                      登录密码
+                      {t("登录密码")}
                       <input
                         type="password"
                         value={password}
-                        placeholder="请输入密码"
+                        placeholder={t("请输入密码")}
                         onChange={(e) => setPassword(e.target.value)}
                       />
                     </label>
@@ -6483,7 +6533,7 @@ function CloudPanel({ state, task }: { state: State; task: Task }) {
                         disabled={!target.trim() || !password || pending}
                         onClick={() => {
                           if (password.length < 6) {
-                            setStatus("密码至少 6 位。");
+                            setStatus(t("密码至少 6 位。"));
                             return;
                           }
                           void operation(async () => {
@@ -6493,11 +6543,11 @@ function CloudPanel({ state, task }: { state: State; task: Task }) {
                               password,
                             });
                             setPassword("");
-                            setStatus("登录成功。");
+                            setStatus(t("登录成功。"));
                           });
                         }}
                       >
-                        密码登录
+                        {t("密码登录")}
                       </button>
                       <button
                         type="button"
@@ -6520,7 +6570,7 @@ function CloudPanel({ state, task }: { state: State; task: Task }) {
                     <div className="actions">
                       <input
                         value={code}
-                        placeholder="6 位验证码"
+                        placeholder={t("6 位验证码")}
                         maxLength={6}
                         onChange={(e) => setCode(e.target.value)}
                       />
@@ -6534,28 +6584,28 @@ function CloudPanel({ state, task }: { state: State; task: Task }) {
                               channel: "email",
                               target: target.trim(),
                             });
-                            setStatus("验证码已发送，请查收邮件。");
+                            setStatus(t("验证码已发送，请查收邮件。"));
                           })
                         }
                       >
-                        发送验证码
+                        {t("发送验证码")}
                       </button>
                     </div>
                     <label>
-                      新密码（至少 6 位）
+                      {t("新密码（至少 6 位）")}
                       <input
                         type="password"
                         value={newPassword}
-                        placeholder="请输入新密码"
+                        placeholder={t("请输入新密码")}
                         onChange={(e) => setNewPassword(e.target.value)}
                       />
                     </label>
                     <label>
-                      确认新密码
+                      {t("确认新密码")}
                       <input
                         type="password"
                         value={confirmPassword}
-                        placeholder="请再次输入新密码"
+                        placeholder={t("请再次输入新密码")}
                         onChange={(e) => setConfirmPassword(e.target.value)}
                       />
                     </label>
@@ -6582,11 +6632,11 @@ function CloudPanel({ state, task }: { state: State; task: Task }) {
                             setNewPassword("");
                             setConfirmPassword("");
                             setLoginMode("password");
-                            setStatus("密码已修改，请使用新密码登录。");
+                            setStatus(t("密码已修改，请使用新密码登录。"));
                           })
                         }
                       >
-                        验证并修改密码
+                        {t("验证并修改密码")}
                       </button>
                     </div>
                   </>
@@ -6595,7 +6645,7 @@ function CloudPanel({ state, task }: { state: State; task: Task }) {
                     <div className="actions">
                       <input
                         value={code}
-                        placeholder="6 位验证码"
+                        placeholder={t("6 位验证码")}
                         maxLength={6}
                         onChange={(e) => setCode(e.target.value)}
                       />
@@ -6609,11 +6659,11 @@ function CloudPanel({ state, task }: { state: State; task: Task }) {
                               channel: loginMode,
                               target: target.trim(),
                             });
-                            setStatus("验证码已发送，请查收。");
+                            setStatus(t("验证码已发送，请查收。"));
                           })
                         }
                       >
-                        发送验证码
+                        {t("发送验证码")}
                       </button>
                     </div>
                     <div className="actions">
@@ -6630,11 +6680,11 @@ function CloudPanel({ state, task }: { state: State; task: Task }) {
                               code: code.trim(),
                             });
                             setCode("");
-                            setStatus("登录成功。");
+                            setStatus(t("登录成功。"));
                           })
                         }
                       >
-                        登录
+                        {t("登录")}
                       </button>
                       <button
                         type="button"
@@ -6677,6 +6727,7 @@ function Section({
   description?: string;
   children: ReactNode;
 }) {
+  useLocale();
   return (
     <section className="settings-card">
       <h2>{title}</h2>

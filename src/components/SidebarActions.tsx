@@ -1,3 +1,4 @@
+import { t, useLocale } from "../i18n";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   ArchiveIcon,
@@ -48,39 +49,40 @@ export function SidebarContextMenu({
   onAction: (id: SidebarAction) => void;
   onClose: () => void;
 }) {
+  useLocale();
   const root = useRef<HTMLDivElement>(null);
   const { entry, x, y, trigger } = menu;
   const items: MenuItem[] =
     entry.kind === "workspace"
       ? [
-          { id: "new", label: "新建会话", Icon: PlusIcon },
-          ...(!entry.remote ? [{ id: "open", label: "打开项目目录", Icon: ExternalWindowIcon } as const] : []),
-          { id: "copy", label: "复制项目路径", Icon: CopyIcon },
+          { id: "new", label: t("新建会话"), Icon: PlusIcon },
+          ...(!entry.remote ? [{ id: "open", label: t("打开项目目录"), Icon: ExternalWindowIcon } as const] : []),
+          { id: "copy", label: t("复制项目路径"), Icon: CopyIcon },
         ]
       : [
           {
             id: "copy",
-            label: entry.kind === "group" ? "复制群聊 ID" : "复制会话 ID",
+            label: entry.kind === "group" ? t("复制群聊 ID") : t("复制会话 ID"),
             Icon: CopyIcon,
           },
         ];
-  items.push({ id: "rename", label: "重命名", Icon: EditIcon });
+  items.push({ id: "rename", label: t("重命名"), Icon: EditIcon });
   if (!entry.archived)
     items.push({
       id: "pin",
-      label: entry.pinned ? "取消置顶" : "置顶",
+      label: entry.pinned ? t("取消置顶") : t("置顶"),
       Icon: PinIcon,
     });
   if (entry.kind !== "workspace") {
     items.push({
       id: "archive",
-      label: entry.archived ? "取消归档" : "归档",
+      label: entry.archived ? t("取消归档") : t("归档"),
       Icon: ArchiveIcon,
     });
   }
   items.push({
     id: "delete",
-    label: sidebarDeleteLabels[entry.kind],
+    label: t(sidebarDeleteLabels[entry.kind]),
     Icon: TrashIcon,
   });
 
@@ -172,6 +174,7 @@ export function SidebarRenameDialog({
   onSave: (title: string) => Promise<unknown>;
   onClose: () => void;
 }) {
+  useLocale();
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const [title, setTitle] = useState(entry.title);
@@ -215,12 +218,12 @@ export function SidebarRenameDialog({
       >
         <h2 id="sidebar-rename-title">
           {entry.kind === "workspace"
-            ? "重命名项目"
+            ? t("重命名项目")
             : entry.kind === "group"
-              ? "重命名群聊"
-              : "重命名会话"}
+              ? t("重命名群聊")
+              : t("重命名会话")}
         </h2>
-        <label htmlFor="sidebar-rename-input">名称</label>
+        <label htmlFor="sidebar-rename-input">{t("名称")}</label>
         <input
           id="sidebar-rename-input"
           ref={input}
@@ -232,14 +235,14 @@ export function SidebarRenameDialog({
         {error && <p role="alert">{error}</p>}
         <div className="sidebar-rename-actions">
           <button type="button" onClick={onClose} disabled={saving}>
-            取消
+            {t("取消")}
           </button>
           <button
             type="submit"
             className="primary"
             disabled={saving || !title.trim()}
           >
-            保存
+            {t("保存")}
           </button>
         </div>
       </form>
