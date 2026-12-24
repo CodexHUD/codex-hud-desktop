@@ -112,7 +112,7 @@ Generated installers are located under `apps/codex-hud-desktop/src-tauri/target/
 ./scripts/release-desktop-github.sh --dry-run
 
 # Commit, push to remotes, build current platform installer, and publish GitHub Release
-./scripts/release-desktop-github.sh -m "release: v0.1.21"
+./scripts/release-desktop-github.sh -m "release: v0.1.22"
 ```
 
 ---
