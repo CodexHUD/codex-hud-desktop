@@ -176,6 +176,14 @@ const agentLogos: Partial<Record<AgentId, string>> = {
   omp: "omp.svg",
   hermes: "hermes.png",
   antigravity: "antigravity.png",
+  gemini: "gemini.svg",
+  qoder: "qoder.svg",
+  kimi: "kimi.svg",
+  qwen: "qwen.svg",
+  cursor: "cursor.svg",
+  copilot: "copilot.svg",
+  goose: "goose.svg",
+  crush: "crush.png",
 };
 
 const count = new Intl.NumberFormat();

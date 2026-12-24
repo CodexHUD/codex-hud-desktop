@@ -128,7 +128,7 @@ export const SETTINGS_SECTIONS: SectionMeta[] = [
     description: "检测本机 CLI 版本、账号授权状态并控制启用范围。",
     group: "连接与资源",
     icon: CpuIcon,
-    keywords: "agent codex claude opencode deepseek workbuddy miaoshou 妙手 catpaw paw cli 登录 授权 刷新",
+    keywords: "agent codex claude opencode deepseek workbuddy miaoshou 妙手 catpaw paw gemini qoder kimi qwen cursor copilot goose crush cli 登录 授权 刷新",
   },
   {
     id: "devices",

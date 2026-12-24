@@ -34,6 +34,14 @@ const origins: Partial<Record<AgentInfo["id"], string>> = {
   omp: "Oh My Pi 会话记录",
   devin: "Devin 会话数据库",
   hermes: "Hermes 会话数据库",
+  gemini: "Gemini CLI 会话记录",
+  qoder: "Qoder CLI 会话记录",
+  kimi: "Kimi Code 会话记录",
+  qwen: "Qwen Code 会话记录",
+  cursor: "Cursor CLI 会话记录",
+  copilot: "GitHub Copilot 会话记录",
+  goose: "Goose 会话记录",
+  crush: "Crush 会话记录",
 };
 function isWeekly(window: QuotaWindow) {
   return /(?:^|[^a-z0-9])(?:weekly|7d)(?:$|[^a-z0-9])|每周/i.test(
