@@ -2045,7 +2045,7 @@ function Island() {
                         visible={expanded}
                         reduceMotion={islandPrefs.reduceMotion}
                         renderMark={(id, info) => <Mark id={id} info={info} />}
-                        onOpenSession={(sid) => handoffToWorkbench(sid, "chat")}
+                        onOpenSession={(sid) => handoffToWorkbench(sid || null, "chat")}
                         onDecideApproval={async (approvalId, decision) => {
                           await local({
                             method: "decide",

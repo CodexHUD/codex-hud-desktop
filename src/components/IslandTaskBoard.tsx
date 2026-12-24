@@ -46,6 +46,7 @@ export interface IslandTaskItem {
   visualState: ActivityVisualState;
   statusLabel: string;
   detailText: string;
+  lastReply?: string;
   modelLabel: string;
   durationLabel: string;
   tokenLabel: string;
@@ -123,7 +124,10 @@ export function buildIslandTasks(params: {
 
     const agentInfo = agentMap.get(session.agent);
     const workspaceName = wsMap.get(session.workspace) ?? "";
-    const detailText = approval?.summary?.trim() || workspaceName || agentOf(session.agent).name;
+    const lastReply = session.lastReply?.trim() || undefined;
+    const detailText =
+      approval?.summary?.trim() ||
+      (visualState === "completed" ? lastReply ?? "" : workspaceName || agentOf(session.agent).name);
     const modelLabel = [session.model, session.effort].filter(Boolean).join("-");
     const obs = agentInfo?.observedTokens;
     const totalTok = obs ? obs.input + obs.output : 0;
@@ -136,6 +140,7 @@ export function buildIslandTasks(params: {
       visualState,
       statusLabel,
       detailText,
+      lastReply,
       modelLabel: modelLabel || agentOf(session.agent).name,
       durationLabel: formatDuration(session.updatedAt, now),
       tokenLabel: totalTok > 0 ? `${shortTokens(totalTok)} tok` : "— tok",
@@ -270,6 +275,66 @@ function formatErrorMessage(error: unknown, fallback: string): string {
     if (typeof msg === "string" && msg.trim()) return msg.trim();
   }
   return fallback;
+}
+
+function ReplyMarquee({
+  text,
+  reduceMotion,
+}: {
+  text: string;
+  reduceMotion: boolean;
+}) {
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+  const measureRef = useRef<HTMLSpanElement | null>(null);
+  const [overflow, setOverflow] = useState(false);
+  const [durationSec, setDurationSec] = useState(12);
+
+  useLayoutEffect(() => {
+    const wrap = wrapRef.current;
+    const content = measureRef.current;
+    if (!wrap || !content) return;
+    const check = () => {
+      const contentWidth = content.scrollWidth;
+      const wrapWidth = wrap.clientWidth;
+      const shouldScroll = !reduceMotion && wrapWidth > 0 && contentWidth > wrapWidth + 4;
+      setOverflow(shouldScroll);
+      if (shouldScroll) {
+        // 按约 34px/s 匀速平滑轮播
+        const distance = contentWidth + 36;
+        setDurationSec(Math.max(7, Math.min(28, Number((distance / 34).toFixed(1)))));
+      }
+    };
+    check();
+    const ro = new ResizeObserver(check);
+    ro.observe(wrap);
+    return () => ro.disconnect();
+  }, [text, reduceMotion]);
+
+  return (
+    <div
+      ref={wrapRef}
+      className={`island-task-marquee ${overflow ? "is-scrolling" : ""}`}
+      title={text}
+    >
+      <div
+        className="island-task-marquee-track"
+        style={
+          overflow
+            ? ({ "--marquee-duration": `${durationSec}s` } as CSSProperties)
+            : undefined
+        }
+      >
+        <span ref={measureRef} className="island-task-marquee-text">
+          {text}
+        </span>
+        {overflow && (
+          <span className="island-task-marquee-text" aria-hidden="true">
+            {text}
+          </span>
+        )}
+      </div>
+    </div>
+  );
 }
 
 function MessageBubbleIcon({ size = 13 }: { size?: number }) {
@@ -648,8 +713,9 @@ export function IslandTaskList({
             onMouseEnter={() => setHoveredId(task.id)}
             onMouseLeave={() => setHoveredId((prev) => (prev === task.id ? null : prev))}
             onClick={() => {
-              // 点击卡片仅切换选中高亮，不激活打开主桌面应用
               setSelectedId(task.id);
+              if (hasQuestionApproval && onAnswerApproval) return;
+              onOpenSession(task.isNativeExternal ? "" : task.session.id);
             }}
           >
             {/* 对齐 QuotaView：仅选中焦点活跃卡片显示进度特效，避免满屏噪点杂乱 */}
@@ -678,14 +744,36 @@ export function IslandTaskList({
 
               <div className="island-task-main">
                 <div className="island-task-top">
-                  <div className="island-task-title-wrap">
+                  <div
+                    className="island-task-title-wrap"
+                    title={
+                      task.workspaceName &&
+                      task.workspaceName !== task.session.title
+                        ? `${task.workspaceName} / ${task.session.title}`
+                        : task.session.title
+                    }
+                  >
                     {task.visualState === "completed" && <CompletedOrbBadge size={14} />}
-                    <span className="island-task-title" title={task.session.title}>
+                    {task.workspaceName &&
+                      task.workspaceName !== task.session.title && (
+                        <>
+                          <span className="island-task-workspace">
+                            {task.workspaceName}
+                          </span>
+                          <span className="island-task-slash" aria-hidden="true">
+                            /
+                          </span>
+                        </>
+                      )}
+                    <span className="island-task-title">
                       {task.session.title}
                     </span>
                   </div>
 
                   <div className="island-task-meta">
+                    <span className="island-task-agent-icon">
+                      {renderMark(task.session.agent, task.agentInfo)}
+                    </span>
                     <span className="island-task-model" title={task.modelLabel}>
                       {task.modelLabel}
                     </span>
@@ -699,7 +787,17 @@ export function IslandTaskList({
                     <span className={`island-task-status is-${task.visualState}`}>
                       {task.statusLabel}
                     </span>
-                    {task.detailText && (
+                    {task.visualState === "completed" && task.lastReply ? (
+                      <>
+                        <span className="island-task-dot" aria-hidden="true">
+                          ·
+                        </span>
+                        <ReplyMarquee
+                          text={task.lastReply}
+                          reduceMotion={reduceMotion}
+                        />
+                      </>
+                    ) : task.detailText ? (
                       <>
                         <span className="island-task-dot" aria-hidden="true">
                           ·
@@ -708,7 +806,7 @@ export function IslandTaskList({
                           {task.detailText}
                         </span>
                       </>
-                    )}
+                    ) : null}
                   </div>
 
                   {!hasApproval && (
@@ -717,16 +815,13 @@ export function IslandTaskList({
                 </div>
               </div>
 
-              {/* 右侧独立操作列：Agent 徽标 + 发消息按钮 + 隐藏按钮，与左侧两行信息完全分离 */}
+              {/* 右侧独立操作列：发消息按钮 + 隐藏按钮，与左侧两行信息完全分离 */}
               {!hasApproval && (
                 <div
                   className="island-task-side"
                   onClick={(e) => e.stopPropagation()}
                   onMouseDown={(e) => e.stopPropagation()}
                 >
-                  <span className="island-task-agent-icon">
-                    {renderMark(task.session.agent, task.agentInfo)}
-                  </span>
                   {canQuickReply && (
                     <button
                       type="button"

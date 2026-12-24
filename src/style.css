@@ -6496,8 +6496,24 @@ button.agent-switch[aria-checked="true"] > span {
   align-items: center;
   gap: 5px;
   min-width: 0;
-  max-width: 215px;
+  flex: 1 1 auto;
+}
+
+.island-task-workspace {
+  color: rgba(255, 255, 255, 0.7);
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 110px;
   flex: 0 1 auto;
+}
+
+.island-task-slash {
+  color: rgba(255, 255, 255, 0.34);
+  font-size: 11px;
+  flex: none;
 }
 
 .island-task-title {
@@ -6507,6 +6523,8 @@ button.agent-switch[aria-checked="true"] > span {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  min-width: 0;
+  flex: 0 1 auto;
 }
 
 .island-task-meta {
@@ -6579,8 +6597,7 @@ button.agent-switch[aria-checked="true"] > span {
   align-items: center;
   gap: 4px;
   min-width: 0;
-  max-width: 240px;
-  flex: 0 1 auto;
+  flex: 1 1 auto;
   font-size: 10.5px;
   font-weight: 500;
 }
@@ -6611,6 +6628,61 @@ button.agent-switch[aria-checked="true"] > span {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.island-task-marquee {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.island-task-marquee.is-scrolling {
+  mask-image: linear-gradient(
+    90deg,
+    transparent 0%,
+    #000 6%,
+    #000 94%,
+    transparent 100%
+  );
+  -webkit-mask-image: linear-gradient(
+    90deg,
+    transparent 0%,
+    #000 6%,
+    #000 94%,
+    transparent 100%
+  );
+}
+
+.island-task-marquee-track {
+  display: inline-flex;
+  align-items: center;
+  gap: 36px;
+  white-space: nowrap;
+  will-change: transform;
+}
+
+.island-task-marquee.is-scrolling .island-task-marquee-track {
+  animation: island-reply-marquee var(--marquee-duration, 12s) linear infinite;
+}
+
+.island-task-card:hover .island-task-marquee.is-scrolling .island-task-marquee-track {
+  animation-play-state: paused;
+}
+
+.island-task-marquee-text {
+  display: inline-block;
+  white-space: nowrap;
+}
+
+@keyframes island-reply-marquee {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(calc(-50% - 18px));
+  }
 }
 
 .island-task-tokens {
