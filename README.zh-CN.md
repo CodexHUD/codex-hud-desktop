@@ -112,7 +112,7 @@ pnpm tauri build
 ./scripts/release-desktop-github.sh --dry-run
 
 # 自动提交、推送双仓、打包当前系统安装包并发布 GitHub Release
-./scripts/release-desktop-github.sh -m "release: v0.1.2"
+./scripts/release-desktop-github.sh -m "release: v0.1.21"
 ```
 
 ---
