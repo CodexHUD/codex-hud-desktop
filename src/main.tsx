@@ -838,6 +838,7 @@ function Island() {
   const draggingRef = useRef(false);
   const hoveringRef = useRef(false);
   const orbHoverRef = useRef(false);
+  const [orbHovered, setOrbHovered] = useState(false);
   const replyFocusedRef = useRef(false);
   const pinnedRef = useRef(false);
   const { textFocused, releaseFocus } = useIslandTextFocus(expanded);
@@ -1400,14 +1401,17 @@ function Island() {
       if (event.payload) {
         // Rust 悬停追踪器已精确排除右侧运行 Logo 区域，收到 true 即表示指针已进入真正灵动岛本体
         orbHoverRef.current = false;
+        setOrbHovered(false);
         scheduleOpen();
       } else {
         orbHoverRef.current = false;
+        setOrbHovered(false);
         scheduleClose(160);
       }
     });
     const unlistenComposerClosed = listen("island-composer-closed", () => {
       orbHoverRef.current = false;
+      setOrbHovered(false);
       hoveringRef.current = false;
       suppressUntil.current = 0;
       replyFocusedRef.current = false;
@@ -1808,6 +1812,7 @@ function Island() {
         ref={wrapRef}
         onMouseEnter={() => {
           orbHoverRef.current = false;
+          setOrbHovered(false);
           scheduleOpen();
         }}
         className={`island-notch-wrap ${isGlass ? "is-glass" : ""} ${
@@ -2314,16 +2319,20 @@ function Island() {
           onMouseEnter={(e) => {
             e.stopPropagation();
             orbHoverRef.current = true;
+            setOrbHovered(true);
           }}
           onMouseLeave={(e) => {
             e.stopPropagation();
             orbHoverRef.current = false;
+            setOrbHovered(false);
           }}
           onMouseDown={(e) => e.stopPropagation()}
         >
           <button
             type="button"
-            className={`island-floating-orb-btn is-state-${leadingOrbState}`}
+            className={`island-floating-orb-btn is-state-${leadingOrbState} ${
+              orbHovered ? "is-hovered" : ""
+            }`}
             title={
               allTasks[0]
                 ? `${t("点击快速回复当前任务")} · ${allTasks[0].session.title}`
@@ -2339,6 +2348,7 @@ function Island() {
               e.stopPropagation();
               e.currentTarget.blur();
               orbHoverRef.current = false;
+              setOrbHovered(false);
               const target = allTasks[0];
               if (target) {
                 void openQuickComposer(target);

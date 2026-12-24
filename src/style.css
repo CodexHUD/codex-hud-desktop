@@ -6744,9 +6744,10 @@ button.agent-switch[aria-checked="true"] > span {
   min-height: 0;
   padding: 0;
   border-radius: 999px;
-  border: none;
-  background: transparent;
-  box-shadow: none;
+  border: none !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  outline: none !important;
   cursor: pointer;
   flex: none;
   transition: transform 140ms ease, filter 180ms ease;
@@ -6758,19 +6759,23 @@ button.agent-switch[aria-checked="true"] > span {
   margin-left: 0;
 }
 
-.island-floating-orb-btn:hover {
+.island-floating-orb-btn:hover:not(:disabled),
+.island-floating-orb-btn:active,
+.island-floating-orb-btn:focus,
+.island-floating-orb-btn:focus-visible {
+  border: none !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  outline: none !important;
+}
+
+.island-floating-orb-btn.is-hovered {
   transform: scale(1.06);
   filter: brightness(1.08);
 }
 
 .island-floating-orb-btn:active {
   transform: scale(0.95);
-}
-
-.island-floating-orb-btn:focus,
-.island-floating-orb-btn:focus-visible {
-  outline: none;
-  box-shadow: none;
 }
 
 /* 独立窗口的液态玻璃（Liquid Glass）快速回复消息小弹窗：零缝隙贴合原生 20pt 折射圆角，彻底消除毛边 */
