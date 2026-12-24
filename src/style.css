@@ -6266,31 +6266,36 @@ button.agent-switch[aria-checked="true"] > span {
 /* ---------- 任务消息列表与 QuotaView 同款卡片 ---------- */
 
 .island-task-list {
+  position: relative;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 5px;
+}
+
+.island-task-list.has-composer {
+  min-height: 176px;
 }
 
 .island-task-empty {
   display: flex;
   align-items: center;
   justify-content: center;
-  height: 64px;
-  border-radius: 16px;
+  height: 48px;
+  border-radius: 11px;
   background: rgba(15, 15, 18, 0.42);
   border: 0.5px solid rgba(255, 255, 255, 0.1);
   color: var(--island-muted);
-  font-size: 12px;
+  font-size: 11.5px;
 }
 
 .island-task-card {
   position: relative;
   flex-shrink: 0;
   overflow: hidden;
-  border-radius: 16px;
+  border-radius: 11px;
   background: rgba(14, 14, 18, 0.62);
   border: 0.5px solid rgba(255, 255, 255, 0.13);
-  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.14);
   cursor: pointer;
   transition:
     background 140ms ease,
@@ -6430,16 +6435,16 @@ button.agent-switch[aria-checked="true"] > span {
   z-index: 1;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 10px 12px;
-  min-height: 62px;
+  gap: 8px;
+  padding: 6px 10px;
+  min-height: 44px;
 }
 
 .island-task-orb-slot {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 30px;
+  width: 20px;
   flex: none;
 }
 
@@ -6448,7 +6453,7 @@ button.agent-switch[aria-checked="true"] > span {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 3px;
 }
 
 .island-task-top,
@@ -6456,21 +6461,21 @@ button.agent-switch[aria-checked="true"] > span {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  min-height: 18px;
+  gap: 8px;
+  min-height: 15px;
 }
 
 .island-task-title-wrap {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 5px;
   min-width: 0;
   flex: 1;
 }
 
 .island-task-title {
   color: #ffffff;
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
@@ -6480,16 +6485,16 @@ button.agent-switch[aria-checked="true"] > span {
 .island-task-meta {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   flex: none;
   color: rgba(255, 255, 255, 0.56);
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
 
 .island-task-model {
-  max-width: 150px;
+  max-width: 128px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -6497,37 +6502,37 @@ button.agent-switch[aria-checked="true"] > span {
 
 .island-task-sep {
   width: 1px;
-  height: 9px;
-  background: rgba(255, 255, 255, 0.22);
+  height: 8px;
+  background: rgba(255, 255, 255, 0.2);
 }
 
 .island-task-agent-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 18px;
-  height: 18px;
+  width: 15px;
+  height: 15px;
 }
 
 .island-task-agent-icon .mark {
-  width: 17px;
-  height: 17px;
-  border-radius: 5px;
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
 }
 
 .island-task-clear-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 18px;
-  height: 18px;
-  min-height: 18px;
+  width: 16px;
+  height: 16px;
+  min-height: 16px;
   padding: 0;
   border-radius: 5px;
   border: none;
   background: rgba(255, 255, 255, 0.12);
   color: rgba(255, 255, 255, 0.85);
-  font-size: 13px;
+  font-size: 12px;
   line-height: 1;
   cursor: pointer;
 }
@@ -6540,10 +6545,10 @@ button.agent-switch[aria-checked="true"] > span {
 .island-task-status-line {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   min-width: 0;
   flex: 1;
-  font-size: 11.5px;
+  font-size: 10.5px;
   font-weight: 500;
 }
 
@@ -6577,8 +6582,8 @@ button.agent-switch[aria-checked="true"] > span {
 
 .island-task-tokens {
   flex: none;
-  color: rgba(255, 255, 255, 0.56);
-  font-size: 11px;
+  color: rgba(255, 255, 255, 0.52);
+  font-size: 10px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -6694,60 +6699,253 @@ button.agent-switch[aria-checked="true"] > span {
   color: #ffb4b0;
 }
 
-/* 灵动岛任务卡片快捷回复输入条 */
-.island-task-bottom-right {
+/* 灵动岛任务卡片快捷消息按钮与浮层小弹窗 */
+.island-task-msg-btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  width: 21px;
+  height: 21px;
+  padding: 0;
+  border-radius: 6px;
+  border: 0.5px solid rgba(145, 192, 255, 0.26);
+  background: rgba(120, 174, 255, 0.12);
+  color: rgba(196, 222, 255, 0.92);
+  cursor: pointer;
+  flex: none;
+  transition: background 120ms ease, border-color 120ms ease, transform 100ms ease;
+}
+
+.island-task-msg-btn:hover {
+  background: rgba(120, 174, 255, 0.26);
+  border-color: rgba(155, 204, 255, 0.55);
+  color: #ffffff;
+}
+
+.island-task-msg-btn:active {
+  transform: scale(0.94);
+}
+
+.island-composer-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px;
+  border-radius: 12px;
+  background: rgba(6, 8, 14, 0.52);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.island-composer-modal {
+  width: 100%;
+  max-width: 440px;
+  margin-top: 0;
+  padding: 10px 11px;
+  border-radius: 13px;
+  border: 0.5px solid rgba(255, 255, 255, 0.2);
+  background: rgba(18, 22, 30, 0.92);
+  box-shadow:
+    0 14px 36px rgba(0, 0, 0, 0.48),
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.18);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.island-shell.is-glass .island-composer-modal {
+  background: rgba(20, 26, 38, 0.84);
+  border-color: rgba(255, 255, 255, 0.26);
+}
+
+.island-composer-head {
+  display: flex;
+  align-items: center;
   gap: 6px;
+  min-width: 0;
+}
+
+.island-composer-agent {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
   flex: none;
 }
 
-.island-reply-trigger {
-  height: 20px;
-  padding: 0 8px;
-  border-radius: 999px;
-  border: 0.5px solid rgba(130, 175, 255, 0.34);
-  background: rgba(130, 175, 255, 0.14);
-  color: #b7d3ff;
-  font-size: 10.5px;
+.island-composer-agent .mark {
+  width: 15px;
+  height: 15px;
+}
+
+.island-composer-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 11.5px;
   font-weight: 600;
-  cursor: pointer;
+  color: rgba(255, 255, 255, 0.92);
   white-space: nowrap;
-  transition: background 120ms ease, border-color 120ms ease;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.island-reply-trigger:hover {
-  background: rgba(130, 175, 255, 0.24);
-  border-color: rgba(130, 175, 255, 0.55);
+.island-composer-close {
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.6);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
-.island-reply-wrap {
-  position: relative;
-  z-index: 2;
-  margin-top: 8px;
-  padding-top: 8px;
-  border-top: 0.5px solid rgba(255, 255, 255, 0.08);
+.island-composer-close:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+}
+
+.island-composer-textarea {
+  width: 100%;
+  min-height: 50px;
+  max-height: 110px;
+  resize: none;
+  padding: 7px 9px;
+  border-radius: 9px;
+  border: 0.5px solid rgba(255, 255, 255, 0.16);
+  background: rgba(0, 0, 0, 0.32);
+  color: rgba(255, 255, 255, 0.95);
+  font-size: 12px;
+  line-height: 1.45;
+  font-family: inherit;
+  outline: none;
+  box-sizing: border-box;
+  transition: border-color 120ms ease, background 120ms ease;
+}
+
+.island-composer-textarea::placeholder {
+  color: rgba(255, 255, 255, 0.42);
+}
+
+.island-composer-textarea:focus {
+  border-color: rgba(120, 176, 255, 0.65);
+  background: rgba(0, 0, 0, 0.44);
+}
+
+.island-composer-attachments {
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
   gap: 5px;
 }
 
-.island-reply-bar {
+.island-composer-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 168px;
+  padding: 2px 6px;
+  border-radius: 7px;
+  border: 0.5px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.08);
+  font-size: 10.5px;
+  color: rgba(255, 255, 255, 0.88);
+}
+
+.island-composer-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  object-fit: cover;
+  flex: none;
+}
+
+.island-composer-chip-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.island-composer-chip-del {
+  border: 0;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.55);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 2px;
+}
+
+.island-composer-chip-del:hover {
+  color: #ff9c95;
+}
+
+.island-composer-foot {
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.island-composer-attach-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 25px;
+  padding: 0 8px;
+  border-radius: 7px;
+  border: 0.5px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.07);
+  color: rgba(255, 255, 255, 0.84);
+  font-size: 11px;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.island-composer-attach-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+.island-composer-actions {
+  display: inline-flex;
+  align-items: center;
   gap: 6px;
+}
+
+.island-composer-cancel {
+  height: 25px;
+  padding: 0 9px;
+  border-radius: 7px;
+  border: 0.5px solid rgba(255, 255, 255, 0.14);
+  background: transparent;
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.island-composer-cancel:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
 }
 
 .island-reply-input {
   flex: 1;
   min-width: 0;
-  height: 28px;
-  padding: 0 10px;
-  border-radius: 8px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 7px;
   border: 0.5px solid rgba(255, 255, 255, 0.16);
   background: rgba(0, 0, 0, 0.28);
   color: rgba(255, 255, 255, 0.94);
-  font-size: 12px;
+  font-size: 11.5px;
   outline: none;
   transition: border-color 120ms ease, background 120ms ease;
 }
@@ -6762,13 +6960,13 @@ button.agent-switch[aria-checked="true"] > span {
 }
 
 .island-reply-send {
-  height: 28px;
+  height: 25px;
   padding: 0 11px;
-  border-radius: 8px;
+  border-radius: 7px;
   border: 0.5px solid rgba(140, 185, 255, 0.42);
   background: linear-gradient(180deg, #4b8bff 0%, #2f6fe8 100%);
   color: #ffffff;
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
@@ -6786,10 +6984,11 @@ button.agent-switch[aria-checked="true"] > span {
 }
 
 .island-reply-error {
-  font-size: 11px;
+  font-size: 10.5px;
   color: #ff9c95;
   line-height: 1.35;
   padding-left: 2px;
+  word-break: break-word;
 }
 
 .island-shell.is-glass .island-reply-input {

@@ -1,4 +1,6 @@
 import { t, useLocale } from "../i18n";
+import { invoke } from "@tauri-apps/api/core";
+import { open } from "@tauri-apps/plugin-dialog";
 import {
   useEffect,
   useLayoutEffect,
@@ -11,14 +13,18 @@ import {
 } from "react";
 import {
   agentOf,
+  formatPromptWithAttachments,
   type AgentId,
   type AgentInfo,
   type Approval,
+  type ChatAttachment,
   type NativeSubagent,
   type NativeTask,
   type Session,
   type Workspace,
 } from "@codexhud/contracts";
+
+type ComposerAttachment = ChatAttachment & { previewDataUrl?: string };
 import type { IslandProgressEffect } from "../preferences";
 import {
   ActivityOrb,
@@ -255,6 +261,58 @@ export function buildIslandTasks(params: {
   });
 }
 
+function formatErrorMessage(error: unknown, fallback: string): string {
+  if (error instanceof Error && error.message.trim()) return error.message.trim();
+  if (typeof error === "string" && error.trim()) return error.trim();
+  if (error && typeof error === "object" && "message" in error) {
+    const msg = (error as { message?: unknown }).message;
+    if (typeof msg === "string" && msg.trim()) return msg.trim();
+  }
+  return fallback;
+}
+
+function MessageBubbleIcon({ size = 13 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 16 16"
+      fill="none"
+      aria-hidden="true"
+    >
+      <path
+        d="M2.5 4.25C2.5 3.2835 3.2835 2.5 4.25 2.5H11.75C12.7165 2.5 13.5 3.2835 13.5 4.25V9.25C13.5 10.2165 12.7165 11 11.75 11H6.6L3.6 13.3C3.18 13.62 2.5 13.32 2.5 12.78V4.25Z"
+        stroke="currentColor"
+        strokeWidth="1.4"
+        strokeLinejoin="round"
+      />
+      <circle cx="5.75" cy="6.75" r="0.75" fill="currentColor" />
+      <circle cx="8" cy="6.75" r="0.75" fill="currentColor" />
+      <circle cx="10.25" cy="6.75" r="0.75" fill="currentColor" />
+    </svg>
+  );
+}
+
+function PaperclipIcon({ size = 13 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 16 16"
+      fill="none"
+      aria-hidden="true"
+    >
+      <path
+        d="M11.6 4.7L6.3 10C5.65 10.65 5.65 11.7 6.3 12.35C6.95 13 8 13 8.65 12.35L13.3 7.7C14.5 6.5 14.5 4.55 13.3 3.35C12.1 2.15 10.15 2.15 8.95 3.35L4.1 8.2C2.35 9.95 2.35 12.8 4.1 14.55"
+        stroke="currentColor"
+        strokeWidth="1.35"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
 export function IslandTaskList({
   tasks,
   effect,
@@ -299,63 +357,135 @@ export function IslandTaskList({
   const [busyApprovalId, setBusyApprovalId] = useState<string | null>(null);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [replyOpenId, setReplyOpenId] = useState<string | null>(null);
-  const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
-  const [replySendingId, setReplySendingId] = useState<string | null>(null);
-  const [replyError, setReplyError] = useState<{ id: string; message: string } | null>(null);
+  const [composerTask, setComposerTask] = useState<IslandTaskItem | null>(null);
+  const [composerText, setComposerText] = useState("");
+  const [composerAttachments, setComposerAttachments] = useState<ComposerAttachment[]>([]);
+  const [composerSending, setComposerSending] = useState(false);
+  const [composerError, setComposerError] = useState<string | null>(null);
   const [questionDrafts, setQuestionDrafts] = useState<
     Record<string, Record<string, { selected: string[]; custom: string }>>
   >({});
-  const replyInputRef = useRef<HTMLInputElement | null>(null);
+  const composerInputRef = useRef<HTMLTextAreaElement | null>(null);
   const cardRefs = useRef<Map<string, HTMLDivElement>>(new Map());
   const [collectVectors, setCollectVectors] = useState<
     Record<string, { dx: number; dy: number }>
   >({});
 
-  useEffect(() => {
-    if (!visible && replyOpenId) {
-      setReplyOpenId(null);
-      setReplyError(null);
-      onReplyFocusChange?.(false);
-    }
-  }, [visible, replyOpenId, onReplyFocusChange]);
+  const closeComposer = () => {
+    setComposerTask(null);
+    setComposerText("");
+    setComposerAttachments([]);
+    setComposerError(null);
+    setComposerSending(false);
+    onReplyFocusChange?.(false);
+  };
 
   useEffect(() => {
-    if (!replyOpenId) return;
+    if (!visible && composerTask) {
+      closeComposer();
+    }
+  }, [visible, composerTask]);
+
+  useEffect(() => {
+    if (!composerTask) return;
+    onReplyFocusChange?.(true);
     const timer = window.setTimeout(() => {
-      replyInputRef.current?.focus();
+      composerInputRef.current?.focus();
     }, 60);
     return () => window.clearTimeout(timer);
-  }, [replyOpenId]);
+  }, [composerTask]);
 
-  const handleReplySubmit = async (task: IslandTaskItem) => {
-    if (replySendingId) return;
-    const draft = (replyDrafts[task.id] ?? "").trim();
-    if (!draft) return;
-    setReplySendingId(task.id);
-    setReplyError(null);
+  const appendAttachmentItems = (items: ComposerAttachment[]) => {
+    if (!items.length) return;
+    setComposerAttachments((prev) => {
+      const seen = new Set(prev.map((x) => x.path));
+      const merged = [...prev];
+      for (const item of items) {
+        if (!seen.has(item.path) && merged.length < 8) {
+          seen.add(item.path);
+          merged.push(item);
+        }
+      }
+      return merged;
+    });
+  };
+
+  const handlePickFiles = async () => {
+    setComposerError(null);
     try {
-      if (task.isNativeExternal) {
+      const picked = await open({
+        multiple: true,
+        directory: false,
+        title: t("选择要上传的图片或文件"),
+      });
+      if (!picked) return;
+      const paths = Array.isArray(picked) ? picked : [picked];
+      const items = await invoke<ComposerAttachment[]>("inspect_attachment_paths", {
+        paths,
+      });
+      if (!items.length) {
+        setComposerError(t("未检测到可上传的本地文件（不支持直接上传文件夹）"));
+        return;
+      }
+      appendAttachmentItems(items);
+    } catch (err) {
+      setComposerError(formatErrorMessage(err, t("打开文件选择器失败")));
+    } finally {
+      window.setTimeout(() => composerInputRef.current?.focus(), 40);
+    }
+  };
+
+  const handlePasteFiles = async (files: FileList | File[]) => {
+    const list = Array.from(files).slice(0, 8);
+    if (!list.length) return;
+    const saved: ComposerAttachment[] = [];
+    for (const file of list) {
+      try {
+        const buf = await file.arrayBuffer();
+        const bytes = new Uint8Array(buf);
+        let binary = "";
+        const chunk = 0x8000;
+        for (let i = 0; i < bytes.length; i += chunk) {
+          binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+        }
+        const payload = await invoke<ComposerAttachment>("save_pasted_attachment", {
+          name:
+            file.name ||
+            (file.type.startsWith("image/") ? "pasted-image.png" : "file"),
+          dataBase64: btoa(binary),
+          mimeType: file.type || null,
+        });
+        saved.push(payload);
+      } catch (err) {
+        setComposerError(formatErrorMessage(err, t("保存粘贴附件失败")));
+      }
+    }
+    appendAttachmentItems(saved);
+  };
+
+  const handleComposerSubmit = async () => {
+    if (!composerTask || composerSending) return;
+    const raw = composerText.trim();
+    if (!raw && composerAttachments.length === 0) return;
+    const finalPrompt =
+      composerAttachments.length > 0
+        ? formatPromptWithAttachments(raw, composerAttachments)
+        : raw;
+
+    setComposerSending(true);
+    setComposerError(null);
+    try {
+      if (composerTask.isNativeExternal) {
         if (!onReplyNative) throw new Error(t("当前任务暂不支持直接回复"));
-        await onReplyNative(task, draft);
+        await onReplyNative(composerTask, finalPrompt);
       } else {
         if (!onReplySession) throw new Error(t("当前任务暂不支持直接回复"));
-        await onReplySession(task.session.id, draft);
+        await onReplySession(composerTask.session.id, finalPrompt);
       }
-      setReplyDrafts((prev) => {
-        const next = { ...prev };
-        delete next[task.id];
-        return next;
-      });
-      setReplyOpenId(null);
-      onReplyFocusChange?.(false);
+      closeComposer();
     } catch (error) {
-      setReplyError({
-        id: task.id,
-        message: error instanceof Error ? error.message : t("发送回复失败"),
-      });
-    } finally {
-      setReplySendingId(null);
+      setComposerError(formatErrorMessage(error, t("发送回复失败")));
+      setComposerSending(false);
     }
   };
 
@@ -375,7 +505,7 @@ export function IslandTaskList({
     }
     if (Object.keys(answers).length === 0) return;
     setBusyApprovalId(approval.id);
-    setReplyError(null);
+    setComposerError(null);
     try {
       await onAnswerApproval(approval.id, answers);
       setQuestionDrafts((prev) => {
@@ -385,10 +515,7 @@ export function IslandTaskList({
       });
       onReplyFocusChange?.(false);
     } catch (error) {
-      setReplyError({
-        id: task.id,
-        message: error instanceof Error ? error.message : t("发送回复失败"),
-      });
+      setComposerError(formatErrorMessage(error, t("发送回复失败")));
     } finally {
       setBusyApprovalId(null);
     }
@@ -441,7 +568,11 @@ export function IslandTaskList({
   let collectingIndex = 0;
 
   return (
-    <div className="island-task-list" role="list" aria-label={t("任务消息列表")}>
+    <div
+      className={`island-task-list ${composerTask ? "has-composer" : ""}`}
+      role="list"
+      aria-label={t("任务消息列表")}
+    >
       {visibleTasks.map((task) => {
         const isCollecting = Boolean(collectingIds?.has(task.id));
         const collectDelayMs = isCollecting ? collectingIndex++ * 55 : 0;
@@ -466,10 +597,6 @@ export function IslandTaskList({
             (task.visualState === "completed" || task.visualState === "error") &&
             (task.isNativeExternal ? Boolean(onReplyNative) : Boolean(onReplySession)),
         );
-        const showReplyBar =
-          canQuickReply && (replyOpenId === task.id || isSelected);
-        const replyDraft = replyDrafts[task.id] ?? "";
-        const isSendingReply = replySendingId === task.id;
 
         const handleDecision = async (
           e: React.MouseEvent,
@@ -533,7 +660,7 @@ export function IslandTaskList({
                 <div className="island-task-orb-slot">
                   <ActivityOrb
                     state={task.visualState}
-                    size={26}
+                    size={18}
                     playback={visible}
                     reduceMotion={reduceMotion}
                   />
@@ -543,7 +670,7 @@ export function IslandTaskList({
               <div className="island-task-main">
                 <div className="island-task-top">
                   <div className="island-task-title-wrap">
-                    {task.visualState === "completed" && <CompletedOrbBadge size={18} />}
+                    {task.visualState === "completed" && <CompletedOrbBadge size={14} />}
                     <span className="island-task-title" title={task.session.title}>
                       {task.session.title}
                     </span>
@@ -555,6 +682,23 @@ export function IslandTaskList({
                     </span>
                     <span className="island-task-sep" aria-hidden="true" />
                     <span className="island-task-duration">{task.durationLabel}</span>
+                    {canQuickReply && (
+                      <button
+                        type="button"
+                        className="island-task-msg-btn"
+                        title={t("发消息")}
+                        aria-label={t("发消息")}
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setSelectedId(task.id);
+                          setComposerError(null);
+                          setComposerTask(task);
+                        }}
+                      >
+                        <MessageBubbleIcon size={12} />
+                      </button>
+                    )}
                     {isHovered && !isActive ? (
                       <button
                         type="button"
@@ -594,28 +738,7 @@ export function IslandTaskList({
                   </div>
 
                   {!hasApproval && (
-                    <div className="island-task-bottom-right">
-                      {canQuickReply && !showReplyBar && (
-                        <button
-                          type="button"
-                          className="island-reply-trigger"
-                          title={t("直接在灵动岛回复")}
-                          onPointerDown={(e) => {
-                            e.stopPropagation();
-                            onReplyFocusChange?.(true);
-                          }}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setSelectedId(task.id);
-                            setReplyOpenId(task.id);
-                            onReplyFocusChange?.(true);
-                          }}
-                        >
-                          {t("回复")}
-                        </button>
-                      )}
-                      <span className="island-task-tokens">{task.tokenLabel}</span>
-                    </div>
+                    <span className="island-task-tokens">{task.tokenLabel}</span>
                   )}
                 </div>
               </div>
@@ -760,85 +883,9 @@ export function IslandTaskList({
                     {isBusy ? t("发送中…") : t("发送回答")}
                   </button>
                 </div>
-                {replyError?.id === task.id && (
+                {composerError && (
                   <div className="island-reply-error" role="alert">
-                    {replyError.message}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* 快捷回复输入条：任务完成或出错时可直接留在灵动岛继续发消息 */}
-            {showReplyBar && (
-              <div
-                className="island-reply-wrap"
-                onClick={(e) => e.stopPropagation()}
-                onMouseDown={(e) => e.stopPropagation()}
-              >
-                <div className="island-reply-bar">
-                  <input
-                    ref={replyOpenId === task.id ? replyInputRef : undefined}
-                    type="text"
-                    className="island-reply-input"
-                    value={replyDraft}
-                    disabled={isSendingReply}
-                    placeholder={t("直接回复消息，Enter 发送…")}
-                    aria-label={t("在灵动岛回复消息")}
-                    onPointerDown={(e) => {
-                      e.stopPropagation();
-                      setReplyOpenId(task.id);
-                      onReplyFocusChange?.(true);
-                    }}
-                    onFocus={() => {
-                      setReplyOpenId(task.id);
-                      onReplyFocusChange?.(true);
-                    }}
-                    onBlur={() => {
-                      if (!replySendingId) {
-                        onReplyFocusChange?.(false);
-                      }
-                    }}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setReplyDrafts((prev) => ({ ...prev, [task.id]: val }));
-                      if (replyError?.id === task.id) setReplyError(null);
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === "Escape") {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        (e.currentTarget as HTMLInputElement).blur();
-                        setReplyOpenId(null);
-                        onReplyFocusChange?.(false);
-                        return;
-                      }
-                      if (
-                        e.key === "Enter" &&
-                        !e.shiftKey &&
-                        !e.nativeEvent.isComposing
-                      ) {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        void handleReplySubmit(task);
-                      }
-                    }}
-                  />
-                  <button
-                    type="button"
-                    className="island-reply-send"
-                    disabled={isSendingReply || !replyDraft.trim()}
-                    onPointerDown={(e) => e.stopPropagation()}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      void handleReplySubmit(task);
-                    }}
-                  >
-                    {isSendingReply ? t("发送中…") : t("发送")}
-                  </button>
-                </div>
-                {replyError?.id === task.id && (
-                  <div className="island-reply-error" role="alert">
-                    {replyError.message}
+                    {composerError}
                   </div>
                 )}
               </div>
@@ -879,6 +926,156 @@ export function IslandTaskList({
           </div>
         );
       })}
+
+      {/* 灵动岛快捷发消息浮层小弹窗：支持输入内容与上传/粘贴图片文件，发送后自动关闭 */}
+      {composerTask && (
+        <div
+          className="island-composer-backdrop"
+          onClick={(e) => {
+            e.stopPropagation();
+            if (!composerSending) closeComposer();
+          }}
+          onMouseDown={(e) => e.stopPropagation()}
+        >
+          <div
+            className="island-composer-modal island-reply-wrap"
+            role="dialog"
+            aria-label={t("在灵动岛回复消息")}
+            onClick={(e) => e.stopPropagation()}
+            onMouseDown={(e) => e.stopPropagation()}
+          >
+            <div className="island-composer-head">
+              <span className="island-composer-agent">
+                {renderMark(composerTask.session.agent, composerTask.agentInfo)}
+              </span>
+              <span className="island-composer-title" title={composerTask.session.title}>
+                {composerTask.session.title}
+              </span>
+              <button
+                type="button"
+                className="island-composer-close"
+                disabled={composerSending}
+                title={t("关闭")}
+                aria-label={t("关闭")}
+                onClick={() => closeComposer()}
+              >
+                ×
+              </button>
+            </div>
+
+            <textarea
+              ref={composerInputRef}
+              className="island-composer-textarea"
+              rows={2}
+              value={composerText}
+              disabled={composerSending}
+              placeholder={t("输入回复内容，支持粘贴图片，Enter 发送…")}
+              aria-label={t("在灵动岛回复消息")}
+              onChange={(e) => {
+                setComposerText(e.target.value);
+                if (composerError) setComposerError(null);
+              }}
+              onPaste={(e) => {
+                const files = e.clipboardData?.files;
+                if (files && files.length > 0) {
+                  e.preventDefault();
+                  void handlePasteFiles(files);
+                }
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  if (!composerSending) closeComposer();
+                  return;
+                }
+                if (
+                  e.key === "Enter" &&
+                  !e.shiftKey &&
+                  !e.nativeEvent.isComposing
+                ) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  void handleComposerSubmit();
+                }
+              }}
+            />
+
+            {composerAttachments.length > 0 && (
+              <div className="island-composer-attachments">
+                {composerAttachments.map((item) => (
+                  <span key={item.path} className="island-composer-chip">
+                    {item.isImage && item.previewDataUrl && (
+                      <img
+                        src={item.previewDataUrl}
+                        alt={item.name}
+                        className="island-composer-thumb"
+                      />
+                    )}
+                    <span className="island-composer-chip-name" title={item.name}>
+                      {item.name}
+                    </span>
+                    <button
+                      type="button"
+                      className="island-composer-chip-del"
+                      disabled={composerSending}
+                      aria-label={t("移除附件")}
+                      onClick={() =>
+                        setComposerAttachments((prev) =>
+                          prev.filter((x) => x.path !== item.path),
+                        )
+                      }
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+
+            {composerError && (
+              <div className="island-reply-error" role="alert">
+                {composerError}
+              </div>
+            )}
+
+            <div className="island-composer-foot">
+              <button
+                type="button"
+                className="island-composer-attach-btn"
+                disabled={composerSending}
+                title={t("上传图片或文件")}
+                onClick={() => void handlePickFiles()}
+              >
+                <PaperclipIcon size={12} />
+                <span>{t("图片/文件")}</span>
+              </button>
+
+              <div className="island-composer-actions">
+                <button
+                  type="button"
+                  className="island-composer-cancel"
+                  disabled={composerSending}
+                  onClick={() => closeComposer()}
+                >
+                  {t("取消")}
+                </button>
+                <button
+                  type="button"
+                  className="island-reply-send"
+                  disabled={
+                    composerSending ||
+                    (!composerText.trim() && composerAttachments.length === 0)
+                  }
+                  onClick={() => void handleComposerSubmit()}
+                >
+                  {composerSending ? t("发送中…") : t("发送")}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

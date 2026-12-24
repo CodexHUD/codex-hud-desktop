@@ -848,7 +848,12 @@ export const DICTS: Record<Exclude<LocaleCode, "zh-CN">, Record<string, string>>
     "回答": "Answer",
     "或输入自定义回答，Enter 发送…": "Or type a custom answer, press Enter to send…",
     "直接输入回答，Enter 发送…": "Type an answer, press Enter to send…",
-    "发送回答": "Send Answer"
+    "发送回答": "Send Answer",
+    "发消息": "Send message",
+    "输入回复内容，支持粘贴图片，Enter 发送…": "Type a reply, paste images, press Enter to send…",
+    "图片/文件": "Image / File",
+    "上传图片或文件": "Upload image or file",
+    "移除附件": "Remove attachment"
   },
   "ja": {
     "\r\n终端已退出{p0}": "\r\nターミナルが終了しました{p0}",
@@ -1697,7 +1702,12 @@ export const DICTS: Record<Exclude<LocaleCode, "zh-CN">, Record<string, string>>
     "回答": "回答",
     "或输入自定义回答，Enter 发送…": "または自由回答を入力、Enter で送信…",
     "直接输入回答，Enter 发送…": "回答を入力、Enter で送信…",
-    "发送回答": "回答を送信"
+    "发送回答": "回答を送信",
+    "发消息": "メッセージ送信",
+    "输入回复内容，支持粘贴图片，Enter 发送…": "返信を入力（画像貼付可）、Enter で送信…",
+    "图片/文件": "画像/ファイル",
+    "上传图片或文件": "画像またはファイルをアップロード",
+    "移除附件": "添付ファイルを削除"
   },
   "ko": {
     "\r\n终端已退出{p0}": "\r\n터미널이 종료되었습니다{p0}",
@@ -2546,7 +2556,12 @@ export const DICTS: Record<Exclude<LocaleCode, "zh-CN">, Record<string, string>>
     "回答": "답변",
     "或输入自定义回答，Enter 发送…": "또는 직접 답변 입력, Enter로 전송…",
     "直接输入回答，Enter 发送…": "답변 입력, Enter로 전송…",
-    "发送回答": "답변 전송"
+    "发送回答": "답변 전송",
+    "发消息": "메시지 보내기",
+    "输入回复内容，支持粘贴图片，Enter 发送…": "답장 입력(이미지 붙여넣기 지원), Enter로 전송…",
+    "图片/文件": "이미지/파일",
+    "上传图片或文件": "이미지 또는 파일 업로드",
+    "移除附件": "첨부 파일 제거"
   },
   "zh-TW": {
     "\r\n终端已退出{p0}": "\r\n終端機已結束{p0}",
@@ -3395,6 +3410,11 @@ export const DICTS: Record<Exclude<LocaleCode, "zh-CN">, Record<string, string>>
     "回答": "回答",
     "或输入自定义回答，Enter 发送…": "或輸入自訂回答，Enter 傳送…",
     "直接输入回答，Enter 发送…": "直接輸入回答，Enter 傳送…",
-    "发送回答": "傳送回答"
+    "发送回答": "傳送回答",
+    "发消息": "傳送訊息",
+    "输入回复内容，支持粘贴图片，Enter 发送…": "輸入回覆內容，支援貼上圖片，Enter 傳送…",
+    "图片/文件": "圖片/檔案",
+    "上传图片或文件": "上傳圖片或檔案",
+    "移除附件": "移除附件"
   }
 };
