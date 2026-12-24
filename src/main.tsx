@@ -70,6 +70,7 @@ import {
 import { IslandAgentMetrics, IslandTokenOverview, islandStripQuota, shortTokens } from "./components/IslandUsage";
 import { ActivityOrb, type ActivityVisualState } from "./components/IslandEffects";
 import { IslandTaskList, buildIslandTasks, type IslandTaskItem } from "./components/IslandTaskBoard";
+import { useIslandTextFocus } from "./hooks/useIslandTextFocus";
 import { AgentModels, AddAgent } from "./components/AgentCatalogSettings";
 import { ComposerUsageDock } from "./components/ComposerUsageDock";
 import { SshWorkspaceDialog } from "./components/SshWorkspaceDialog";
@@ -837,6 +838,7 @@ function Island() {
   const hoveringRef = useRef(false);
   const replyFocusedRef = useRef(false);
   const pinnedRef = useRef(false);
+  const { textFocused, releaseFocus } = useIslandTextFocus(expanded);
   const autoPoppedRef = useRef(false);
   const suppressUntil = useRef(0);
   const nativeHoverSeen = useRef(false);
@@ -1228,15 +1230,19 @@ function Island() {
     setExpanded(true);
   }, []);
 
-  const setIslandTextFocus = useCallback((active: boolean) => {
-    replyFocusedRef.current = active;
-    if (active) {
-      clearTimeout(closeTimer.current);
-      clearTimeout(taskPopupTimer.current);
-      setExpanded(true);
-    }
-    void invoke("island_text_focus", { active }).catch(() => {});
-  }, []);
+  const setIslandTextFocus = useCallback(
+    (active: boolean) => {
+      replyFocusedRef.current = active;
+      if (active) {
+        clearTimeout(closeTimer.current);
+        clearTimeout(taskPopupTimer.current);
+        setExpanded(true);
+      } else {
+        releaseFocus();
+      }
+    },
+    [releaseFocus],
+  );
 
   const scheduleClose = useCallback((delay = 140) => {
     hoveringRef.current = false;
@@ -1253,6 +1259,17 @@ function Island() {
       }
     }, delay);
   }, []);
+
+  useEffect(() => {
+    replyFocusedRef.current = textFocused;
+    if (textFocused) {
+      clearTimeout(closeTimer.current);
+      clearTimeout(taskPopupTimer.current);
+      setExpanded(true);
+    } else if (!hoveringRef.current && !pinnedRef.current && !autoPoppedRef.current) {
+      scheduleClose(260);
+    }
+  }, [textFocused, scheduleClose]);
 
   const collapseNow = useCallback(() => {
     clearTimeout(closeTimer.current);
@@ -1989,6 +2006,13 @@ function Island() {
                             decision,
                           });
                         }}
+                        onAnswerApproval={async (approvalId, answers) => {
+                          await local({
+                            method: "decide",
+                            approval: approvalId,
+                            decision: { answers },
+                          });
+                        }}
                         onDismissTask={(sid) =>
                           persistDismissed((prev) => ({
                             ...prev,
@@ -1999,6 +2023,17 @@ function Island() {
                           await local({
                             method: "send",
                             session: sid,
+                            text,
+                          });
+                        }}
+                        onReplyNative={async (task, text) => {
+                          await local({
+                            method: "replyNative",
+                            agent: task.session.agent,
+                            nativeId: task.nativeSessionId || task.id,
+                            ...(task.nativeCwd ? { cwd: task.nativeCwd } : {}),
+                            ...(task.session.model ? { model: task.session.model } : {}),
+                            title: task.session.title,
                             text,
                           });
                         }}

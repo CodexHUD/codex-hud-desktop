@@ -843,7 +843,12 @@ export const DICTS: Record<Exclude<LocaleCode, "zh-CN">, Record<string, string>>
     "直接在灵动岛回复": "Reply directly in Island",
     "直接回复消息，Enter 发送…": "Reply directly, press Enter to send…",
     "在灵动岛回复消息": "Reply message in Island",
-    "发送回复失败": "Failed to send reply"
+    "发送回复失败": "Failed to send reply",
+    "当前任务暂不支持直接回复": "Direct reply is not supported for this task",
+    "回答": "Answer",
+    "或输入自定义回答，Enter 发送…": "Or type a custom answer, press Enter to send…",
+    "直接输入回答，Enter 发送…": "Type an answer, press Enter to send…",
+    "发送回答": "Send Answer"
   },
   "ja": {
     "\r\n终端已退出{p0}": "\r\nターミナルが終了しました{p0}",
@@ -1687,7 +1692,12 @@ export const DICTS: Record<Exclude<LocaleCode, "zh-CN">, Record<string, string>>
     "直接在灵动岛回复": "アイランドから直接返信",
     "直接回复消息，Enter 发送…": "直接返信、Enter で送信…",
     "在灵动岛回复消息": "アイランドでメッセージを返信",
-    "发送回复失败": "返信の送信に失敗しました"
+    "发送回复失败": "返信の送信に失敗しました",
+    "当前任务暂不支持直接回复": "このタスクは直接返信に対応していません",
+    "回答": "回答",
+    "或输入自定义回答，Enter 发送…": "または自由回答を入力、Enter で送信…",
+    "直接输入回答，Enter 发送…": "回答を入力、Enter で送信…",
+    "发送回答": "回答を送信"
   },
   "ko": {
     "\r\n终端已退出{p0}": "\r\n터미널이 종료되었습니다{p0}",
@@ -2531,7 +2541,12 @@ export const DICTS: Record<Exclude<LocaleCode, "zh-CN">, Record<string, string>>
     "直接在灵动岛回复": "아일랜드에서 바로 답장",
     "直接回复消息，Enter 发送…": "바로 답장 입력, Enter로 전송…",
     "在灵动岛回复消息": "아일랜드에서 메시지 답장",
-    "发送回复失败": "답장 전송에 실패했습니다"
+    "发送回复失败": "답장 전송에 실패했습니다",
+    "当前任务暂不支持直接回复": "이 작업은 직접 답장을 지원하지 않습니다",
+    "回答": "답변",
+    "或输入自定义回答，Enter 发送…": "또는 직접 답변 입력, Enter로 전송…",
+    "直接输入回答，Enter 发送…": "답변 입력, Enter로 전송…",
+    "发送回答": "답변 전송"
   },
   "zh-TW": {
     "\r\n终端已退出{p0}": "\r\n終端機已結束{p0}",
@@ -3375,6 +3390,11 @@ export const DICTS: Record<Exclude<LocaleCode, "zh-CN">, Record<string, string>>
     "直接在灵动岛回复": "直接在靈動島回覆",
     "直接回复消息，Enter 发送…": "直接回覆訊息，Enter 傳送…",
     "在灵动岛回复消息": "在靈動島回覆訊息",
-    "发送回复失败": "傳送回覆失敗"
+    "发送回复失败": "傳送回覆失敗",
+    "当前任务暂不支持直接回复": "目前任務暫不支援直接回覆",
+    "回答": "回答",
+    "或输入自定义回答，Enter 发送…": "或輸入自訂回答，Enter 傳送…",
+    "直接输入回答，Enter 发送…": "直接輸入回答，Enter 傳送…",
+    "发送回答": "傳送回答"
   }
 };

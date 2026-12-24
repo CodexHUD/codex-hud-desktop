@@ -6802,6 +6802,65 @@ button.agent-switch[aria-checked="true"] > span {
   border-color: rgba(155, 200, 255, 0.72);
 }
 
+/* 灵动岛 Agent 提问审批内联回答区 */
+.island-question-wrap {
+  position: relative;
+  z-index: 2;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 0.5px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.island-question-block {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.island-question-prompt {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.9);
+  line-height: 1.4;
+}
+
+.island-question-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.island-question-opt {
+  padding: 4px 9px;
+  border-radius: 7px;
+  border: 0.5px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(255, 255, 255, 0.86);
+  font-size: 11px;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.island-question-opt:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.island-question-opt.is-active {
+  background: rgba(75, 139, 255, 0.24);
+  border-color: rgba(120, 176, 255, 0.65);
+  color: #ffffff;
+}
+
+.island-question-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
 /* 灵动岛底部栏（对齐 QuotaView 紧凑间距） */
 .island-footer {
   display: flex;

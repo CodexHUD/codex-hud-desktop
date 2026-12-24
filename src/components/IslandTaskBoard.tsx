@@ -32,6 +32,8 @@ export interface IslandTaskItem {
   id: string;
   session: Session;
   isNativeExternal?: boolean;
+  nativeCwd?: string;
+  nativeSessionId?: string;
   agentInfo?: AgentInfo;
   workspaceName: string;
   visualState: ActivityVisualState;
@@ -206,6 +208,8 @@ export function buildIslandTasks(params: {
       id: nt.id,
       session: pseudoSession,
       isNativeExternal: true,
+      nativeCwd: nt.cwd,
+      nativeSessionId: nt.nativeSessionId ?? nt.id.split(":").slice(2).join(":"),
       agentInfo,
       workspaceName: nt.detail ?? "",
       visualState,
@@ -259,8 +263,10 @@ export function IslandTaskList({
   renderMark,
   onOpenSession,
   onDecideApproval,
+  onAnswerApproval,
   onDismissTask,
   onReplySession,
+  onReplyNative,
   onReplyFocusChange,
   collectingIds,
   collectingActive = false,
@@ -275,8 +281,13 @@ export function IslandTaskList({
   renderMark: (agentId: AgentId, info?: AgentInfo) => ReactNode;
   onOpenSession: (sessionId: string) => void;
   onDecideApproval: (approvalId: string, decision: "accept" | "decline") => Promise<void>;
+  onAnswerApproval?: (
+    approvalId: string,
+    answers: Record<string, string[]>,
+  ) => Promise<void>;
   onDismissTask: (sessionId: string) => void;
   onReplySession?: (sessionId: string, text: string) => Promise<void>;
+  onReplyNative?: (task: IslandTaskItem, text: string) => Promise<void>;
   onReplyFocusChange?: (active: boolean) => void;
   collectingIds?: ReadonlySet<string>;
   collectingActive?: boolean;
@@ -292,6 +303,9 @@ export function IslandTaskList({
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
   const [replySendingId, setReplySendingId] = useState<string | null>(null);
   const [replyError, setReplyError] = useState<{ id: string; message: string } | null>(null);
+  const [questionDrafts, setQuestionDrafts] = useState<
+    Record<string, Record<string, { selected: string[]; custom: string }>>
+  >({});
   const replyInputRef = useRef<HTMLInputElement | null>(null);
   const cardRefs = useRef<Map<string, HTMLDivElement>>(new Map());
   const [collectVectors, setCollectVectors] = useState<
@@ -310,18 +324,24 @@ export function IslandTaskList({
     if (!replyOpenId) return;
     const timer = window.setTimeout(() => {
       replyInputRef.current?.focus();
-    }, 30);
+    }, 60);
     return () => window.clearTimeout(timer);
   }, [replyOpenId]);
 
   const handleReplySubmit = async (task: IslandTaskItem) => {
-    if (!onReplySession || replySendingId) return;
+    if (replySendingId) return;
     const draft = (replyDrafts[task.id] ?? "").trim();
     if (!draft) return;
     setReplySendingId(task.id);
     setReplyError(null);
     try {
-      await onReplySession(task.session.id, draft);
+      if (task.isNativeExternal) {
+        if (!onReplyNative) throw new Error(t("当前任务暂不支持直接回复"));
+        await onReplyNative(task, draft);
+      } else {
+        if (!onReplySession) throw new Error(t("当前任务暂不支持直接回复"));
+        await onReplySession(task.session.id, draft);
+      }
       setReplyDrafts((prev) => {
         const next = { ...prev };
         delete next[task.id];
@@ -336,6 +356,41 @@ export function IslandTaskList({
       });
     } finally {
       setReplySendingId(null);
+    }
+  };
+
+  const handleQuestionSubmit = async (task: IslandTaskItem) => {
+    const approval = task.approval;
+    if (!approval?.questions?.length || !onAnswerApproval || busyApprovalId) return;
+    const perApproval = questionDrafts[approval.id] ?? {};
+    const answers: Record<string, string[]> = {};
+    for (const q of approval.questions) {
+      const entry = perApproval[q.id];
+      const custom = entry?.custom?.trim();
+      if (custom) {
+        answers[q.id] = [custom];
+      } else if (entry?.selected?.length) {
+        answers[q.id] = entry.selected;
+      }
+    }
+    if (Object.keys(answers).length === 0) return;
+    setBusyApprovalId(approval.id);
+    setReplyError(null);
+    try {
+      await onAnswerApproval(approval.id, answers);
+      setQuestionDrafts((prev) => {
+        const next = { ...prev };
+        delete next[approval.id];
+        return next;
+      });
+      onReplyFocusChange?.(false);
+    } catch (error) {
+      setReplyError({
+        id: task.id,
+        message: error instanceof Error ? error.message : t("发送回复失败"),
+      });
+    } finally {
+      setBusyApprovalId(null);
     }
   };
 
@@ -401,13 +456,15 @@ export function IslandTaskList({
         const hasApproval = Boolean(task.approval);
         const isSimpleApproval =
           hasApproval && (!task.approval?.questions || task.approval.questions.length === 0);
+        const hasQuestionApproval = Boolean(
+          hasApproval && task.approval?.questions && task.approval.questions.length > 0,
+        );
         const isBusy = Boolean(task.approval && busyApprovalId === task.approval.id);
         const isHovered = hoveredId === task.id;
         const canQuickReply = Boolean(
-          onReplySession &&
-            !task.isNativeExternal &&
-            !hasApproval &&
-            (task.visualState === "completed" || task.visualState === "error"),
+          !hasApproval &&
+            (task.visualState === "completed" || task.visualState === "error") &&
+            (task.isNativeExternal ? Boolean(onReplyNative) : Boolean(onReplySession)),
         );
         const showReplyBar =
           canQuickReply && (replyOpenId === task.id || isSelected);
@@ -595,17 +652,121 @@ export function IslandTaskList({
                       type="button"
                       className="island-approve-btn"
                       onClick={() => {
-              if (!task.isNativeExternal) {
-                onOpenSession(task.session.id);
-              }
-            }}
+                        setSelectedId(task.id);
+                        if (!onAnswerApproval && !task.isNativeExternal) {
+                          onOpenSession(task.session.id);
+                        }
+                      }}
                     >
-                      {t("去回答")}
+                      {onAnswerApproval ? t("回答") : t("去回答")}
                     </button>
                   )}
                 </div>
               )}
             </div>
+
+            {/* Agent 提问审批：对照 agent-hud-open 直接在灵动岛内选择或输入回答 */}
+            {hasQuestionApproval && task.approval && onAnswerApproval && isSelected && (
+              <div
+                className="island-question-wrap"
+                onClick={(e) => e.stopPropagation()}
+                onMouseDown={(e) => e.stopPropagation()}
+              >
+                {task.approval.questions!.map((q) => {
+                  const cur = questionDrafts[task.approval!.id]?.[q.id] ?? {
+                    selected: [],
+                    custom: "",
+                  };
+                  return (
+                    <div key={q.id} className="island-question-block">
+                      <div className="island-question-prompt">{q.prompt}</div>
+                      {q.options && q.options.length > 0 && (
+                        <div className="island-question-options">
+                          {q.options.map((opt) => {
+                            const active = cur.selected.includes(opt) && !cur.custom.trim();
+                            return (
+                              <button
+                                key={opt}
+                                type="button"
+                                disabled={isBusy}
+                                className={`island-question-opt ${active ? "is-active" : ""}`}
+                                onClick={() => {
+                                  setQuestionDrafts((prev) => ({
+                                    ...prev,
+                                    [task.approval!.id]: {
+                                      ...(prev[task.approval!.id] ?? {}),
+                                      [q.id]: { selected: [opt], custom: "" },
+                                    },
+                                  }));
+                                }}
+                              >
+                                {opt}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                      <input
+                        type="text"
+                        className="island-reply-input"
+                        disabled={isBusy}
+                        value={cur.custom}
+                        placeholder={
+                          q.options && q.options.length > 0
+                            ? t("或输入自定义回答，Enter 发送…")
+                            : t("直接输入回答，Enter 发送…")
+                        }
+                        aria-label={q.prompt}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setQuestionDrafts((prev) => ({
+                            ...prev,
+                            [task.approval!.id]: {
+                              ...(prev[task.approval!.id] ?? {}),
+                              [q.id]: { selected: [], custom: val },
+                            },
+                          }));
+                        }}
+                        onKeyDown={(e) => {
+                          if (
+                            e.key === "Enter" &&
+                            !e.shiftKey &&
+                            !e.nativeEvent.isComposing
+                          ) {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            void handleQuestionSubmit(task);
+                          }
+                        }}
+                      />
+                    </div>
+                  );
+                })}
+                <div className="island-question-actions">
+                  <button
+                    type="button"
+                    className="island-decline-btn"
+                    disabled={isBusy}
+                    onClick={(e) => void handleDecision(e, "decline")}
+                  >
+                    {t("取消")}
+                  </button>
+                  <button
+                    type="button"
+                    className="island-reply-send"
+                    disabled={isBusy}
+                    onClick={() => void handleQuestionSubmit(task)}
+                  >
+                    {isBusy ? t("发送中…") : t("发送回答")}
+                  </button>
+                </div>
+                {replyError?.id === task.id && (
+                  <div className="island-reply-error" role="alert">
+                    {replyError.message}
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* 快捷回复输入条：任务完成或出错时可直接留在灵动岛继续发消息 */}
             {showReplyBar && (

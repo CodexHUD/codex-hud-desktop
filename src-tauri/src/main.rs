@@ -1165,18 +1165,143 @@ fn island_size(
     Ok(layout)
 }
 
+#[derive(Default)]
+struct IslandTextFocus {
+    lease_id: Mutex<Option<String>>,
+    #[cfg(target_os = "macos")]
+    previous_pid: Mutex<Option<i32>>,
+}
+
+#[cfg(target_os = "macos")]
+mod macos_focus {
+    use std::ffi::{c_char, c_void};
+
+    #[link(name = "objc")]
+    extern "C" {
+        fn objc_getClass(name: *const c_char) -> *mut c_void;
+        fn sel_registerName(name: *const c_char) -> *mut c_void;
+        fn objc_msgSend();
+    }
+
+    unsafe fn msg0_ptr(obj: *mut c_void, sel: *mut c_void) -> *mut c_void {
+        let f: unsafe extern "C" fn(*mut c_void, *mut c_void) -> *mut c_void =
+            std::mem::transmute(objc_msgSend as *const ());
+        f(obj, sel)
+    }
+
+    unsafe fn msg0_i32(obj: *mut c_void, sel: *mut c_void) -> i32 {
+        let f: unsafe extern "C" fn(*mut c_void, *mut c_void) -> i32 =
+            std::mem::transmute(objc_msgSend as *const ());
+        f(obj, sel)
+    }
+
+    unsafe fn msg1_bool(obj: *mut c_void, sel: *mut c_void, arg: bool) {
+        let f: unsafe extern "C" fn(*mut c_void, *mut c_void, bool) =
+            std::mem::transmute(objc_msgSend as *const ());
+        f(obj, sel, arg);
+    }
+
+    unsafe fn msg1_i32_ptr(obj: *mut c_void, sel: *mut c_void, arg: i32) -> *mut c_void {
+        let f: unsafe extern "C" fn(*mut c_void, *mut c_void, i32) -> *mut c_void =
+            std::mem::transmute(objc_msgSend as *const ());
+        f(obj, sel, arg)
+    }
+
+    unsafe fn msg1_usize_bool(obj: *mut c_void, sel: *mut c_void, arg: usize) -> bool {
+        let f: unsafe extern "C" fn(*mut c_void, *mut c_void, usize) -> bool =
+            std::mem::transmute(objc_msgSend as *const ());
+        f(obj, sel, arg)
+    }
+
+    /// 获取当前前台应用 PID（若为其他应用则返回 Some(pid)）
+    pub unsafe fn frontmost_other_pid() -> Option<i32> {
+        let ws_cls = objc_getClass(b"NSWorkspace\0".as_ptr() as *const c_char);
+        if ws_cls.is_null() {
+            return None;
+        }
+        let ws = msg0_ptr(ws_cls, sel_registerName(b"sharedWorkspace\0".as_ptr() as *const c_char));
+        if ws.is_null() {
+            return None;
+        }
+        let app = msg0_ptr(ws, sel_registerName(b"frontmostApplication\0".as_ptr() as *const c_char));
+        if app.is_null() {
+            return None;
+        }
+        let pid = msg0_i32(app, sel_registerName(b"processIdentifier\0".as_ptr() as *const c_char));
+        let self_pid = std::process::id() as i32;
+        if pid > 0 && pid != self_pid {
+            Some(pid)
+        } else {
+            None
+        }
+    }
+
+    /// 激活当前应用以便普通 NSWindow 灵动岛接收键盘与中文输入法事件（参考 agent-hud-open）
+    pub unsafe fn activate_app() {
+        let app_cls = objc_getClass(b"NSApplication\0".as_ptr() as *const c_char);
+        if app_cls.is_null() {
+            return;
+        }
+        let app = msg0_ptr(app_cls, sel_registerName(b"sharedApplication\0".as_ptr() as *const c_char));
+        if !app.is_null() {
+            msg1_bool(
+                app,
+                sel_registerName(b"activateIgnoringOtherApps:\0".as_ptr() as *const c_char),
+                true,
+            );
+        }
+    }
+
+    /// 释放键盘焦点后，将前台激活态归还给之前的应用
+    pub unsafe fn restore_frontmost_pid(pid: i32) {
+        let cls = objc_getClass(b"NSRunningApplication\0".as_ptr() as *const c_char);
+        if cls.is_null() {
+            return;
+        }
+        let app = msg1_i32_ptr(
+            cls,
+            sel_registerName(b"runningApplicationWithProcessIdentifier:\0".as_ptr() as *const c_char),
+            pid,
+        );
+        if !app.is_null() {
+            let _ = msg1_usize_bool(
+                app,
+                sel_registerName(b"activateWithOptions:\0".as_ptr() as *const c_char),
+                0,
+            );
+        }
+    }
+}
+
 #[tauri::command]
-fn island_text_focus(window: WebviewWindow, active: bool) -> Result<(), String> {
+fn island_text_focus(
+    window: WebviewWindow,
+    focus_state: State<'_, IslandTextFocus>,
+    active: bool,
+    lease_id: Option<String>,
+) -> Result<(), String> {
     if window.label() != "island" {
         return Err("Island window required".into());
     }
+    let lease = lease_id.unwrap_or_else(|| "default".into());
     if active {
         if !window.is_visible().unwrap_or(false) {
             return Err("A hidden island cannot obtain keyboard focus".into());
         }
+        if let Ok(mut current) = focus_state.lease_id.lock() {
+            *current = Some(lease);
+        }
         window.set_focusable(true).map_err(|e| e.to_string())?;
         #[cfg(target_os = "macos")]
         {
+            let prev_pid = unsafe { macos_focus::frontmost_other_pid() };
+            if let Some(pid) = prev_pid {
+                if let Ok(mut slot) = focus_state.previous_pid.lock() {
+                    if slot.is_none() {
+                        *slot = Some(pid);
+                    }
+                }
+            }
             let win = window.clone();
             let _ = window.run_on_main_thread(move || {
                 use objc2_app_kit::NSWindow;
@@ -1184,6 +1309,7 @@ fn island_text_focus(window: WebviewWindow, active: bool) -> Result<(), String> 
                     if !ptr.is_null() {
                         let native = unsafe { &*ptr.cast::<NSWindow>() };
                         native.makeKeyAndOrderFront(None);
+                        unsafe { macos_focus::activate_app() };
                     }
                 }
             });
@@ -1192,16 +1318,39 @@ fn island_text_focus(window: WebviewWindow, active: bool) -> Result<(), String> 
         return Ok(());
     }
 
+    if let Ok(mut current) = focus_state.lease_id.lock() {
+        if current.as_deref() != Some(lease.as_str()) && lease != "force" {
+            return Ok(());
+        }
+        *current = None;
+    }
+
     #[cfg(target_os = "macos")]
     {
+        let restore_pid = focus_state
+            .previous_pid
+            .lock()
+            .ok()
+            .and_then(|mut slot| slot.take());
         let win = window.clone();
         let _ = window.run_on_main_thread(move || {
             use objc2_app_kit::NSWindow;
+            let mut was_key = false;
             if let Ok(ptr) = win.ns_window() {
                 if !ptr.is_null() {
                     let native = unsafe { &*ptr.cast::<NSWindow>() };
-                    if native.isKeyWindow() {
+                    was_key = native.isKeyWindow();
+                    if was_key {
                         native.resignKeyWindow();
+                    }
+                }
+            }
+            if was_key {
+                if let Some(pid) = restore_pid {
+                    // 仅当本应用仍在最前台时才归还，避免覆盖用户主动切换的目标应用
+                    let other_front = unsafe { macos_focus::frontmost_other_pid() };
+                    if other_front.is_none() {
+                        unsafe { macos_focus::restore_frontmost_pid(pid) };
                     }
                 }
             }
@@ -1976,6 +2125,7 @@ fn main() {
                 Arc::clone(&stop),
             );
             app.manage(IslandTracker { bounds, stop });
+            app.manage(IslandTextFocus::default());
             if !island_only {
                 if let Some(window) = app.get_webview_window("main") {
                     window.show()?;
