@@ -837,6 +837,7 @@ function Island() {
   const prevPopupActiveRef = useRef(false);
   const draggingRef = useRef(false);
   const hoveringRef = useRef(false);
+  const orbHoverRef = useRef(false);
   const replyFocusedRef = useRef(false);
   const pinnedRef = useRef(false);
   const { textFocused, releaseFocus } = useIslandTextFocus(expanded);
@@ -1238,15 +1239,16 @@ function Island() {
 
   const panelWidth = 540;
   const stripWidth =
-    48 +
+    60 +
     compactCards.reduce(
-      (width, { quota, balance }) => width + (quota || balance ? 65 : 26),
+      (width, { quota, balance }) =>
+        width + (balance ? 96 : quota ? 64 : 28),
       0,
     ) +
-    (moreAgents ? 35 : 0) +
+    (moreAgents ? 34 : 0) +
     (latestReset ? 44 : 0) +
-    (hasApprovals ? 26 : 0) +
-    (hasRunningOrb ? 44 : 0);
+    (hasApprovals ? 28 : 0) +
+    44;
 
   const scheduleOpen = useCallback(() => {
     if (draggingRef.current || Date.now() < suppressUntil.current) return;
@@ -1396,6 +1398,7 @@ function Island() {
       nativeHoverSeen.current = true;
       if (draggingRef.current) return;
       if (event.payload) {
+        if (orbHoverRef.current) return;
         scheduleOpen();
       } else {
         scheduleClose(160);
@@ -1783,15 +1786,16 @@ function Island() {
       } ${expanded ? "is-expanded" : "is-compact"} ${dragging ? "is-dragging" : ""}`}
       style={{ paddingTop: edge === "top" ? topInset : 0 }}
       onMouseDown={handleIslandMouseDown}
-      onMouseEnter={() => {
-        if (!nativeHoverSeen.current) scheduleOpen();
-      }}
       onMouseLeave={() => {
         if (!nativeHoverSeen.current) scheduleClose(160);
       }}
     >
       <div
         ref={wrapRef}
+        onMouseEnter={() => {
+          orbHoverRef.current = false;
+          if (!nativeHoverSeen.current) scheduleOpen();
+        }}
         className={`island-notch-wrap ${isGlass ? "is-glass" : ""} ${
           topNotchAttached ? "is-top-attached" : ""
         } ${expanded ? "is-expanded" : "is-compact"} ${
@@ -1887,7 +1891,7 @@ function Island() {
 
         <div className="island-content">
           {!expanded ? (
-            /* 收起态：去除左侧运行 Logo；中间 Agent Logo 行；有任务在跑时右侧独立液态玻璃运行 Logo */
+            /* 收起态灵动岛本体：纯 Agent 额度胶囊（运行 Logo 已独立移至灵动岛组件外右侧） */
             <div className="island-row">
               {renderAgentLogoStrip(false)}
               {pending && (
@@ -1901,37 +1905,6 @@ function Island() {
                   }}
                 >
                   {state.approvals.length}
-                </button>
-              )}
-              {hasRunningOrb && (
-                <button
-                  type="button"
-                  className="island-floating-orb-btn"
-                  title={t("点击快速回复当前任务")}
-                  aria-label={t("点击快速回复当前任务")}
-                  onPointerDown={(e) => e.stopPropagation()}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    const target = allTasks[0];
-                    if (target) {
-                      void openQuickComposer(target).then((ok) => {
-                        if (!ok) {
-                          setIslandView("tasks");
-                          setExpanded(true);
-                        }
-                      });
-                    } else {
-                      setIslandView("tasks");
-                      setExpanded(true);
-                    }
-                  }}
-                >
-                  <ActivityOrb
-                    state={leadingOrbState}
-                    size={22}
-                    playback
-                    reduceMotion={islandPrefs.reduceMotion}
-                  />
                 </button>
               )}
             </div>
@@ -2319,6 +2292,48 @@ function Island() {
           )}
         </div>
       </div>
+
+      {/* 独立于灵动岛本体之外的右侧运行 Logo：纯球无外框、与灵动岛等高（34px），悬停不触发展开，点击直接弹出独立快速回复小窗 */}
+      {!expanded && (
+        <div
+          className="island-external-orb-wrap"
+          onMouseEnter={(e) => {
+            e.stopPropagation();
+            orbHoverRef.current = true;
+          }}
+          onMouseLeave={(e) => {
+            e.stopPropagation();
+            orbHoverRef.current = false;
+          }}
+          onMouseDown={(e) => e.stopPropagation()}
+        >
+          <button
+            type="button"
+            className={`island-floating-orb-btn is-state-${leadingOrbState}`}
+            title={
+              allTasks[0]
+                ? `${t("点击快速回复当前任务")} · ${allTasks[0].session.title}`
+                : t("点击快速回复当前任务")
+            }
+            aria-label={t("点击快速回复当前任务")}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              const target = allTasks[0];
+              if (target) {
+                void openQuickComposer(target);
+              }
+            }}
+          >
+            <ActivityOrb
+              state={leadingOrbState}
+              size={34}
+              playback={leadingOrbState !== "standby"}
+              reduceMotion={islandPrefs.reduceMotion}
+            />
+          </button>
+        </div>
+      )}
     </main>
   );
 }

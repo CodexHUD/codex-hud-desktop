@@ -1099,11 +1099,16 @@ fn spawn_island_hover_tracker(
                 continue;
             }
             if let Ok(cursor) = app.cursor_position() {
-                // 展开态四周留少量缓冲，避免鼠标贴近边缘或圆角微颤导致抖动闪烁
+                // 展开态四周留少量缓冲；收起态排除右侧外部独立运行 Logo 区域（42pt），避免鼠标移到运行球时误触展开灵动岛
                 let pad_x = (if snapshot.expanded { 10.0 } else { 4.0 }) * snapshot.scale;
                 let pad_y = (if snapshot.expanded { 12.0 } else { 5.0 }) * snapshot.scale;
+                let right_exclude = if snapshot.expanded {
+                    0.0
+                } else {
+                    42.0 * snapshot.scale
+                };
                 let inside = cursor.x >= snapshot.left - pad_x
-                    && cursor.x <= snapshot.left + snapshot.width + pad_x
+                    && cursor.x <= snapshot.left + snapshot.width - right_exclude + pad_x
                     && cursor.y >= snapshot.top - pad_y
                     && cursor.y <= snapshot.top + snapshot.height + pad_y;
                 if last_inside != Some(inside) {
@@ -1319,7 +1324,7 @@ fn open_island_composer(
         .inner_size(COMPOSER_W, COMPOSER_H)
         .decorations(false)
         .transparent(true)
-        .shadow(true)
+        .shadow(false)
         .resizable(false)
         .always_on_top(true)
         .skip_taskbar(true)

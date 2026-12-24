@@ -3233,6 +3233,27 @@ button.agent-switch[aria-checked="true"] > span {
   user-select: none;
 }
 
+.island-shell.is-compact {
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.island-shell.is-compact .island-notch-wrap {
+  width: auto;
+  flex: 0 1 auto;
+  height: 100%;
+}
+
+.island-external-orb-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  height: 100%;
+}
+
 .island-notch-wrap {
   position: relative;
   width: 100%;
@@ -3284,24 +3305,29 @@ button.agent-switch[aria-checked="true"] > span {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  gap: 8px;
   flex: 0 0 34px;
   width: 100%;
-  padding: 0 10px;
+  padding: 0 22px;
   font-size: 11px;
+  box-sizing: border-box;
 }
 
 .island-agent {
   position: relative;
-  display: grid;
-  place-items: center;
-  flex: 0 0 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  line-height: 1;
+  flex: none;
 }
 
 .island-agent .mark.ring {
   width: 21px;
   height: 21px;
   padding: 1.5px;
+  flex: none;
 }
 
 .island-agent .status {
@@ -6707,34 +6733,23 @@ button.agent-switch[aria-checked="true"] > span {
   color: #ffb4b0;
 }
 
-/* 灵动岛右侧独立液态玻璃运行 Logo 圆球按钮 */
+/* 灵动岛右侧外部独立运行 Logo（纯净无外框，与灵动岛等高 34px，随状态自动切换动效） */
 .island-floating-orb-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
+  width: 34px;
+  height: 34px;
   min-width: 0;
   min-height: 0;
   padding: 0;
-  margin-left: 6px;
   border-radius: 999px;
-  border: 0.75px solid rgba(255, 255, 255, 0.34);
-  background: linear-gradient(
-    145deg,
-    rgba(255, 255, 255, 0.22) 0%,
-    rgba(255, 255, 255, 0.06) 52%,
-    rgba(120, 190, 255, 0.14) 100%
-  );
-  backdrop-filter: blur(18px) saturate(180%);
-  -webkit-backdrop-filter: blur(18px) saturate(180%);
-  box-shadow:
-    inset 0 1px 0.5px rgba(255, 255, 255, 0.45),
-    inset 0 -1px 2px rgba(0, 0, 0, 0.25),
-    0 4px 14px rgba(0, 0, 0, 0.36);
+  border: none;
+  background: transparent;
+  box-shadow: none;
   cursor: pointer;
   flex: none;
-  transition: transform 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+  transition: transform 140ms ease, filter 180ms ease;
 }
 
 .island-floating-orb-btn.is-header {
@@ -6744,18 +6759,15 @@ button.agent-switch[aria-checked="true"] > span {
 }
 
 .island-floating-orb-btn:hover {
-  transform: scale(1.07);
-  border-color: rgba(168, 218, 255, 0.72);
-  box-shadow:
-    inset 0 1px 1px rgba(255, 255, 255, 0.6),
-    0 4px 16px rgba(72, 168, 255, 0.38);
+  transform: scale(1.06);
+  filter: brightness(1.08);
 }
 
 .island-floating-orb-btn:active {
   transform: scale(0.95);
 }
 
-/* 独立窗口的液态玻璃（Liquid Glass）快速回复消息小弹窗 */
+/* 独立窗口的液态玻璃（Liquid Glass）快速回复消息小弹窗：零缝隙贴合原生 20pt 折射圆角，彻底消除毛边 */
 html.is-island-composer,
 body.is-island-composer {
   background: transparent !important;
@@ -6767,28 +6779,26 @@ body.is-island-composer {
 .liquid-composer-root {
   width: 100vw;
   height: 100vh;
-  padding: 4px;
+  padding: 0;
+  margin: 0;
   box-sizing: border-box;
   display: flex;
+  overflow: hidden;
+  border-radius: 20px;
 }
 
 .liquid-composer-card {
   width: 100%;
   height: 100%;
-  border-radius: 18px;
-  border: 0.75px solid rgba(255, 255, 255, 0.32);
+  border-radius: 20px;
+  border: 0;
   background: linear-gradient(
     180deg,
-    rgba(24, 30, 44, 0.72) 0%,
-    rgba(16, 22, 34, 0.54) 55%,
-    rgba(14, 18, 28, 0.44) 100%
+    rgba(16, 24, 38, 0.42) 0%,
+    rgba(12, 18, 30, 0.28) 55%,
+    rgba(10, 14, 24, 0.22) 100%
   );
-  backdrop-filter: blur(28px) saturate(185%);
-  -webkit-backdrop-filter: blur(28px) saturate(185%);
-  box-shadow:
-    inset 0 1px 0.5px rgba(255, 255, 255, 0.38),
-    inset 0 -0.5px 0 rgba(255, 255, 255, 0.14),
-    0 16px 38px rgba(0, 0, 0, 0.42);
+  box-shadow: inset 0 1px 0.5px rgba(255, 255, 255, 0.26);
   display: flex;
   flex-direction: column;
   overflow: hidden;
