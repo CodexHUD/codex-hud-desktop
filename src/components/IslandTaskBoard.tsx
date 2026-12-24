@@ -216,6 +216,9 @@ export function buildIslandTasks(params: {
       status: isActive ? "running" : nt.status === "failed" ? "failed" : "idle",
       updatedAt: nt.updatedAt,
     };
+    const nativeProjectName = nt.cwd
+      ? nt.cwd.trim().replace(/[\\/]+$/, "").split(/[\\/]/).filter(Boolean).pop() ?? ""
+      : "";
     items.push({
       id: nt.id,
       session: pseudoSession,
@@ -223,7 +226,7 @@ export function buildIslandTasks(params: {
       nativeCwd: nt.cwd,
       nativeSessionId: nt.nativeSessionId ?? nt.id.split(":").slice(2).join(":"),
       agentInfo,
-      workspaceName: nt.detail ?? "",
+      workspaceName: nativeProjectName,
       visualState,
       statusLabel,
       detailText: nt.detail || agentOf(nt.agent).name,
