@@ -6273,7 +6273,7 @@ button.agent-switch[aria-checked="true"] > span {
 }
 
 .island-task-list.has-composer {
-  min-height: 176px;
+  min-height: 156px;
 }
 
 .island-task-empty {
@@ -6524,22 +6524,26 @@ button.agent-switch[aria-checked="true"] > span {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 16px;
-  height: 16px;
-  min-height: 16px;
+  width: 22px;
+  height: 22px;
+  min-width: 0;
+  min-height: 0;
   padding: 0;
-  border-radius: 5px;
-  border: none;
-  background: rgba(255, 255, 255, 0.12);
-  color: rgba(255, 255, 255, 0.85);
-  font-size: 12px;
+  border-radius: 7px;
+  border: 0.5px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(255, 255, 255, 0.65);
+  font-size: 13px;
   line-height: 1;
   cursor: pointer;
+  flex: none;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
 }
 
 .island-task-clear-btn:hover {
-  background: rgba(255, 255, 255, 0.22);
-  color: #ffffff;
+  background: rgba(255, 98, 89, 0.22);
+  border-color: rgba(255, 98, 89, 0.42);
+  color: #ffb8b3;
 }
 
 .island-task-status-line {
@@ -6699,72 +6703,85 @@ button.agent-switch[aria-checked="true"] > span {
   color: #ffb4b0;
 }
 
-/* 灵动岛任务卡片快捷消息按钮与浮层小弹窗 */
+/* 灵动岛任务卡片右侧独立操作区 + 独立悬浮精致消息小弹窗 */
+.island-task-side {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  padding-left: 8px;
+  margin-left: 2px;
+  border-left: 0.5px solid rgba(255, 255, 255, 0.1);
+}
+
 .island-task-msg-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 21px;
-  height: 21px;
+  width: 22px;
+  height: 22px;
+  min-width: 0;
+  min-height: 0;
   padding: 0;
-  border-radius: 6px;
-  border: 0.5px solid rgba(145, 192, 255, 0.26);
-  background: rgba(120, 174, 255, 0.12);
-  color: rgba(196, 222, 255, 0.92);
+  border-radius: 7px;
+  border: 0.5px solid rgba(130, 185, 255, 0.3);
+  background: rgba(108, 168, 255, 0.14);
+  color: rgba(206, 228, 255, 0.94);
   cursor: pointer;
   flex: none;
   transition: background 120ms ease, border-color 120ms ease, transform 100ms ease;
 }
 
 .island-task-msg-btn:hover {
-  background: rgba(120, 174, 255, 0.26);
-  border-color: rgba(155, 204, 255, 0.55);
+  background: rgba(108, 168, 255, 0.3);
+  border-color: rgba(155, 206, 255, 0.62);
   color: #ffffff;
 }
 
 .island-task-msg-btn:active {
-  transform: scale(0.94);
+  transform: scale(0.93);
 }
 
-.island-composer-backdrop {
-  position: absolute;
+.island-composer-overlay {
+  position: fixed;
   inset: 0;
-  z-index: 40;
+  z-index: 999;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 6px;
-  border-radius: 12px;
-  background: rgba(6, 8, 14, 0.52);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  padding: 10px 14px;
+  background: rgba(8, 12, 20, 0.22);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  animation: islandSlowReveal 160ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-.island-composer-modal {
+.island-composer-popover {
   width: 100%;
-  max-width: 440px;
-  margin-top: 0;
-  padding: 10px 11px;
-  border-radius: 13px;
-  border: 0.5px solid rgba(255, 255, 255, 0.2);
-  background: rgba(18, 22, 30, 0.92);
+  max-width: 420px;
+  border-radius: 14px;
+  border: 0.5px solid rgba(255, 255, 255, 0.24);
+  background: linear-gradient(
+    180deg,
+    rgba(28, 36, 52, 0.94) 0%,
+    rgba(19, 24, 36, 0.96) 100%
+  );
+  backdrop-filter: blur(24px) saturate(160%);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
   box-shadow:
-    0 14px 36px rgba(0, 0, 0, 0.48),
-    inset 0 0.5px 0 rgba(255, 255, 255, 0.18);
+    0 18px 42px rgba(0, 0, 0, 0.45),
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.22);
+  overflow: hidden;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-}
-
-.island-shell.is-glass .island-composer-modal {
-  background: rgba(20, 26, 38, 0.84);
-  border-color: rgba(255, 255, 255, 0.26);
 }
 
 .island-composer-head {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
+  padding: 8px 10px 7px;
+  border-bottom: 0.5px solid rgba(255, 255, 255, 0.08);
   min-width: 0;
 }
 
@@ -6780,6 +6797,7 @@ button.agent-switch[aria-checked="true"] > span {
 .island-composer-agent .mark {
   width: 15px;
   height: 15px;
+  border-radius: 4px;
 }
 
 .island-composer-title {
@@ -6796,48 +6814,62 @@ button.agent-switch[aria-checked="true"] > span {
 .island-composer-close {
   width: 20px;
   height: 20px;
+  min-width: 0;
+  min-height: 0;
   border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: rgba(255, 255, 255, 0.6);
-  font-size: 14px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  color: rgba(255, 255, 255, 0.65);
+  font-size: 13px;
   line-height: 1;
+  padding: 0;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex: none;
+  transition: background 120ms ease, color 120ms ease;
 }
 
 .island-composer-close:hover {
-  background: rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.16);
   color: #ffffff;
+}
+
+.island-composer-body {
+  padding: 8px 10px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
 .island-composer-textarea {
   width: 100%;
-  min-height: 50px;
-  max-height: 110px;
+  min-height: 46px;
+  max-height: 96px;
   resize: none;
-  padding: 7px 9px;
-  border-radius: 9px;
-  border: 0.5px solid rgba(255, 255, 255, 0.16);
-  background: rgba(0, 0, 0, 0.32);
+  padding: 2px 2px;
+  border: 0 !important;
+  border-radius: 0;
+  background: transparent !important;
   color: rgba(255, 255, 255, 0.95);
   font-size: 12px;
-  line-height: 1.45;
+  line-height: 1.5;
   font-family: inherit;
-  outline: none;
+  outline: none !important;
+  box-shadow: none !important;
   box-sizing: border-box;
-  transition: border-color 120ms ease, background 120ms ease;
 }
 
 .island-composer-textarea::placeholder {
-  color: rgba(255, 255, 255, 0.42);
+  color: rgba(255, 255, 255, 0.38);
 }
 
-.island-composer-textarea:focus {
-  border-color: rgba(120, 176, 255, 0.65);
-  background: rgba(0, 0, 0, 0.44);
+.island-composer-textarea:focus,
+.island-composer-textarea:focus-visible {
+  border: 0 !important;
+  outline: none !important;
+  box-shadow: none !important;
 }
 
 .island-composer-attachments {
@@ -6850,19 +6882,19 @@ button.agent-switch[aria-checked="true"] > span {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  max-width: 168px;
+  max-width: 170px;
   padding: 2px 6px;
-  border-radius: 7px;
-  border: 0.5px solid rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+  border: 0.5px solid rgba(255, 255, 255, 0.14);
   background: rgba(255, 255, 255, 0.08);
   font-size: 10.5px;
   color: rgba(255, 255, 255, 0.88);
 }
 
 .island-composer-thumb {
-  width: 16px;
-  height: 16px;
-  border-radius: 4px;
+  width: 15px;
+  height: 15px;
+  border-radius: 999px;
   object-fit: cover;
   flex: none;
 }
@@ -6874,6 +6906,8 @@ button.agent-switch[aria-checked="true"] > span {
 }
 
 .island-composer-chip-del {
+  min-width: 0;
+  min-height: 0;
   border: 0;
   background: transparent;
   color: rgba(255, 255, 255, 0.55);
@@ -6892,48 +6926,67 @@ button.agent-switch[aria-checked="true"] > span {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  padding: 6px 10px 8px;
+  border-top: 0.5px solid rgba(255, 255, 255, 0.07);
+  background: rgba(255, 255, 255, 0.025);
 }
 
 .island-composer-attach-btn {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 25px;
-  padding: 0 8px;
-  border-radius: 7px;
-  border: 0.5px solid rgba(255, 255, 255, 0.16);
-  background: rgba(255, 255, 255, 0.07);
-  color: rgba(255, 255, 255, 0.84);
+  height: 24px;
+  min-width: 0;
+  min-height: 0;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 0.5px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(255, 255, 255, 0.82);
   font-size: 11px;
+  font-weight: 500;
   cursor: pointer;
-  transition: background 120ms ease, border-color 120ms ease;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
 }
 
 .island-composer-attach-btn:hover:not(:disabled) {
   background: rgba(255, 255, 255, 0.14);
   border-color: rgba(255, 255, 255, 0.28);
-}
-
-.island-composer-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.island-composer-cancel {
-  height: 25px;
-  padding: 0 9px;
-  border-radius: 7px;
-  border: 0.5px solid rgba(255, 255, 255, 0.14);
-  background: transparent;
-  color: rgba(255, 255, 255, 0.72);
-  font-size: 11px;
-  cursor: pointer;
-}
-
-.island-composer-cancel:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.08);
   color: #ffffff;
+}
+
+.island-composer-send-btn {
+  height: 24px;
+  min-width: 0;
+  min-height: 0;
+  padding: 0 13px;
+  border-radius: 999px;
+  border: 0.5px solid rgba(150, 198, 255, 0.48);
+  background: linear-gradient(180deg, #4f94ff 0%, #2d70eb 100%);
+  box-shadow:
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.32),
+    0 2px 8px rgba(45, 112, 235, 0.35);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  flex: none;
+  transition: filter 120ms ease, opacity 120ms ease, transform 100ms ease;
+}
+
+.island-composer-send-btn:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.island-composer-send-btn:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.island-composer-send-btn:disabled {
+  opacity: 0.38;
+  cursor: default;
+  box-shadow: none;
 }
 
 .island-reply-input {
@@ -6946,7 +6999,8 @@ button.agent-switch[aria-checked="true"] > span {
   background: rgba(0, 0, 0, 0.28);
   color: rgba(255, 255, 255, 0.94);
   font-size: 11.5px;
-  outline: none;
+  outline: none !important;
+  box-shadow: none !important;
   transition: border-color 120ms ease, background 120ms ease;
 }
 
@@ -6960,9 +7014,11 @@ button.agent-switch[aria-checked="true"] > span {
 }
 
 .island-reply-send {
-  height: 25px;
+  height: 24px;
+  min-width: 0;
+  min-height: 0;
   padding: 0 11px;
-  border-radius: 7px;
+  border-radius: 999px;
   border: 0.5px solid rgba(140, 185, 255, 0.42);
   background: linear-gradient(180deg, #4b8bff 0%, #2f6fe8 100%);
   color: #ffffff;
@@ -6987,7 +7043,6 @@ button.agent-switch[aria-checked="true"] > span {
   font-size: 10.5px;
   color: #ff9c95;
   line-height: 1.35;
-  padding-left: 2px;
   word-break: break-word;
 }
 

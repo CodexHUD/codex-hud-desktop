@@ -1,6 +1,7 @@
 import { t, useLocale } from "../i18n";
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
+import { createPortal } from "react-dom";
 import {
   useEffect,
   useLayoutEffect,
@@ -682,41 +683,6 @@ export function IslandTaskList({
                     </span>
                     <span className="island-task-sep" aria-hidden="true" />
                     <span className="island-task-duration">{task.durationLabel}</span>
-                    {canQuickReply && (
-                      <button
-                        type="button"
-                        className="island-task-msg-btn"
-                        title={t("发消息")}
-                        aria-label={t("发消息")}
-                        onPointerDown={(e) => e.stopPropagation()}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setSelectedId(task.id);
-                          setComposerError(null);
-                          setComposerTask(task);
-                        }}
-                      >
-                        <MessageBubbleIcon size={12} />
-                      </button>
-                    )}
-                    {isHovered && !isActive ? (
-                      <button
-                        type="button"
-                        className="island-task-clear-btn"
-                        title={t("隐藏此任务")}
-                        aria-label={t("隐藏此任务")}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onDismissTask(task.id);
-                        }}
-                      >
-                        ×
-                      </button>
-                    ) : (
-                      <span className="island-task-agent-icon">
-                        {renderMark(task.session.agent, task.agentInfo)}
-                      </span>
-                    )}
                   </div>
                 </div>
 
@@ -742,6 +708,50 @@ export function IslandTaskList({
                   )}
                 </div>
               </div>
+
+              {/* 右侧独立操作列：Agent 徽标 + 发消息按钮 + 隐藏按钮，与左侧两行信息完全分离 */}
+              {!hasApproval && (
+                <div
+                  className="island-task-side"
+                  onClick={(e) => e.stopPropagation()}
+                  onMouseDown={(e) => e.stopPropagation()}
+                >
+                  <span className="island-task-agent-icon">
+                    {renderMark(task.session.agent, task.agentInfo)}
+                  </span>
+                  {canQuickReply && (
+                    <button
+                      type="button"
+                      className="island-task-msg-btn"
+                      title={t("发消息")}
+                      aria-label={t("发消息")}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSelectedId(task.id);
+                        setComposerError(null);
+                        setComposerTask(task);
+                      }}
+                    >
+                      <MessageBubbleIcon size={12} />
+                    </button>
+                  )}
+                  {!isActive && (
+                    <button
+                      type="button"
+                      className="island-task-clear-btn"
+                      title={t("隐藏此任务")}
+                      aria-label={t("隐藏此任务")}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onDismissTask(task.id);
+                      }}
+                    >
+                      ×
+                    </button>
+                  )}
+                </div>
+              )}
 
               {/* 授权批准时，任务卡片右侧直接显示批准按钮 */}
               {hasApproval && task.approval && (
@@ -927,142 +937,137 @@ export function IslandTaskList({
         );
       })}
 
-      {/* 灵动岛快捷发消息浮层小弹窗：支持输入内容与上传/粘贴图片文件，发送后自动关闭 */}
-      {composerTask && (
-        <div
-          className="island-composer-backdrop"
-          onClick={(e) => {
-            e.stopPropagation();
-            if (!composerSending) closeComposer();
-          }}
-          onMouseDown={(e) => e.stopPropagation()}
-        >
+      {/* 独立悬浮的精致消息回复小弹窗（Portal 渲染于顶层，告别嵌套黑框，发送后自动消失） */}
+      {composerTask &&
+        typeof document !== "undefined" &&
+        createPortal(
           <div
-            className="island-composer-modal island-reply-wrap"
-            role="dialog"
-            aria-label={t("在灵动岛回复消息")}
-            onClick={(e) => e.stopPropagation()}
+            className="island-composer-overlay"
+            onClick={(e) => {
+              e.stopPropagation();
+              if (!composerSending) closeComposer();
+            }}
             onMouseDown={(e) => e.stopPropagation()}
           >
-            <div className="island-composer-head">
-              <span className="island-composer-agent">
-                {renderMark(composerTask.session.agent, composerTask.agentInfo)}
-              </span>
-              <span className="island-composer-title" title={composerTask.session.title}>
-                {composerTask.session.title}
-              </span>
-              <button
-                type="button"
-                className="island-composer-close"
-                disabled={composerSending}
-                title={t("关闭")}
-                aria-label={t("关闭")}
-                onClick={() => closeComposer()}
-              >
-                ×
-              </button>
-            </div>
-
-            <textarea
-              ref={composerInputRef}
-              className="island-composer-textarea"
-              rows={2}
-              value={composerText}
-              disabled={composerSending}
-              placeholder={t("输入回复内容，支持粘贴图片，Enter 发送…")}
+            <div
+              className="island-composer-popover island-reply-wrap"
+              role="dialog"
               aria-label={t("在灵动岛回复消息")}
-              onChange={(e) => {
-                setComposerText(e.target.value);
-                if (composerError) setComposerError(null);
-              }}
-              onPaste={(e) => {
-                const files = e.clipboardData?.files;
-                if (files && files.length > 0) {
-                  e.preventDefault();
-                  void handlePasteFiles(files);
-                }
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Escape") {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  if (!composerSending) closeComposer();
-                  return;
-                }
-                if (
-                  e.key === "Enter" &&
-                  !e.shiftKey &&
-                  !e.nativeEvent.isComposing
-                ) {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  void handleComposerSubmit();
-                }
-              }}
-            />
-
-            {composerAttachments.length > 0 && (
-              <div className="island-composer-attachments">
-                {composerAttachments.map((item) => (
-                  <span key={item.path} className="island-composer-chip">
-                    {item.isImage && item.previewDataUrl && (
-                      <img
-                        src={item.previewDataUrl}
-                        alt={item.name}
-                        className="island-composer-thumb"
-                      />
-                    )}
-                    <span className="island-composer-chip-name" title={item.name}>
-                      {item.name}
-                    </span>
-                    <button
-                      type="button"
-                      className="island-composer-chip-del"
-                      disabled={composerSending}
-                      aria-label={t("移除附件")}
-                      onClick={() =>
-                        setComposerAttachments((prev) =>
-                          prev.filter((x) => x.path !== item.path),
-                        )
-                      }
-                    >
-                      ×
-                    </button>
-                  </span>
-                ))}
-              </div>
-            )}
-
-            {composerError && (
-              <div className="island-reply-error" role="alert">
-                {composerError}
-              </div>
-            )}
-
-            <div className="island-composer-foot">
-              <button
-                type="button"
-                className="island-composer-attach-btn"
-                disabled={composerSending}
-                title={t("上传图片或文件")}
-                onClick={() => void handlePickFiles()}
-              >
-                <PaperclipIcon size={12} />
-                <span>{t("图片/文件")}</span>
-              </button>
-
-              <div className="island-composer-actions">
+              onClick={(e) => e.stopPropagation()}
+              onMouseDown={(e) => e.stopPropagation()}
+            >
+              <div className="island-composer-head">
+                <span className="island-composer-agent">
+                  {renderMark(composerTask.session.agent, composerTask.agentInfo)}
+                </span>
+                <span className="island-composer-title" title={composerTask.session.title}>
+                  {composerTask.session.title}
+                </span>
                 <button
                   type="button"
-                  className="island-composer-cancel"
+                  className="island-composer-close"
                   disabled={composerSending}
+                  title={t("关闭")}
+                  aria-label={t("关闭")}
                   onClick={() => closeComposer()}
                 >
-                  {t("取消")}
+                  ×
                 </button>
+              </div>
+
+              <div className="island-composer-body">
+                <textarea
+                  ref={composerInputRef}
+                  className="island-composer-textarea"
+                  rows={2}
+                  value={composerText}
+                  disabled={composerSending}
+                  placeholder={t("输入回复内容，支持粘贴图片，Enter 发送…")}
+                  aria-label={t("在灵动岛回复消息")}
+                  onChange={(e) => {
+                    setComposerText(e.target.value);
+                    if (composerError) setComposerError(null);
+                  }}
+                  onPaste={(e) => {
+                    const files = e.clipboardData?.files;
+                    if (files && files.length > 0) {
+                      e.preventDefault();
+                      void handlePasteFiles(files);
+                    }
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      if (!composerSending) closeComposer();
+                      return;
+                    }
+                    if (
+                      e.key === "Enter" &&
+                      !e.shiftKey &&
+                      !e.nativeEvent.isComposing
+                    ) {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      void handleComposerSubmit();
+                    }
+                  }}
+                />
+
+                {composerAttachments.length > 0 && (
+                  <div className="island-composer-attachments">
+                    {composerAttachments.map((item) => (
+                      <span key={item.path} className="island-composer-chip">
+                        {item.isImage && item.previewDataUrl && (
+                          <img
+                            src={item.previewDataUrl}
+                            alt={item.name}
+                            className="island-composer-thumb"
+                          />
+                        )}
+                        <span className="island-composer-chip-name" title={item.name}>
+                          {item.name}
+                        </span>
+                        <button
+                          type="button"
+                          className="island-composer-chip-del"
+                          disabled={composerSending}
+                          aria-label={t("移除附件")}
+                          onClick={() =>
+                            setComposerAttachments((prev) =>
+                              prev.filter((x) => x.path !== item.path),
+                            )
+                          }
+                        >
+                          ×
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                {composerError && (
+                  <div className="island-reply-error" role="alert">
+                    {composerError}
+                  </div>
+                )}
+              </div>
+
+              <div className="island-composer-foot">
                 <button
                   type="button"
-                  className="island-reply-send"
+                  className="island-composer-attach-btn"
+                  disabled={composerSending}
+                  title={t("上传图片或文件")}
+                  onClick={() => void handlePickFiles()}
+                >
+                  <PaperclipIcon size={12} />
+                  <span>{t("图片/文件")}</span>
+                </button>
+
+                <button
+                  type="button"
+                  className="island-composer-send-btn"
                   disabled={
                     composerSending ||
                     (!composerText.trim() && composerAttachments.length === 0)
@@ -1073,9 +1078,9 @@ export function IslandTaskList({
                 </button>
               </div>
             </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }

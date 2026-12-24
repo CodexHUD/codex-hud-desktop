@@ -1210,7 +1210,7 @@ function Island() {
   const agentCount = compactCards.length;
   const totalRunning = cards.reduce((sum, c) => sum + c.running, 0);
 
-  const panelWidth = 500;
+  const panelWidth = 560;
   const stripWidth =
     52 +
     (showCompactOrb ? 34 : 0) +
