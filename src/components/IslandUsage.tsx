@@ -28,6 +28,7 @@ const origins: Partial<Record<AgentInfo["id"], string>> = {
   antigravity: "Antigravity CLI 与桌面会话",
   dsh: "DeepSeek Harness 会话记录",
   workbuddy: "WorkBuddy 会话记录",
+  miaoshou: "妙手 会话记录",
   opencode: "OpenCode 会话数据库",
   pi: "Pi 会话记录",
   omp: "Oh My Pi 会话记录",

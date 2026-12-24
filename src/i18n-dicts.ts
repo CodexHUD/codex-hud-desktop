@@ -53,6 +53,11 @@ export const DICTS: Record<Exclude<LocaleCode, "zh-CN">, Record<string, string>>
     "Token 用量统计": "Token Usage Stats",
     "Token 统计时段": "Token Stats Period",
     "WorkBuddy 会话记录": "WorkBuddy Sessions",
+    "妙手 会话记录": "MiaoShou Sessions",
+    "已连接 妙手 桌面服务": "Connected to MiaoShou desktop service",
+    "已检测到本机授权（对话时自动唤起妙手服务）": "Local authorization detected (MiaoShou service starts automatically on chat)",
+    "请点击「登录 / 授权」打开 妙手 完成账号登录": "Click \"Sign In / Authorize\" to open MiaoShou and sign in",
+    "未检测到 妙手 桌面应用（/Applications/妙手.app）": "MiaoShou desktop app not found (/Applications/妙手.app)",
     "{p0} · {p1} · 剩余 {p2}%": "{p0} · {p1} · {p2}% left",
     "{p0} · {p1} 额度已重置，剩余 {p2}%": "{p0} · {p1} quota reset, {p2}% left",
     "{p0} 剩余额度": "{p0} Remaining Quota",
@@ -833,7 +838,12 @@ export const DICTS: Record<Exclude<LocaleCode, "zh-CN">, Record<string, string>>
     "默认折叠": "Collapsed by Default",
     "默认携带上下文交接": "Include Context Handoff by Default",
     "默认模型": "Default Model",
-    "），双方连接时将使用配对码进行双向加密验证。": "), and both sides will use the pairing code for mutual encrypted verification when connecting."
+    "），双方连接时将使用配对码进行双向加密验证。": "), and both sides will use the pairing code for mutual encrypted verification when connecting.",
+    "回复": "Reply",
+    "直接在灵动岛回复": "Reply directly in Island",
+    "直接回复消息，Enter 发送…": "Reply directly, press Enter to send…",
+    "在灵动岛回复消息": "Reply message in Island",
+    "发送回复失败": "Failed to send reply"
   },
   "ja": {
     "\r\n终端已退出{p0}": "\r\nターミナルが終了しました{p0}",
@@ -887,6 +897,11 @@ export const DICTS: Record<Exclude<LocaleCode, "zh-CN">, Record<string, string>>
     "Token 用量统计": "Token 使用量統計",
     "Token 统计时段": "Token 集計期間",
     "WorkBuddy 会话记录": "WorkBuddy セッション履歴",
+    "妙手 会话记录": "妙手 セッション履歴",
+    "已连接 妙手 桌面服务": "妙手 デスクトップサービスに接続済み",
+    "已检测到本机授权（对话时自动唤起妙手服务）": "ローカル認証を検出済み（会話時に妙手サービスを自動起動します）",
+    "请点击「登录 / 授权」打开 妙手 完成账号登录": "「ログイン / 認証」をクリックして 妙手 を開き、ログインしてください",
+    "未检测到 妙手 桌面应用（/Applications/妙手.app）": "妙手 デスクトップアプリが見つかりません（/Applications/妙手.app）",
     "{p0} · {p1} · 剩余 {p2}%": "{p0} · {p1} · 残り {p2}%",
     "{p0} · {p1} 额度已重置，剩余 {p2}%": "{p0} · {p1} クォータリセット済み、残り {p2}%",
     "{p0} 剩余额度": "{p0} 残りクォータ",
@@ -1667,7 +1682,12 @@ export const DICTS: Record<Exclude<LocaleCode, "zh-CN">, Record<string, string>>
     "默认折叠": "デフォルトで折りたたみ",
     "默认携带上下文交接": "デフォルトでコンテキストを引き継ぐ",
     "默认模型": "デフォルトモデル",
-    "），双方连接时将使用配对码进行双向加密验证。": "）、接続時に双方でペアリングコードを使った双方向暗号化認証を行います。"
+    "），双方连接时将使用配对码进行双向加密验证。": "）、接続時に双方でペアリングコードを使った双方向暗号化認証を行います。",
+    "回复": "返信",
+    "直接在灵动岛回复": "アイランドから直接返信",
+    "直接回复消息，Enter 发送…": "直接返信、Enter で送信…",
+    "在灵动岛回复消息": "アイランドでメッセージを返信",
+    "发送回复失败": "返信の送信に失敗しました"
   },
   "ko": {
     "\r\n终端已退出{p0}": "\r\n터미널이 종료되었습니다{p0}",
@@ -1721,6 +1741,11 @@ export const DICTS: Record<Exclude<LocaleCode, "zh-CN">, Record<string, string>>
     "Token 用量统计": "Token 사용량 통계",
     "Token 统计时段": "Token 통계 기간",
     "WorkBuddy 会话记录": "WorkBuddy 세션 기록",
+    "妙手 会话记录": "妙手 세션 기록",
+    "已连接 妙手 桌面服务": "妙手 데스크톱 서비스에 연결됨",
+    "已检测到本机授权（对话时自动唤起妙手服务）": "로컬 인증 감지됨 (대화 시 妙手 서비스 자동 실행)",
+    "请点击「登录 / 授权」打开 妙手 完成账号登录": "「로그인 / 인증」을 클릭하여 妙手 앱에서 로그인을 완료하세요",
+    "未检测到 妙手 桌面应用（/Applications/妙手.app）": "妙手 데스크톱 앱을 찾을 수 없습니다 (/Applications/妙手.app)",
     "{p0} · {p1} · 剩余 {p2}%": "{p0} · {p1} · {p2}% 남음",
     "{p0} · {p1} 额度已重置，剩余 {p2}%": "{p0} · {p1} 할당량 재설정됨, {p2}% 남음",
     "{p0} 剩余额度": "{p0} 잔여 할당량",
@@ -2501,7 +2526,12 @@ export const DICTS: Record<Exclude<LocaleCode, "zh-CN">, Record<string, string>>
     "默认折叠": "기본 접힘",
     "默认携带上下文交接": "기본적으로 컨텍스트 인계 포함",
     "默认模型": "기본 모델",
-    "），双方连接时将使用配对码进行双向加密验证。": "), 연결 시 양쪽에서 페어링 코드를 사용하여 양방향 암호화 인증을 수행합니다."
+    "），双方连接时将使用配对码进行双向加密验证。": "), 연결 시 양쪽에서 페어링 코드를 사용하여 양방향 암호화 인증을 수행합니다.",
+    "回复": "답장",
+    "直接在灵动岛回复": "아일랜드에서 바로 답장",
+    "直接回复消息，Enter 发送…": "바로 답장 입력, Enter로 전송…",
+    "在灵动岛回复消息": "아일랜드에서 메시지 답장",
+    "发送回复失败": "답장 전송에 실패했습니다"
   },
   "zh-TW": {
     "\r\n终端已退出{p0}": "\r\n終端機已結束{p0}",
@@ -2555,6 +2585,11 @@ export const DICTS: Record<Exclude<LocaleCode, "zh-CN">, Record<string, string>>
     "Token 用量统计": "Token 用量統計",
     "Token 统计时段": "Token 統計時段",
     "WorkBuddy 会话记录": "WorkBuddy 工作階段記錄",
+    "妙手 会话记录": "妙手 工作階段記錄",
+    "已连接 妙手 桌面服务": "已連線 妙手 桌面服務",
+    "已检测到本机授权（对话时自动唤起妙手服务）": "已偵測到本機授權（對話時自動喚起妙手服務）",
+    "请点击「登录 / 授权」打开 妙手 完成账号登录": "請點擊「登入 / 授權」開啟 妙手 完成帳號登入",
+    "未检测到 妙手 桌面应用（/Applications/妙手.app）": "未偵測到 妙手 桌面應用程式（/Applications/妙手.app）",
     "{p0} · {p1} · 剩余 {p2}%": "{p0} · {p1} · 剩餘 {p2}%",
     "{p0} · {p1} 额度已重置，剩余 {p2}%": "{p0} · {p1} 額度已重設，剩餘 {p2}%",
     "{p0} 剩余额度": "{p0} 剩餘額度",
@@ -3335,6 +3370,11 @@ export const DICTS: Record<Exclude<LocaleCode, "zh-CN">, Record<string, string>>
     "默认折叠": "預設摺疊",
     "默认携带上下文交接": "預設攜帶上下文交接",
     "默认模型": "預設模型",
-    "），双方连接时将使用配对码进行双向加密验证。": "），雙方連線時將使用配對碼進行雙向加密驗證。"
+    "），双方连接时将使用配对码进行双向加密验证。": "），雙方連線時將使用配對碼進行雙向加密驗證。",
+    "回复": "回覆",
+    "直接在灵动岛回复": "直接在靈動島回覆",
+    "直接回复消息，Enter 发送…": "直接回覆訊息，Enter 傳送…",
+    "在灵动岛回复消息": "在靈動島回覆訊息",
+    "发送回复失败": "傳送回覆失敗"
   }
 };

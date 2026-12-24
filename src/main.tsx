@@ -170,6 +170,7 @@ const agentLogos: Partial<Record<AgentId, string>> = {
   opencode: "opencode-dark.png",
   dsh: "deepseek.png",
   workbuddy: "workbuddy.png",
+  miaoshou: "miaoshou.png",
   devin: "devin.png",
   pi: "pi.png",
   omp: "omp.svg",
@@ -826,6 +827,7 @@ function Island() {
   const prevPopupActiveRef = useRef(false);
   const draggingRef = useRef(false);
   const hoveringRef = useRef(false);
+  const replyFocusedRef = useRef(false);
   const pinnedRef = useRef(false);
   const autoPoppedRef = useRef(false);
   const suppressUntil = useRef(0);
@@ -1218,12 +1220,27 @@ function Island() {
     setExpanded(true);
   }, []);
 
+  const setIslandTextFocus = useCallback((active: boolean) => {
+    replyFocusedRef.current = active;
+    if (active) {
+      clearTimeout(closeTimer.current);
+      clearTimeout(taskPopupTimer.current);
+      setExpanded(true);
+    }
+    void invoke("island_text_focus", { active }).catch(() => {});
+  }, []);
+
   const scheduleClose = useCallback((delay = 140) => {
     hoveringRef.current = false;
-    if (pinnedRef.current || autoPoppedRef.current) return;
+    if (pinnedRef.current || autoPoppedRef.current || replyFocusedRef.current) return;
     clearTimeout(closeTimer.current);
     closeTimer.current = setTimeout(() => {
-      if (!hoveringRef.current && !pinnedRef.current && !autoPoppedRef.current) {
+      if (
+        !hoveringRef.current &&
+        !pinnedRef.current &&
+        !autoPoppedRef.current &&
+        !replyFocusedRef.current
+      ) {
         setExpanded(false);
       }
     }, delay);
@@ -1233,6 +1250,10 @@ function Island() {
     clearTimeout(closeTimer.current);
     clearTimeout(taskPopupTimer.current);
     suppressUntil.current = Date.now() + 320;
+    if (replyFocusedRef.current) {
+      replyFocusedRef.current = false;
+      void invoke("island_text_focus", { active: false }).catch(() => {});
+    }
     setPinned(false);
     setAutoPopped(false);
     setExpanded(false);
@@ -1293,6 +1314,10 @@ function Island() {
     (session: string | null, tab: string) => {
       suppressUntil.current = Date.now() + 480;
       clearTimeout(closeTimer.current);
+      if (replyFocusedRef.current) {
+        replyFocusedRef.current = false;
+        void invoke("island_text_focus", { active: false }).catch(() => {});
+      }
       setPinned(false);
       setAutoPopped(false);
       setExpanded(false);
@@ -1308,6 +1333,10 @@ function Island() {
     clearTimeout(collectEndTimer.current);
     clearTimeout(bounceStartTimer.current);
     clearTimeout(bounceEndTimer.current);
+    if (replyFocusedRef.current) {
+      replyFocusedRef.current = false;
+      void invoke("island_text_focus", { active: false }).catch(() => {});
+    }
   }, []);
 
   // 订阅 Rust 原生全局指针追踪事件，彻底解决非激活窗口 mouseleave 不触发导致面板无法关闭的问题
@@ -1958,6 +1987,19 @@ function Island() {
                             [sid]: Date.now(),
                           }))
                         }
+                        onReplySession={async (sid, text) => {
+                          await local({
+                            method: "send",
+                            session: sid,
+                            text,
+                          });
+                        }}
+                        onReplyFocusChange={(active) => {
+                          setIslandTextFocus(active);
+                          if (!active && !hoveringRef.current && !pinnedRef.current) {
+                            scheduleClose(260);
+                          }
+                        }}
                         collectingIds={showRecycled ? undefined : collectingIds}
                         collectingActive={collectingActive}
                         recycleTargetRef={recycleBtnRef}
@@ -5894,7 +5936,7 @@ function AgentPanel({ state, task }: { state: State; task: Task }) {
                       )}
                       {remaining !== undefined && t(" · 剩余 {p0}%", { p0: remaining })}
                     </small>
-                    {info.detail && <small>{info.detail}</small>}
+                    {info.detail && <small>{t(info.detail)}</small>}
                     {info.loginPending && (
                       <small role="status">
                         {info.id === "pi" || info.id === "omp"

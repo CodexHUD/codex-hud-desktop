@@ -429,6 +429,7 @@ const DEFAULT_PRICING_BY_AGENT: Partial<Record<AgentId, ModelPricing>> = {
   opencode: { inputPerM: 3.0, cachedPerM: 0.3, outputPerM: 15, contextWindow: 200_000 },
   dsh: { inputPerM: 0.55, cachedPerM: 0.14, outputPerM: 2.19, contextWindow: 128_000 },
   workbuddy: { inputPerM: 3.0, cachedPerM: 0.3, outputPerM: 15, contextWindow: 200_000 },
+  miaoshou: { inputPerM: 2.0, cachedPerM: 0.2, outputPerM: 8, contextWindow: 200_000 },
   devin: { inputPerM: 3.0, cachedPerM: 0.3, outputPerM: 15, contextWindow: 200_000 },
   pi: { inputPerM: 3.0, cachedPerM: 0.3, outputPerM: 15, contextWindow: 200_000 },
   omp: { inputPerM: 2.5, cachedPerM: 0.25, outputPerM: 10, contextWindow: 200_000 },

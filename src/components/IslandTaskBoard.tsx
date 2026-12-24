@@ -1,5 +1,6 @@
 import { t, useLocale } from "../i18n";
 import {
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -259,6 +260,8 @@ export function IslandTaskList({
   onOpenSession,
   onDecideApproval,
   onDismissTask,
+  onReplySession,
+  onReplyFocusChange,
   collectingIds,
   collectingActive = false,
   recycleTargetRef,
@@ -273,6 +276,8 @@ export function IslandTaskList({
   onOpenSession: (sessionId: string) => void;
   onDecideApproval: (approvalId: string, decision: "accept" | "decline") => Promise<void>;
   onDismissTask: (sessionId: string) => void;
+  onReplySession?: (sessionId: string, text: string) => Promise<void>;
+  onReplyFocusChange?: (active: boolean) => void;
   collectingIds?: ReadonlySet<string>;
   collectingActive?: boolean;
   recycleTargetRef?: RefObject<HTMLButtonElement | null>;
@@ -283,10 +288,56 @@ export function IslandTaskList({
   const [busyApprovalId, setBusyApprovalId] = useState<string | null>(null);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [replyOpenId, setReplyOpenId] = useState<string | null>(null);
+  const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
+  const [replySendingId, setReplySendingId] = useState<string | null>(null);
+  const [replyError, setReplyError] = useState<{ id: string; message: string } | null>(null);
+  const replyInputRef = useRef<HTMLInputElement | null>(null);
   const cardRefs = useRef<Map<string, HTMLDivElement>>(new Map());
   const [collectVectors, setCollectVectors] = useState<
     Record<string, { dx: number; dy: number }>
   >({});
+
+  useEffect(() => {
+    if (!visible && replyOpenId) {
+      setReplyOpenId(null);
+      setReplyError(null);
+      onReplyFocusChange?.(false);
+    }
+  }, [visible, replyOpenId, onReplyFocusChange]);
+
+  useEffect(() => {
+    if (!replyOpenId) return;
+    const timer = window.setTimeout(() => {
+      replyInputRef.current?.focus();
+    }, 30);
+    return () => window.clearTimeout(timer);
+  }, [replyOpenId]);
+
+  const handleReplySubmit = async (task: IslandTaskItem) => {
+    if (!onReplySession || replySendingId) return;
+    const draft = (replyDrafts[task.id] ?? "").trim();
+    if (!draft) return;
+    setReplySendingId(task.id);
+    setReplyError(null);
+    try {
+      await onReplySession(task.session.id, draft);
+      setReplyDrafts((prev) => {
+        const next = { ...prev };
+        delete next[task.id];
+        return next;
+      });
+      setReplyOpenId(null);
+      onReplyFocusChange?.(false);
+    } catch (error) {
+      setReplyError({
+        id: task.id,
+        message: error instanceof Error ? error.message : t("发送回复失败"),
+      });
+    } finally {
+      setReplySendingId(null);
+    }
+  };
 
   const visibleTasks = useMemo(
     () => tasks.slice(0, maxVisible),
@@ -352,6 +403,16 @@ export function IslandTaskList({
           hasApproval && (!task.approval?.questions || task.approval.questions.length === 0);
         const isBusy = Boolean(task.approval && busyApprovalId === task.approval.id);
         const isHovered = hoveredId === task.id;
+        const canQuickReply = Boolean(
+          onReplySession &&
+            !task.isNativeExternal &&
+            !hasApproval &&
+            (task.visualState === "completed" || task.visualState === "error"),
+        );
+        const showReplyBar =
+          canQuickReply && (replyOpenId === task.id || isSelected);
+        const replyDraft = replyDrafts[task.id] ?? "";
+        const isSendingReply = replySendingId === task.id;
 
         const handleDecision = async (
           e: React.MouseEvent,
@@ -476,7 +537,28 @@ export function IslandTaskList({
                   </div>
 
                   {!hasApproval && (
-                    <span className="island-task-tokens">{task.tokenLabel}</span>
+                    <div className="island-task-bottom-right">
+                      {canQuickReply && !showReplyBar && (
+                        <button
+                          type="button"
+                          className="island-reply-trigger"
+                          title={t("直接在灵动岛回复")}
+                          onPointerDown={(e) => {
+                            e.stopPropagation();
+                            onReplyFocusChange?.(true);
+                          }}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedId(task.id);
+                            setReplyOpenId(task.id);
+                            onReplyFocusChange?.(true);
+                          }}
+                        >
+                          {t("回复")}
+                        </button>
+                      )}
+                      <span className="island-task-tokens">{task.tokenLabel}</span>
+                    </div>
                   )}
                 </div>
               </div>
@@ -524,6 +606,82 @@ export function IslandTaskList({
                 </div>
               )}
             </div>
+
+            {/* 快捷回复输入条：任务完成或出错时可直接留在灵动岛继续发消息 */}
+            {showReplyBar && (
+              <div
+                className="island-reply-wrap"
+                onClick={(e) => e.stopPropagation()}
+                onMouseDown={(e) => e.stopPropagation()}
+              >
+                <div className="island-reply-bar">
+                  <input
+                    ref={replyOpenId === task.id ? replyInputRef : undefined}
+                    type="text"
+                    className="island-reply-input"
+                    value={replyDraft}
+                    disabled={isSendingReply}
+                    placeholder={t("直接回复消息，Enter 发送…")}
+                    aria-label={t("在灵动岛回复消息")}
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      setReplyOpenId(task.id);
+                      onReplyFocusChange?.(true);
+                    }}
+                    onFocus={() => {
+                      setReplyOpenId(task.id);
+                      onReplyFocusChange?.(true);
+                    }}
+                    onBlur={() => {
+                      if (!replySendingId) {
+                        onReplyFocusChange?.(false);
+                      }
+                    }}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setReplyDrafts((prev) => ({ ...prev, [task.id]: val }));
+                      if (replyError?.id === task.id) setReplyError(null);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape") {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        (e.currentTarget as HTMLInputElement).blur();
+                        setReplyOpenId(null);
+                        onReplyFocusChange?.(false);
+                        return;
+                      }
+                      if (
+                        e.key === "Enter" &&
+                        !e.shiftKey &&
+                        !e.nativeEvent.isComposing
+                      ) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        void handleReplySubmit(task);
+                      }
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="island-reply-send"
+                    disabled={isSendingReply || !replyDraft.trim()}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void handleReplySubmit(task);
+                    }}
+                  >
+                    {isSendingReply ? t("发送中…") : t("发送")}
+                  </button>
+                </div>
+                {replyError?.id === task.id && (
+                  <div className="island-reply-error" role="alert">
+                    {replyError.message}
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* 对齐 QuotaView 图 1：子 Agent 归并汇总条，不再拆分成多张独立卡片 */}
             {task.subagents && task.subagents.length > 0 && (

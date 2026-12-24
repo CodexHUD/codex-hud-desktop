@@ -1166,6 +1166,52 @@ fn island_size(
 }
 
 #[tauri::command]
+fn island_text_focus(window: WebviewWindow, active: bool) -> Result<(), String> {
+    if window.label() != "island" {
+        return Err("Island window required".into());
+    }
+    if active {
+        if !window.is_visible().unwrap_or(false) {
+            return Err("A hidden island cannot obtain keyboard focus".into());
+        }
+        window.set_focusable(true).map_err(|e| e.to_string())?;
+        #[cfg(target_os = "macos")]
+        {
+            let win = window.clone();
+            let _ = window.run_on_main_thread(move || {
+                use objc2_app_kit::NSWindow;
+                if let Ok(ptr) = win.ns_window() {
+                    if !ptr.is_null() {
+                        let native = unsafe { &*ptr.cast::<NSWindow>() };
+                        native.makeKeyAndOrderFront(None);
+                    }
+                }
+            });
+        }
+        let _ = window.set_focus();
+        return Ok(());
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        let win = window.clone();
+        let _ = window.run_on_main_thread(move || {
+            use objc2_app_kit::NSWindow;
+            if let Ok(ptr) = win.ns_window() {
+                if !ptr.is_null() {
+                    let native = unsafe { &*ptr.cast::<NSWindow>() };
+                    if native.isKeyWindow() {
+                        native.resignKeyWindow();
+                    }
+                }
+            }
+        });
+    }
+    window.set_focusable(false).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
 fn island_drag_start(
     app: AppHandle,
     window: WebviewWindow,
@@ -1826,6 +1872,7 @@ fn main() {
             terminal::terminal_resize,
             terminal::terminal_close,
             island_visibility,
+            island_text_focus,
             set_app_appearance,
             inspect_attachment_paths,
             save_pasted_attachment
