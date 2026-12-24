@@ -204,7 +204,7 @@ export function IslandQuickComposer() {
             session: task.sessionId,
             text: finalPrompt,
           };
-      await invoke("host_command", { command });
+      await invoke("local", { command });
       setText("");
       setAttachments([]);
       closeWindow();
