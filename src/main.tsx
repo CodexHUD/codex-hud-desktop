@@ -1398,7 +1398,8 @@ function Island() {
       nativeHoverSeen.current = true;
       if (draggingRef.current) return;
       if (event.payload) {
-        if (orbHoverRef.current) return;
+        // Rust 悬停追踪器已精确排除右侧运行 Logo 区域，收到 true 即表示指针已进入真正灵动岛本体
+        orbHoverRef.current = false;
         scheduleOpen();
       } else {
         orbHoverRef.current = false;
@@ -1407,8 +1408,11 @@ function Island() {
     });
     const unlistenComposerClosed = listen("island-composer-closed", () => {
       orbHoverRef.current = false;
+      hoveringRef.current = false;
       suppressUntil.current = 0;
       replyFocusedRef.current = false;
+      setPinned(false);
+      setAutoPopped(false);
       if (document.activeElement instanceof HTMLElement) {
         document.activeElement.blur();
       }
@@ -2326,6 +2330,10 @@ function Island() {
                 : t("点击快速回复当前任务")
             }
             aria-label={t("点击快速回复当前任务")}
+            onMouseDown={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+            }}
             onPointerDown={(e) => e.stopPropagation()}
             onClick={(e) => {
               e.stopPropagation();

@@ -6767,6 +6767,12 @@ button.agent-switch[aria-checked="true"] > span {
   transform: scale(0.95);
 }
 
+.island-floating-orb-btn:focus,
+.island-floating-orb-btn:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
 /* 独立窗口的液态玻璃（Liquid Glass）快速回复消息小弹窗：零缝隙贴合原生 20pt 折射圆角，彻底消除毛边 */
 html.is-island-composer,
 body.is-island-composer {

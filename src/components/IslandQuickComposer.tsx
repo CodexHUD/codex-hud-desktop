@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import { emit, listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
   agentOf,
@@ -102,6 +102,7 @@ export function IslandQuickComposer() {
   const closeWindow = () => {
     setError(null);
     setSending(false);
+    void emit("island-composer-closed").catch(() => {});
     void invoke("close_island_composer").catch(() => {});
   };
 
