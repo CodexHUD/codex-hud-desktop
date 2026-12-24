@@ -6,6 +6,18 @@
 
 ---
 
+## 界面预览
+
+### 液态玻璃主工作台与展开态灵动岛 HUD
+
+![CodexHUD 桌面工作台与展开态灵动岛 HUD](./docs/images/desktop-workbench-hud.jpg)
+
+### 灵动岛与独立液态玻璃快速回复弹窗
+
+![CodexHUD 灵动岛与独立液态玻璃快速回复弹窗](./docs/images/island-quick-reply.jpg)
+
+---
+
 ## 核心特性
 
 - **原生桌面灵动岛 HUD**：通过 macOS AppKit / Windows Win32 原生集成实现顶部悬浮灵动岛，内置实时 WebGL 状态流光特效（*状态烟雾* / *量子噪点* / *液态涌浪*），直观呈现任务状态与配额环形图。
@@ -121,6 +133,7 @@ pnpm tauri build
 
 ```text
 apps/codex-hud-desktop/
+├── docs/images/            # README 界面预览截图
 ├── src/                    # React 19 界面、灵动岛 HUD、WebGL 特效、Git 与终端面板
 │   ├── components/         # 灵动岛、终端、文件树、设置中心与任务板组件
 │   ├── main.tsx            # 主应用与工作台入口

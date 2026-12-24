@@ -6,6 +6,18 @@ English | [简体中文](./README.zh-CN.md)
 
 ---
 
+## Screenshots
+
+### Desktop Workbench & Expanded Dynamic Island HUD
+
+![CodexHUD Desktop Workbench and Expanded Dynamic Island HUD](./docs/images/desktop-workbench-hud.jpg)
+
+### Dynamic Island & Liquid Glass Quick Reply Composer
+
+![CodexHUD Dynamic Island and Liquid Glass Quick Reply Composer](./docs/images/island-quick-reply.jpg)
+
+---
+
 ## Key Features
 
 - **Native Dynamic Island HUD**: Floating top-bar island integrated with macOS AppKit / Windows Win32, featuring real-time WebGL status shaders (*State Smoke*, *Quantum Noise*, *Liquid Slosh*) that reflect live agent state, running tasks, and quota rings.
@@ -121,6 +133,7 @@ Generated installers are located under `apps/codex-hud-desktop/src-tauri/target/
 
 ```text
 apps/codex-hud-desktop/
+├── docs/images/            # README UI screenshots
 ├── src/                    # React 19 UI, Dynamic Island HUD, WebGL shaders, Git & Terminal panels
 │   ├── components/         # Modular HUD, terminal, file tree, settings, and task board components
 │   ├── main.tsx            # Main application & workbench entry
