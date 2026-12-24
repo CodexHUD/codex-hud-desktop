@@ -240,13 +240,16 @@ async fn local(
     command: Value,
 ) -> Result<Value, String> {
     let method = command.get("method").and_then(Value::as_str);
-    if window.label() != "main"
-        && (window.label() != "island"
-            || !matches!(
-                method,
-                Some("state" | "decide" | "agent.refresh" | "usage.history")
-            ))
-    {
+    let allowed = match window.label() {
+        "main" => true,
+        "island" => matches!(
+            method,
+            Some("state" | "decide" | "agent.refresh" | "usage.history" | "send" | "replyNative")
+        ),
+        "island-composer" => matches!(method, Some("send" | "replyNative")),
+        _ => false,
+    };
+    if !allowed {
         return Err("This window cannot perform the action".into());
     }
     let response = host
@@ -1294,6 +1297,9 @@ fn get_island_composer_task(
 fn close_island_composer(app: AppHandle) -> Result<(), String> {
     if let Some(win) = app.get_webview_window("island-composer") {
         let _ = win.hide();
+    }
+    if let Some(island) = app.get_webview_window("island") {
+        let _ = island.emit("island-composer-closed", ());
     }
     Ok(())
 }

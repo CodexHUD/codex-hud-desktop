@@ -1401,7 +1401,16 @@ function Island() {
         if (orbHoverRef.current) return;
         scheduleOpen();
       } else {
+        orbHoverRef.current = false;
         scheduleClose(160);
+      }
+    });
+    const unlistenComposerClosed = listen("island-composer-closed", () => {
+      orbHoverRef.current = false;
+      suppressUntil.current = 0;
+      replyFocusedRef.current = false;
+      if (document.activeElement instanceof HTMLElement) {
+        document.activeElement.blur();
       }
     });
     const unlistenLayout = listen<{
@@ -1413,6 +1422,7 @@ function Island() {
     });
     return () => {
       void unlistenHover.then((off) => off());
+      void unlistenComposerClosed.then((off) => off());
       void unlistenLayout.then((off) => off());
     };
   }, [scheduleOpen, scheduleClose]);
@@ -1794,7 +1804,7 @@ function Island() {
         ref={wrapRef}
         onMouseEnter={() => {
           orbHoverRef.current = false;
-          if (!nativeHoverSeen.current) scheduleOpen();
+          scheduleOpen();
         }}
         className={`island-notch-wrap ${isGlass ? "is-glass" : ""} ${
           topNotchAttached ? "is-top-attached" : ""
@@ -2319,6 +2329,8 @@ function Island() {
             onPointerDown={(e) => e.stopPropagation()}
             onClick={(e) => {
               e.stopPropagation();
+              e.currentTarget.blur();
+              orbHoverRef.current = false;
               const target = allTasks[0];
               if (target) {
                 void openQuickComposer(target);
