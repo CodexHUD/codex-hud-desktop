@@ -326,6 +326,7 @@ export function IslandTaskList({
   onDismissTask,
   onReplySession,
   onReplyNative,
+  onOpenComposer,
   onReplyFocusChange,
   collectingIds,
   collectingActive = false,
@@ -347,6 +348,7 @@ export function IslandTaskList({
   onDismissTask: (sessionId: string) => void;
   onReplySession?: (sessionId: string, text: string) => Promise<void>;
   onReplyNative?: (task: IslandTaskItem, text: string) => Promise<void>;
+  onOpenComposer?: (task: IslandTaskItem) => Promise<boolean>;
   onReplyFocusChange?: (active: boolean) => void;
   collectingIds?: ReadonlySet<string>;
   collectingActive?: boolean;
@@ -367,6 +369,7 @@ export function IslandTaskList({
     Record<string, Record<string, { selected: string[]; custom: string }>>
   >({});
   const composerInputRef = useRef<HTMLTextAreaElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const cardRefs = useRef<Map<string, HTMLDivElement>>(new Map());
   const [collectVectors, setCollectVectors] = useState<
     Record<string, { dx: number; dy: number }>
@@ -430,7 +433,12 @@ export function IslandTaskList({
       }
       appendAttachmentItems(items);
     } catch (err) {
-      setComposerError(formatErrorMessage(err, t("打开文件选择器失败")));
+      const msg = formatErrorMessage(err, "");
+      if (/not allowed by ACL|plugin:dialog/i.test(msg)) {
+        fileInputRef.current?.click();
+      } else {
+        setComposerError(msg || t("打开文件选择器失败"));
+      }
     } finally {
       window.setTimeout(() => composerInputRef.current?.focus(), 40);
     }
@@ -730,7 +738,15 @@ export function IslandTaskList({
                         e.stopPropagation();
                         setSelectedId(task.id);
                         setComposerError(null);
-                        setComposerTask(task);
+                        if (onOpenComposer) {
+                          void onOpenComposer(task).then((openedExternally) => {
+                            if (!openedExternally) {
+                              setComposerTask(task);
+                            }
+                          });
+                        } else {
+                          setComposerTask(task);
+                        }
                       }}
                     >
                       <MessageBubbleIcon size={12} />
@@ -1054,6 +1070,18 @@ export function IslandTaskList({
               </div>
 
               <div className="island-composer-foot">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  multiple
+                  style={{ display: "none" }}
+                  onChange={(e) => {
+                    if (e.target.files?.length) {
+                      void handlePasteFiles(e.target.files);
+                      e.target.value = "";
+                    }
+                  }}
+                />
                 <button
                   type="button"
                   className="island-composer-attach-btn"

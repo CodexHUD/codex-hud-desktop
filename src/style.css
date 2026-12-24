@@ -6460,7 +6460,7 @@ button.agent-switch[aria-checked="true"] > span {
 .island-task-bottom {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: 8px;
   min-height: 15px;
 }
@@ -6470,7 +6470,8 @@ button.agent-switch[aria-checked="true"] > span {
   align-items: center;
   gap: 5px;
   min-width: 0;
-  flex: 1;
+  max-width: 215px;
+  flex: 0 1 auto;
 }
 
 .island-task-title {
@@ -6486,6 +6487,7 @@ button.agent-switch[aria-checked="true"] > span {
   display: flex;
   align-items: center;
   gap: 5px;
+  margin-left: auto;
   flex: none;
   color: rgba(255, 255, 255, 0.56);
   font-size: 10px;
@@ -6494,7 +6496,7 @@ button.agent-switch[aria-checked="true"] > span {
 }
 
 .island-task-model {
-  max-width: 128px;
+  max-width: 112px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -6551,7 +6553,8 @@ button.agent-switch[aria-checked="true"] > span {
   align-items: center;
   gap: 4px;
   min-width: 0;
-  flex: 1;
+  max-width: 240px;
+  flex: 0 1 auto;
   font-size: 10.5px;
   font-weight: 500;
 }
@@ -6585,6 +6588,7 @@ button.agent-switch[aria-checked="true"] > span {
 }
 
 .island-task-tokens {
+  margin-left: auto;
   flex: none;
   color: rgba(255, 255, 255, 0.52);
   font-size: 10px;
@@ -6701,6 +6705,250 @@ button.agent-switch[aria-checked="true"] > span {
   background: rgba(255, 98, 89, 0.22);
   border-color: rgba(255, 98, 89, 0.42);
   color: #ffb4b0;
+}
+
+/* 灵动岛右侧独立液态玻璃运行 Logo 圆球按钮 */
+.island-floating-orb-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  margin-left: 6px;
+  border-radius: 999px;
+  border: 0.75px solid rgba(255, 255, 255, 0.34);
+  background: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.22) 0%,
+    rgba(255, 255, 255, 0.06) 52%,
+    rgba(120, 190, 255, 0.14) 100%
+  );
+  backdrop-filter: blur(18px) saturate(180%);
+  -webkit-backdrop-filter: blur(18px) saturate(180%);
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.45),
+    inset 0 -1px 2px rgba(0, 0, 0, 0.25),
+    0 4px 14px rgba(0, 0, 0, 0.36);
+  cursor: pointer;
+  flex: none;
+  transition: transform 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.island-floating-orb-btn.is-header {
+  width: 26px;
+  height: 26px;
+  margin-left: 0;
+}
+
+.island-floating-orb-btn:hover {
+  transform: scale(1.07);
+  border-color: rgba(168, 218, 255, 0.72);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.6),
+    0 4px 16px rgba(72, 168, 255, 0.38);
+}
+
+.island-floating-orb-btn:active {
+  transform: scale(0.95);
+}
+
+/* 独立窗口的液态玻璃（Liquid Glass）快速回复消息小弹窗 */
+html.is-island-composer,
+body.is-island-composer {
+  background: transparent !important;
+  overflow: hidden;
+  margin: 0;
+  padding: 0;
+}
+
+.liquid-composer-root {
+  width: 100vw;
+  height: 100vh;
+  padding: 4px;
+  box-sizing: border-box;
+  display: flex;
+}
+
+.liquid-composer-card {
+  width: 100%;
+  height: 100%;
+  border-radius: 18px;
+  border: 0.75px solid rgba(255, 255, 255, 0.32);
+  background: linear-gradient(
+    180deg,
+    rgba(24, 30, 44, 0.72) 0%,
+    rgba(16, 22, 34, 0.54) 55%,
+    rgba(14, 18, 28, 0.44) 100%
+  );
+  backdrop-filter: blur(28px) saturate(185%);
+  -webkit-backdrop-filter: blur(28px) saturate(185%);
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.38),
+    inset 0 -0.5px 0 rgba(255, 255, 255, 0.14),
+    0 16px 38px rgba(0, 0, 0, 0.42);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.liquid-composer-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 12px 7px;
+  border-bottom: 0.5px solid rgba(255, 255, 255, 0.12);
+  user-select: none;
+  cursor: grab;
+}
+
+.liquid-composer-badge {
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 0.5px solid rgba(168, 214, 255, 0.36);
+  background: rgba(120, 185, 255, 0.16);
+  color: rgba(220, 238, 255, 0.96);
+  font-size: 10px;
+  font-weight: 600;
+  flex: none;
+}
+
+.liquid-composer-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.94);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.liquid-composer-close {
+  width: 20px;
+  height: 20px;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 0.5px solid rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.78);
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.liquid-composer-close:hover {
+  background: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+}
+
+.liquid-composer-body {
+  flex: 1;
+  min-height: 0;
+  padding: 8px 12px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.liquid-composer-textarea {
+  flex: 1;
+  width: 100%;
+  resize: none;
+  border: 0 !important;
+  outline: none !important;
+  box-shadow: none !important;
+  background: transparent !important;
+  color: rgba(255, 255, 255, 0.96);
+  font-size: 12.5px;
+  line-height: 1.5;
+  font-family: inherit;
+  padding: 0;
+}
+
+.liquid-composer-textarea::placeholder {
+  color: rgba(255, 255, 255, 0.44);
+}
+
+.liquid-composer-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  max-height: 44px;
+  overflow-y: auto;
+}
+
+.liquid-composer-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 7px 12px 9px;
+  border-top: 0.5px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.liquid-composer-attach-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 25px;
+  min-width: 0;
+  min-height: 0;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 0.5px solid rgba(255, 255, 255, 0.24);
+  background: rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.9);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.liquid-composer-attach-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.2);
+  border-color: rgba(255, 255, 255, 0.42);
+}
+
+.liquid-composer-send-btn {
+  height: 25px;
+  min-width: 0;
+  min-height: 0;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 0.5px solid rgba(175, 218, 255, 0.56);
+  background: linear-gradient(180deg, rgba(96, 166, 255, 0.95) 0%, rgba(45, 114, 240, 0.95) 100%);
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.42),
+    0 3px 10px rgba(45, 114, 240, 0.36);
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: filter 120ms ease, opacity 120ms ease, transform 100ms ease;
+}
+
+.liquid-composer-send-btn:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.liquid-composer-send-btn:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.liquid-composer-send-btn:disabled {
+  opacity: 0.38;
+  cursor: default;
+  box-shadow: none;
 }
 
 /* 灵动岛任务卡片右侧独立操作区 + 独立悬浮精致消息小弹窗 */

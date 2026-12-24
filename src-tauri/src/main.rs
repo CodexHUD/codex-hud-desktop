@@ -1273,6 +1273,113 @@ mod macos_focus {
     }
 }
 
+#[derive(Default)]
+struct IslandComposerState {
+    payload: Mutex<Option<serde_json::Value>>,
+}
+
+#[tauri::command]
+fn get_island_composer_task(
+    state: State<'_, IslandComposerState>,
+) -> Option<serde_json::Value> {
+    state.payload.lock().ok().and_then(|guard| guard.clone())
+}
+
+#[tauri::command]
+fn close_island_composer(app: AppHandle) -> Result<(), String> {
+    if let Some(win) = app.get_webview_window("island-composer") {
+        let _ = win.hide();
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn open_island_composer(
+    app: AppHandle,
+    tracker: State<'_, IslandTracker>,
+    composer_state: State<'_, IslandComposerState>,
+    task: serde_json::Value,
+) -> Result<(), String> {
+    if let Ok(mut guard) = composer_state.payload.lock() {
+        *guard = Some(task.clone());
+    }
+
+    const COMPOSER_W: f64 = 420.0;
+    const COMPOSER_H: f64 = 204.0;
+
+    let win = if let Some(existing) = app.get_webview_window("island-composer") {
+        existing
+    } else {
+        let created = WebviewWindowBuilder::new(
+            &app,
+            "island-composer",
+            WebviewUrl::App("index.html?composer=1".into()),
+        )
+        .title("CodexHUD Quick Reply")
+        .inner_size(COMPOSER_W, COMPOSER_H)
+        .decorations(false)
+        .transparent(true)
+        .shadow(true)
+        .resizable(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .focused(true)
+        .focusable(true)
+        .visible_on_all_workspaces(true)
+        .visible(false)
+        .build()
+        .map_err(|e| e.to_string())?;
+
+        let _ = created.set_theme(Some(Theme::Dark));
+        let _ = created.set_effects(
+            EffectsBuilder::new()
+                .effects([
+                    Effect::LiquidGlassClear,
+                    Effect::HudWindow,
+                    Effect::Acrylic,
+                ])
+                .state(EffectState::Active)
+                .radius(20.0)
+                .build(),
+        );
+        created
+    };
+
+    // 定位在灵动岛正下方（完全独立于灵动岛之外，留 12pt 呼吸间距）
+    if let Ok(bounds) = tracker.bounds.lock() {
+        let scale = if bounds.scale > 0.0 { bounds.scale } else { 1.0 };
+        let w_phys = COMPOSER_W * scale;
+        let h_phys = COMPOSER_H * scale;
+        let gap_phys = 12.0 * scale;
+        let center_x = bounds.left + bounds.width / 2.0;
+        let mut x = (center_x - w_phys / 2.0).round();
+        let mut y = (bounds.top + bounds.height + gap_phys).round();
+
+        if let Some(monitor) = win
+            .current_monitor()
+            .ok()
+            .flatten()
+            .or_else(|| app.primary_monitor().ok().flatten())
+        {
+            let mpos = monitor.position();
+            let msize = monitor.size();
+            let min_x = mpos.x as f64 + 12.0 * scale;
+            let max_x = (mpos.x as f64 + msize.width as f64 - w_phys - 12.0 * scale).max(min_x);
+            let max_y = mpos.y as f64 + msize.height as f64 - h_phys - 16.0 * scale;
+            x = x.clamp(min_x, max_x);
+            if y > max_y {
+                y = (bounds.top - h_phys - gap_phys).max(mpos.y as f64 + 16.0 * scale);
+            }
+        }
+        let _ = win.set_position(PhysicalPosition::new(x as i32, y as i32));
+    }
+
+    let _ = win.emit("island-composer-task", &task);
+    let _ = win.show();
+    let _ = win.set_focus();
+    Ok(())
+}
+
 #[tauri::command]
 fn island_text_focus(
     window: WebviewWindow,
@@ -2022,6 +2129,9 @@ fn main() {
             terminal::terminal_close,
             island_visibility,
             island_text_focus,
+            open_island_composer,
+            close_island_composer,
+            get_island_composer_task,
             set_app_appearance,
             inspect_attachment_paths,
             save_pasted_attachment
@@ -2126,6 +2236,7 @@ fn main() {
             );
             app.manage(IslandTracker { bounds, stop });
             app.manage(IslandTextFocus::default());
+            app.manage(IslandComposerState::default());
             if !island_only {
                 if let Some(window) = app.get_webview_window("main") {
                     window.show()?;

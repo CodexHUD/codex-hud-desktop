@@ -70,6 +70,7 @@ import {
 import { IslandAgentMetrics, IslandTokenOverview, islandStripQuota, shortTokens } from "./components/IslandUsage";
 import { ActivityOrb, type ActivityVisualState } from "./components/IslandEffects";
 import { IslandTaskList, buildIslandTasks, type IslandTaskItem } from "./components/IslandTaskBoard";
+import { IslandQuickComposer, type ComposerTaskPayload } from "./components/IslandQuickComposer";
 import { useIslandTextFocus } from "./hooks/useIslandTextFocus";
 import { AgentModels, AddAgent } from "./components/AgentCatalogSettings";
 import { ComposerUsageDock } from "./components/ComposerUsageDock";
@@ -1210,17 +1211,42 @@ function Island() {
   const agentCount = compactCards.length;
   const totalRunning = cards.reduce((sum, c) => sum + c.running, 0);
 
-  const panelWidth = 560;
+  const hasRunningOrb =
+    leadingOrbState === "thinking" ||
+    leadingOrbState === "working" ||
+    leadingOrbState === "awaitingConfirmation";
+
+  const openQuickComposer = useCallback(async (task: IslandTaskItem): Promise<boolean> => {
+    const payload: ComposerTaskPayload = {
+      id: task.id,
+      sessionId: task.session.id,
+      agent: task.session.agent,
+      title: task.session.title,
+      model: task.session.model,
+      statusLabel: task.statusLabel,
+      isNativeExternal: task.isNativeExternal,
+      nativeCwd: task.nativeCwd,
+      nativeSessionId: task.nativeSessionId,
+    };
+    try {
+      await invoke("open_island_composer", { task: payload });
+      return true;
+    } catch {
+      return false;
+    }
+  }, []);
+
+  const panelWidth = 540;
   const stripWidth =
-    52 +
-    (showCompactOrb ? 34 : 0) +
+    48 +
     compactCards.reduce(
       (width, { quota, balance }) => width + (quota || balance ? 65 : 26),
       0,
     ) +
     (moreAgents ? 35 : 0) +
     (latestReset ? 44 : 0) +
-    (hasApprovals ? 26 : 0);
+    (hasApprovals ? 26 : 0) +
+    (hasRunningOrb ? 44 : 0);
 
   const scheduleOpen = useCallback(() => {
     if (draggingRef.current || Date.now() < suppressUntil.current) return;
@@ -1861,17 +1887,8 @@ function Island() {
 
         <div className="island-content">
           {!expanded ? (
-            /* 收起态：左侧工作动态圆圈 Logo + 中间 Agent Logo 行 + 待审批角标 */
+            /* 收起态：去除左侧运行 Logo；中间 Agent Logo 行；有任务在跑时右侧独立液态玻璃运行 Logo */
             <div className="island-row">
-              {showCompactOrb && (
-                <ActivityOrb
-                  state={leadingOrbState}
-                  size={28}
-                  playback={leadingOrbState !== "standby"}
-                  reduceMotion={islandPrefs.reduceMotion}
-                  className="island-compact-orb"
-                />
-              )}
               {renderAgentLogoStrip(false)}
               {pending && (
                 <button
@@ -1886,12 +1903,43 @@ function Island() {
                   {state.approvals.length}
                 </button>
               )}
+              {hasRunningOrb && (
+                <button
+                  type="button"
+                  className="island-floating-orb-btn"
+                  title={t("点击快速回复当前任务")}
+                  aria-label={t("点击快速回复当前任务")}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    const target = allTasks[0];
+                    if (target) {
+                      void openQuickComposer(target).then((ok) => {
+                        if (!ok) {
+                          setIslandView("tasks");
+                          setExpanded(true);
+                        }
+                      });
+                    } else {
+                      setIslandView("tasks");
+                      setExpanded(true);
+                    }
+                  }}
+                >
+                  <ActivityOrb
+                    state={leadingOrbState}
+                    size={22}
+                    playback
+                    reduceMotion={islandPrefs.reduceMotion}
+                  />
+                </button>
+              )}
             </div>
           ) : (
-            /* 展开态顶部栏（对齐 QuotaView 截图）：左胶囊按钮 + 中间 Agent Logo 切换行 + 右侧筛选/图钉/收起按钮 */
+            /* 展开态顶部栏：左侧不再放运行 Logo；中间 Agent Logo 切换行；右侧操作 + 运行球快速回复入口 */
             <header className="island-header">
               <div className="island-header-side is-leading">
-                {islandView === "usage" ? (
+                {islandView === "usage" && (
                   <button
                     type="button"
                     className="island-chrome-pill"
@@ -1901,22 +1949,6 @@ function Island() {
                     <ChevronRightIcon size={11} className="island-page-back" />
                     <span>{t("返回任务")}</span>
                   </button>
-                ) : (
-                  <button
-                    type="button"
-                    className="island-token-pill"
-                    onClick={() => setIslandView("usage")}
-                    title={t("Token 用量统计")}
-                    aria-label={t("查看 Token 用量统计")}
-                  >
-                    <ActivityOrb
-                      state={leadingOrbState}
-                      size={28}
-                      playback={expanded}
-                      reduceMotion={islandPrefs.reduceMotion}
-                      className="island-token-pill-orb"
-                    />
-                  </button>
                 )}
               </div>
 
@@ -1925,6 +1957,29 @@ function Island() {
               </div>
 
               <div className="island-header-side is-trailing">
+                {hasRunningOrb && allTasks[0] && (
+                  <button
+                    type="button"
+                    className="island-floating-orb-btn is-header"
+                    title={t("点击快速回复当前任务")}
+                    aria-label={t("点击快速回复当前任务")}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      const target = allTasks[0];
+                      if (target) {
+                        void openQuickComposer(target);
+                      }
+                    }}
+                  >
+                    <ActivityOrb
+                      state={leadingOrbState}
+                      size={20}
+                      playback={expanded}
+                      reduceMotion={islandPrefs.reduceMotion}
+                    />
+                  </button>
+                )}
                 {attentionCount > 0 && islandView === "tasks" && (
                   <button
                     type="button"
@@ -2037,6 +2092,7 @@ function Island() {
                             text,
                           });
                         }}
+                        onOpenComposer={openQuickComposer}
                         onReplyFocusChange={(active) => {
                           setIslandTextFocus(active);
                           if (!active && !hoveringRef.current && !pinnedRef.current) {
@@ -6784,8 +6840,11 @@ function Section({
   );
 }
 
+const searchParams = new URLSearchParams(location.search);
 createRoot(document.getElementById("root")!).render(
-  new URLSearchParams(location.search).has("island") ? (
+  searchParams.has("composer") ? (
+    <IslandQuickComposer />
+  ) : searchParams.has("island") ? (
     <Island />
   ) : (
     <WorkspaceApp />

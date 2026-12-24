@@ -1,1 +1,9 @@
-{ "identifier": "island", "windows": ["island"], "permissions": ["core:default"] }
+{
+  "identifier": "island",
+  "windows": ["island", "island-composer"],
+  "permissions": [
+    "core:default",
+    "core:window:allow-start-dragging",
+    "dialog:allow-open"
+  ]
+}
