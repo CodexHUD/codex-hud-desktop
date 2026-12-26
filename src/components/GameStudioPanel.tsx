@@ -8,6 +8,7 @@ import {
   type CloudGameVersion,
   type Command,
   type GamePackResult,
+  type GamePublishProgress,
   type GamePublishResult,
   type GameScanResult,
   type LocalGameProject,
@@ -170,6 +171,7 @@ export function GameStudioPanel({
   const [packing, setPacking] = useState(false);
   const [packResult, setPackResult] = useState<GamePackResult | null>(null);
   const [publishing, setPublishing] = useState(false);
+  const [publishProgress, setPublishProgress] = useState<GamePublishProgress | null>(null);
   const [publishResult, setPublishResult] = useState<GamePublishResult | null>(null);
 
   const [pubVersion, setPubVersion] = useState("1.0.0");
@@ -467,6 +469,25 @@ export function GameStudioPanel({
     }
     setPublishing(true);
     setPublishResult(null);
+    setPublishProgress({
+      active: true,
+      stage: "scanning",
+      message: "[1/4] 正在启动本地查毒、极速打包与 6 线程并发上传...",
+      percent: 4,
+      updatedAt: Date.now(),
+    });
+    const pollTimer = window.setInterval(() => {
+      callLocal<GamePublishProgress>({
+        method: "games.publish.progress",
+        dir: selectedGame.dir,
+      })
+        .then((prog) => {
+          if (prog && prog.stage !== "idle") {
+            setPublishProgress(prog);
+          }
+        })
+        .catch(() => {});
+    }, 350);
     try {
       const res = await callLocal<GamePublishResult>({
         method: "games.publish",
@@ -484,6 +505,13 @@ export function GameStudioPanel({
       if (res.scan) setScanResult(res.scan);
       if (res.pack) setPackResult(res.pack);
       if (res.ok) {
+        setPublishProgress({
+          active: false,
+          stage: "done",
+          message: `v${res.version} 已完成并发上传并通过云端 AI Hash 自动审核`,
+          percent: 100,
+          updatedAt: Date.now(),
+        });
         onNotify(
           `发布成功！v${res.version} 已上传 AWS S3 并通过 AI Hash 自动审核`,
           "success",
@@ -497,14 +525,17 @@ export function GameStudioPanel({
         setCloudVersions(detail.versions || []);
         setPubVersion(bumpSemver(res.version, "patch"));
       } else {
+        setPublishProgress(null);
         onNotify(res.error || "发布被拦截或审核未通过", "error");
       }
     } catch (err) {
+      setPublishProgress(null);
       onNotify(
         `发布失败：${err instanceof Error ? err.message : String(err)}`,
         "error",
       );
     } finally {
+      window.clearInterval(pollTimer);
       setPublishing(false);
     }
   }
@@ -1074,11 +1105,44 @@ export function GameStudioPanel({
                       >
                         <span>
                           {publishing
-                            ? "查毒打包并上传 AWS S3 中..."
-                            : "查毒 → 打包 Hash → 发布到云端 S3"}
+                            ? `发布中 ${publishProgress?.percent ?? 0}%...`
+                            : "查毒 → 极速打包 → 6 线程并发发布 S3"}
                         </span>
                       </button>
                     </div>
+
+                    {publishing && publishProgress && (
+                      <div className="gs-progress-card" role="status" aria-live="polite">
+                        <div className="gs-progress-head">
+                          <strong>{publishProgress.message || "正在处理..."}</strong>
+                          <span>{publishProgress.percent}%</span>
+                        </div>
+                        <div className="gs-progress-track">
+                          <div
+                            className="gs-progress-fill"
+                            style={{ width: `${Math.max(3, Math.min(100, publishProgress.percent))}%` }}
+                          />
+                        </div>
+                        <div className="gs-progress-meta">
+                          {publishProgress.totalBytes ? (
+                            <span>
+                              已传 {formatSize(publishProgress.uploadedBytes || 0)} /{" "}
+                              {formatSize(publishProgress.totalBytes)}
+                            </span>
+                          ) : null}
+                          {publishProgress.speedBps ? (
+                            <span>速率 {formatSize(publishProgress.speedBps)}/s</span>
+                          ) : null}
+                          {publishProgress.totalParts ? (
+                            <span>
+                              分片 {publishProgress.completedParts || 0} /{" "}
+                              {publishProgress.totalParts}
+                              {publishProgress.concurrency ? ` · ${publishProgress.concurrency} 并发` : ""}
+                            </span>
+                          ) : null}
+                        </div>
+                      </div>
+                    )}
 
                     {packResult && (
                       <div className="gs-alert info">
