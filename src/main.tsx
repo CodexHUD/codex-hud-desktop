@@ -48,6 +48,8 @@ import {
   type SshConnectInput,
   type SshHostEntry,
   type SshWorkspaceTarget,
+  type LocalGameProject,
+  type ManagedGamesState,
   type State,
   type TokenCounts,
   type Workspace,
@@ -97,6 +99,7 @@ import {
   type SettingsSectionId,
 } from "./components/SettingsCenter";
 import { GameStudioPanel } from "./components/GameStudioPanel";
+import { GameSimulatorPanel } from "./components/GameSimulatorPanel";
 import {
   QuotaBar,
   UsageRing,
@@ -2447,7 +2450,7 @@ function WorkspaceApp() {
     () => localStorage.getItem("sidebar") === "collapsed",
   );
   const [sidebarWidth, setSidebarWidth] = useWorkbenchPanelWidth("codexhud.sidebarWidth", 254, 205, 420);
-  const [rightPanelWidth, setRightPanelWidth] = useWorkbenchPanelWidth("codexhud.rightPanelWidth", 328, 220, 640);
+  const [rightPanelWidth, setRightPanelWidth] = useWorkbenchPanelWidth("codexhud.rightPanelWidth", 328, 220, 960);
   const [view, setView] = useState<View>("chat");
   const [settingsTab, setSettingsTab] = useState<SettingsSectionId>("general");
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -2464,9 +2467,12 @@ function WorkspaceApp() {
   const [collapsedDirs, setCollapsedDirs] = useState<Record<string, boolean>>(
     {},
   );
-  const [rightPanel, setRightPanel] = useState<"files" | "git">();
+  const [rightPanel, setRightPanel] = useState<"files" | "git" | "game">();
+  const [managedGames, setManagedGames] = useState<LocalGameProject[]>([]);
+  const [gameStudioInitialDir, setGameStudioInitialDir] = useState<string>("");
   const showChanges = rightPanel === "git";
   const showFiles = rightPanel === "files";
+  const showGameSim = rightPanel === "game";
   const [terminalProject, setTerminalProject] = useState<Workspace>();
   const [terminalVisible, setTerminalVisible] = useState(false);
   const [selected, setSelected] = useState<string>();
@@ -2912,6 +2918,25 @@ function WorkspaceApp() {
   const sshWorkspace = workbenchWorkspace?.ssh;
   const terminalWorkspace = sshWorkspace ? undefined : workbenchWorkspace;
   const gitWorkspace = !sshWorkspace && !chosenWorkspaceObj?.ssh ? chosenWorkspace : "";
+  const activeManagedGame = useMemo(() => {
+    if (!terminalWorkspace?.path) return undefined;
+    return managedGames.find((g) => g.dir === terminalWorkspace.path);
+  }, [managedGames, terminalWorkspace?.path]);
+
+  // 同步已添加到「游戏管理」的项目列表，驱动聊天页右上角「游戏模拟」按钮显示
+  useEffect(() => {
+    let cancelled = false;
+    local<ManagedGamesState>({ method: "games.list" })
+      .then((res) => {
+        if (!cancelled && Array.isArray(res?.games)) {
+          setManagedGames(res.games);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [state.workspaces.length, view]);
 
   function toggleProjectTerminal() {
     if (terminalProject) {
@@ -4923,12 +4948,38 @@ function WorkspaceApp() {
         <h1 title={activeGroup?.title ?? active?.title}>
           {view === "settings"
             ? t("设置")
-            : (activeGroup?.title ??
-              (active && !isHero ? active.title : t("新对话")))}
+            : view === "games"
+              ? t("游戏管理")
+              : (activeGroup?.title ??
+                (active && !isHero ? active.title : t("新对话")))}
         </h1>
       </div>
 
       <div className="topbar-tools" role="group" aria-label={t("工作台工具")}>
+        {view === "chat" && activeManagedGame && (
+          <button
+            type="button"
+            className={`topbar-game-btn ${showGameSim ? "is-selected" : ""}`}
+            aria-label={t("游戏运行模拟")}
+            aria-expanded={showGameSim}
+            aria-controls="workbench-right-panel"
+            title={
+              showGameSim
+                ? t("收起游戏模拟器")
+                : t("在右侧运行并模拟游玩「{p0}」", { p0: activeManagedGame.name })
+            }
+            onClick={() => {
+              setRightPanel((panel) => {
+                if (panel === "game") return undefined;
+                if (rightPanelWidth < 480) setRightPanelWidth(560);
+                return "game";
+              });
+            }}
+          >
+            <GamepadIcon size={15} />
+            <span>{t("游戏模拟")}</span>
+          </button>
+        )}
         <button
           type="button"
           className="icon-btn"
@@ -5279,7 +5330,9 @@ function WorkspaceApp() {
         {view === "games" && (
           <GameStudioPanel
             state={state}
+            initialSelectedDir={gameStudioInitialDir}
             callLocal={local}
+            onManagedGamesChanged={setManagedGames}
             onRefreshState={refreshState}
             onClose={() => setView("chat")}
             onNotify={notify}
@@ -5288,19 +5341,50 @@ function WorkspaceApp() {
                 notify(t("无法打开目录"), "error"),
               );
             }}
-            onOpenExistingSession={(sessionId) => {
+            onOpenExistingSession={(sessionId, openSim) => {
               display(sessionId);
               setView("chat");
+              if (openSim) {
+                if (rightPanelWidth < 480) setRightPanelWidth(560);
+                setRightPanel("game");
+              }
             }}
-            onOpenExistingGroup={(groupId) => {
+            onOpenExistingGroup={(groupId, openSim) => {
               const found = state.groups.find((g) => g.id === groupId);
               if (found && found.members[0]) {
                 display(found.members[0], found);
                 setStreamScope("room");
                 setView("chat");
+                if (openSim) {
+                  if (rightPanelWidth < 480) setRightPanelWidth(560);
+                  setRightPanel("game");
+                }
               }
             }}
-            onOpenAgentChat={async (dir, chosenAgent, chosenModel, prompt) => {
+            onOpenChatForGame={async (dir, openSim) => {
+              let ws = state.workspaces.find((w) => !w.ssh && w.path === dir);
+              if (!ws) {
+                ws = await local<State["workspaces"][number]>({
+                  method: "workspace.add",
+                  path: dir,
+                });
+                refreshState();
+              }
+              const latestSession = state.sessions.find(
+                (s) => s.workspace === ws!.id && !s.archived,
+              );
+              if (latestSession) {
+                display(latestSession.id);
+              } else {
+                startFreshChat(ws.id);
+              }
+              setView("chat");
+              if (openSim) {
+                if (rightPanelWidth < 480) setRightPanelWidth(560);
+                setRightPanel("game");
+              }
+            }}
+            onOpenAgentFixChat={async (dir, chosenAgent, chosenModel, prompt) => {
               let ws = state.workspaces.find((w) => !w.ssh && w.path === dir);
               if (!ws) {
                 ws = await local<State["workspaces"][number]>({
@@ -5319,31 +5403,6 @@ function WorkspaceApp() {
               startFreshChat(ws.id);
               setDraft(prompt);
               setView("chat");
-            }}
-            onOpenAgentGroupChat={async (dir, members, title, prompt) => {
-              let ws = state.workspaces.find((w) => !w.ssh && w.path === dir);
-              if (!ws) {
-                ws = await local<State["workspaces"][number]>({
-                  method: "workspace.add",
-                  path: dir,
-                });
-                refreshState();
-              }
-              const result = await local<{ id: string; members: string[] }>({
-                method: "group.create",
-                workspace: ws.id,
-                title,
-                members,
-              });
-              display(result.members[0], {
-                ...result,
-                title,
-                workspace: ws.id,
-              });
-              setStreamScope("room");
-              setDraft(prompt);
-              setView("chat");
-              refreshState();
             }}
           />
         )}
@@ -5640,16 +5699,36 @@ function WorkspaceApp() {
               id="workbench-right-panel"
               className="workbench-right"
               aria-label={t("右侧栏")}
-              hidden={showFiles ? !terminalWorkspace : !showChanges || !gitWorkspace}
+              hidden={
+                showGameSim
+                  ? !activeManagedGame
+                  : showFiles
+                    ? !terminalWorkspace
+                    : !showChanges || !gitWorkspace
+              }
             >
               <WorkbenchPanelHandle
                 side="right"
                 controls="workbench-right-panel"
                 width={rightPanelWidth}
                 min={220}
-                max={640}
+                max={960}
                 onWidth={setRightPanelWidth}
               />
+              {activeManagedGame && (
+                <GameSimulatorPanel
+                  key={activeManagedGame.dir}
+                  game={activeManagedGame}
+                  visible={showGameSim}
+                  load={local}
+                  onClose={() => setRightPanel(undefined)}
+                  onOpenPublish={() => {
+                    setGameStudioInitialDir(activeManagedGame.dir);
+                    setView("games");
+                  }}
+                  notify={notify}
+                />
+              )}
               {terminalWorkspace && (
                 <ProjectFilesPanel
                   key={terminalWorkspace.id}
