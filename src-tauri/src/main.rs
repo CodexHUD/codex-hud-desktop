@@ -252,11 +252,15 @@ async fn local(
     if !allowed {
         return Err("This window cannot perform the action".into());
     }
-    let response = host
+    let mut req = host
         .http
         .post(&host.endpoint)
         .header("x-codexhud-key", &host.capability)
-        .json(&command)
+        .json(&command);
+    if matches!(method, Some("games.publish" | "games.scan" | "games.pack")) {
+        req = req.timeout(Duration::from_secs(900));
+    }
+    let response = req
         .send()
         .await
         .map_err(|_| "Local agent runtime disconnected".to_string())?;
