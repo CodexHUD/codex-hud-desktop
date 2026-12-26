@@ -526,3 +526,14 @@ export function ImageIcon(props: IconProps) {
     </Svg>
   );
 }
+
+export function GamepadIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M6 11h4M8 9v4" />
+      <circle cx="15.5" cy="10.5" r="0.8" fill="currentColor" stroke="none" />
+      <circle cx="17.5" cy="12.5" r="0.8" fill="currentColor" stroke="none" />
+      <path d="M6.4 6h11.2a3.6 3.6 0 0 1 3.55 4.2l-.7 4.2a3.2 3.2 0 0 1-5.58 1.54L13.5 14.5h-3l-1.37 1.44a3.2 3.2 0 0 1-5.58-1.54l-.7-4.2A3.6 3.6 0 0 1 6.4 6Z" />
+    </Svg>
+  );
+}

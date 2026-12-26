@@ -134,6 +134,7 @@ import {
   ExternalWindowIcon,
   FileIcon,
   FolderIcon,
+  GamepadIcon,
   GitBranchIcon,
   GlassIcon,
   HistoryIcon,
@@ -5173,10 +5174,11 @@ function WorkspaceApp() {
               type="button"
               className={`nav ${view === "games" ? "active" : ""}`}
               aria-pressed={view === "games"}
-              title={t("Three.js 游戏工坊")}
+              title={t("Three.js 游戏开发与发布管理")}
               onClick={() => setView("games")}
             >
-              <span>🎮 {t("游戏")}</span>
+              <GamepadIcon size={15} />
+              <span>{t("游戏")}</span>
             </button>
             <button
               type="button"
@@ -5278,20 +5280,70 @@ function WorkspaceApp() {
           <GameStudioPanel
             state={state}
             callLocal={local}
+            onRefreshState={refreshState}
             onClose={() => setView("chat")}
             onNotify={notify}
-            onOpenAgentChat={async (dir, chosenAgent, prompt) => {
-              let ws = state.workspaces.find((w) => w.path === dir);
+            onOpenLocalFolder={(dir) => {
+              void invoke("open_workspace_folder", { path: dir }).catch(() =>
+                notify(t("无法打开目录"), "error"),
+              );
+            }}
+            onOpenExistingSession={(sessionId) => {
+              display(sessionId);
+              setView("chat");
+            }}
+            onOpenExistingGroup={(groupId) => {
+              const found = state.groups.find((g) => g.id === groupId);
+              if (found && found.members[0]) {
+                display(found.members[0], found);
+                setStreamScope("room");
+                setView("chat");
+              }
+            }}
+            onOpenAgentChat={async (dir, chosenAgent, chosenModel, prompt) => {
+              let ws = state.workspaces.find((w) => !w.ssh && w.path === dir);
               if (!ws) {
                 ws = await local<State["workspaces"][number]>({
                   method: "workspace.add",
                   path: dir,
                 });
+                refreshState();
               }
-              setDraftAgent(chosenAgent);
+              persistLastAgent(chosenAgent);
+              if (chosenModel) {
+                setRemembered((prev) => ({
+                  ...prev,
+                  [chosenAgent]: { ...prev[chosenAgent], model: chosenModel },
+                }));
+              }
               startFreshChat(ws.id);
               setDraft(prompt);
               setView("chat");
+            }}
+            onOpenAgentGroupChat={async (dir, members, title, prompt) => {
+              let ws = state.workspaces.find((w) => !w.ssh && w.path === dir);
+              if (!ws) {
+                ws = await local<State["workspaces"][number]>({
+                  method: "workspace.add",
+                  path: dir,
+                });
+                refreshState();
+              }
+              const result = await local<{ id: string; members: string[] }>({
+                method: "group.create",
+                workspace: ws.id,
+                title,
+                members,
+              });
+              display(result.members[0], {
+                ...result,
+                title,
+                workspace: ws.id,
+              });
+              setStreamScope("room");
+              setDraft(prompt);
+              setView("chat");
+              refreshState();
             }}
           />
         )}

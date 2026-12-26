@@ -8357,241 +8357,821 @@ body.is-island-composer {
 }
 
 /* ==================== Three.js Game Studio ==================== */
-.game-studio-root {
+.gs-root {
   display: flex;
   flex-direction: column;
   height: 100%;
   overflow: hidden;
-  padding: 18px 22px;
+  padding: 16px 20px 18px;
   gap: 14px;
 }
-.game-studio-header {
+.gs-topbar {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border, rgba(255, 255, 255, 0.08));
 }
-.game-studio-header h2 {
-  margin: 0 0 4px;
-  font-size: 18px;
+.gs-topbar-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
 }
-.game-studio-header p {
+.gs-brand-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(79, 140, 255, 0.16);
+  color: var(--accent, #5b9bff);
+  border: 1px solid rgba(79, 140, 255, 0.3);
+  flex-shrink: 0;
+}
+.gs-topbar h2 {
+  margin: 0 0 2px;
+  font-size: 16px;
+  font-weight: 700;
+}
+.gs-topbar p {
   margin: 0;
   font-size: 12px;
-  opacity: 0.72;
+  opacity: 0.68;
 }
-.game-studio-header-actions,
-.game-studio-actions,
-.game-studio-inline {
+.gs-topbar-actions,
+.gs-inline-actions {
   display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
 }
-.game-studio-body {
+.gs-shell {
   display: grid;
-  grid-template-columns: 270px 1fr;
-  gap: 14px;
+  grid-template-columns: 288px minmax(0, 1fr);
+  gap: 16px;
   flex: 1;
   min-height: 0;
 }
-.game-studio-sidebar {
+.gs-sidebar {
   display: flex;
   flex-direction: column;
   gap: 10px;
   min-height: 0;
-}
-.game-studio-main {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  overflow-y: auto;
   padding-right: 4px;
 }
-.game-studio-card {
-  background: var(--surface, rgba(255, 255, 255, 0.04));
-  border: 1px solid var(--border, rgba(255, 255, 255, 0.1));
-  border-radius: 12px;
-  padding: 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.game-studio-card h3 {
-  margin: 0;
-  font-size: 14px;
-}
-.game-studio-card input[type="text"],
-.game-studio-card input:not([type]),
-.game-studio-card select {
-  width: 100%;
-  padding: 7px 10px;
-  border-radius: 8px;
-  border: 1px solid var(--border, rgba(255, 255, 255, 0.12));
-  background: var(--bg, rgba(0, 0, 0, 0.25));
-  color: inherit;
-  font-size: 13px;
-}
-.game-studio-filter {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 4px;
-}
-.game-studio-filter button {
-  padding: 5px 6px;
-  font-size: 12px;
-  border-radius: 7px;
-  border: 1px solid var(--border, rgba(255, 255, 255, 0.1));
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-}
-.game-studio-filter button.active {
-  background: var(--accent, #4f8cff);
-  color: #fff;
-  border-color: transparent;
-}
-.game-studio-list {
-  flex: 1;
-  overflow-y: auto;
+.gs-root-box {
+  padding: 10px 12px;
+  border-radius: 11px;
+  background: var(--surface, rgba(255, 255, 255, 0.035));
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.09));
   display: flex;
   flex-direction: column;
   gap: 6px;
 }
-.game-studio-item {
-  text-align: left;
-  padding: 10px;
-  border-radius: 10px;
-  border: 1px solid var(--border, rgba(255, 255, 255, 0.08));
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-}
-.game-studio-item.active {
-  border-color: var(--accent, #4f8cff);
-  background: rgba(79, 140, 255, 0.14);
-}
-.game-studio-item-title {
+.gs-root-box-head {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  font-size: 13px;
-  font-weight: 600;
 }
-.game-studio-badge {
-  font-size: 10px;
-  padding: 2px 6px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.1);
-}
-.game-studio-item-meta,
-.game-studio-path {
-  font-size: 11px;
+.gs-label-muted {
+  font-size: 11.5px;
   opacity: 0.65;
-  margin-top: 3px;
-  word-break: break-all;
 }
-.game-studio-toolbar {
+.gs-link-btn {
+  border: none;
+  background: transparent;
+  color: var(--accent, #5b9bff);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 2px 4px;
+}
+.gs-root-path {
   display: flex;
-  justify-content: space-between;
   align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  opacity: 0.85;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.game-studio-preview {
+.gs-sidebar-cta {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.gs-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: 9px;
+  font-size: 12.5px;
+  font-weight: 600;
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: background 0.14s, border-color 0.14s, opacity 0.14s;
+  white-space: nowrap;
+}
+.gs-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.gs-btn-primary {
+  background: var(--accent, #4f8cff);
+  color: #fff;
+}
+.gs-btn-primary:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+.gs-btn-secondary {
+  background: var(--surface, rgba(255, 255, 255, 0.06));
+  border-color: var(--border, rgba(255, 255, 255, 0.12));
+  color: inherit;
+}
+.gs-btn-secondary:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.11);
+}
+.gs-btn-ghost {
+  background: transparent;
+  border-color: var(--border, rgba(255, 255, 255, 0.1));
+  color: inherit;
+}
+.gs-btn-ghost:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.06);
+}
+.gs-btn-active {
+  background: rgba(79, 140, 255, 0.2);
+  border-color: rgba(79, 140, 255, 0.5);
+  color: var(--accent, #7cb0ff);
+}
+.gs-btn-danger {
+  background: rgba(239, 68, 68, 0.18);
+  border-color: rgba(239, 68, 68, 0.45);
+  color: #f87171;
+}
+.gs-btn-danger:hover:not(:disabled) {
+  background: rgba(239, 68, 68, 0.28);
+}
+.gs-create-drawer {
+  padding: 12px;
+  border-radius: 11px;
+  background: var(--surface, rgba(255, 255, 255, 0.04));
+  border: 1px solid rgba(79, 140, 255, 0.35);
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
-.game-studio-preview-bar {
+.gs-create-title {
+  font-size: 12px;
+  font-weight: 700;
+}
+.gs-create-drawer input,
+.gs-field input,
+.gs-field select,
+.gs-model-select {
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.13));
+  background: var(--bg, rgba(0, 0, 0, 0.22));
+  color: inherit;
+  font-size: 12.5px;
+}
+.gs-template-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.gs-template-row button {
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.1));
+  background: transparent;
+  color: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.gs-template-row button.active {
+  background: rgba(79, 140, 255, 0.2);
+  border-color: var(--accent, #4f8cff);
+  color: var(--accent, #7cb0ff);
+  font-weight: 600;
+}
+.gs-create-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.gs-search-box {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.1));
+  background: var(--surface, rgba(255, 255, 255, 0.03));
+}
+.gs-search-box input {
+  flex: 1;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-size: 12.5px;
+  outline: none;
+}
+.gs-project-list {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.gs-project-card {
+  padding: 10px 11px;
+  border-radius: 11px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.08));
+  background: var(--surface, rgba(255, 255, 255, 0.025));
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  transition: border-color 0.14s, background 0.14s;
+}
+.gs-project-card:hover {
+  border-color: rgba(255, 255, 255, 0.2);
+}
+.gs-project-card.active {
+  border-color: var(--accent, #4f8cff);
+  background: rgba(79, 140, 255, 0.12);
+}
+.gs-project-card-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
+}
+.gs-project-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gs-live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #34d399;
+  box-shadow: 0 0 8px #34d399;
+  flex-shrink: 0;
+}
+.gs-icon-danger {
+  border: none;
+  background: transparent;
+  color: inherit;
+  opacity: 0.45;
+  padding: 3px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.gs-icon-danger:hover {
+  opacity: 1;
+  color: #f87171;
+  background: rgba(239, 68, 68, 0.14);
+}
+.gs-project-path {
+  font-size: 11px;
+  opacity: 0.58;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gs-project-tags {
+  display: flex;
+  align-items: center;
+  gap: 5px;
   flex-wrap: wrap;
-  font-size: 12px;
-  opacity: 0.85;
 }
-.game-studio-iframe {
-  width: 100%;
-  height: 420px;
-  border: 1px solid var(--border, rgba(255, 255, 255, 0.15));
+.gs-tag {
+  font-size: 10.5px;
+  padding: 1.5px 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+}
+.gs-tag.ok {
+  background: rgba(45, 212, 162, 0.18);
+  color: #34d399;
+}
+.gs-tag.warn {
+  background: rgba(250, 204, 21, 0.18);
+  color: #facc15;
+}
+.gs-tag-muted {
+  font-size: 10.5px;
+  opacity: 0.55;
+}
+.gs-empty-sidebar {
+  padding: 22px 14px;
+  text-align: center;
+  border: 1px dashed var(--border, rgba(255, 255, 255, 0.14));
+  border-radius: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.gs-empty-sidebar p {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.gs-empty-sidebar span {
+  font-size: 11.5px;
+  opacity: 0.65;
+  line-height: 1.55;
+}
+
+.gs-main {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  gap: 12px;
+  padding-right: 4px;
+}
+.gs-welcome {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  max-width: 520px;
+  margin: 0 auto;
+  gap: 12px;
+  padding: 36px 20px;
+}
+.gs-welcome-icon {
+  width: 64px;
+  height: 64px;
+  border-radius: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(79, 140, 255, 0.14);
+  color: var(--accent, #5b9bff);
+}
+.gs-welcome h3 {
+  margin: 0;
+  font-size: 18px;
+}
+.gs-welcome p {
+  margin: 0;
+  font-size: 13px;
+  opacity: 0.72;
+  line-height: 1.65;
+}
+.gs-welcome-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.gs-project-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--surface, rgba(255, 255, 255, 0.035));
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.09));
+}
+.gs-project-header-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.gs-project-header-title h3 {
+  margin: 0;
+  font-size: 16px;
+}
+.gs-pill-slug {
+  font-size: 11px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.07);
+  opacity: 0.8;
+}
+.gs-project-header-path {
+  margin-top: 4px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  opacity: 0.65;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.gs-mini-icon-btn {
+  border: none;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  padding: 2px 4px;
+  border-radius: 5px;
+  opacity: 0.75;
+}
+.gs-mini-icon-btn:hover {
+  opacity: 1;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.gs-tabs {
+  display: inline-flex;
+  padding: 3px;
   border-radius: 10px;
-  background: #000;
+  background: rgba(0, 0, 0, 0.18);
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.08));
+  gap: 3px;
 }
-.game-studio-grid {
+.gs-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  opacity: 0.72;
+}
+.gs-tabs button.active {
+  background: var(--accent, #4f8cff);
+  color: #fff;
+  opacity: 1;
+}
+
+.gs-tab-content {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.gs-card {
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--surface, rgba(255, 255, 255, 0.035));
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.09));
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.gs-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.gs-card-head h4 {
+  margin: 0 0 2px;
+  font-size: 14px;
+}
+.gs-card-head p {
+  margin: 0;
+  font-size: 12px;
+  opacity: 0.65;
+}
+.gs-segmented {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.18);
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.08));
+}
+.gs-segmented button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  opacity: 0.72;
+}
+.gs-segmented button.active {
+  background: rgba(79, 140, 255, 0.24);
+  color: var(--accent, #7cb0ff);
+  opacity: 1;
+  font-weight: 600;
+}
+
+.gs-agent-picker-row {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.gs-agent-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.gs-agent-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.12));
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.gs-agent-chip.dim {
+  opacity: 0.5;
+}
+.gs-agent-chip.active {
+  border-color: var(--accent, #4f8cff);
+  background: rgba(79, 140, 255, 0.18);
+  font-weight: 600;
+  opacity: 1;
+}
+.gs-agent-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.gs-agent-launch-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.gs-model-select {
+  width: auto !important;
+  min-width: 190px;
+  max-width: 280px;
+}
+.gs-presets-row,
+.gs-linked-sessions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding-top: 8px;
+  border-top: 1px solid var(--border, rgba(255, 255, 255, 0.06));
+}
+.gs-preset-pill,
+.gs-session-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.11));
+  background: rgba(255, 255, 255, 0.03);
+  color: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.gs-preset-pill:hover,
+.gs-session-pill:hover {
+  border-color: var(--accent, #4f8cff);
+  background: rgba(79, 140, 255, 0.12);
+}
+
+.gs-iframe {
+  width: 100%;
+  height: 440px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.14));
+  border-radius: 10px;
+  background: #050812;
+}
+.gs-preview-expanded .gs-iframe {
+  height: 68vh;
+}
+.gs-preview-placeholder {
+  height: 170px;
+  border-radius: 10px;
+  border: 1px dashed var(--border, rgba(255, 255, 255, 0.14));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  text-align: center;
+  padding: 20px;
+  font-size: 12.5px;
+  opacity: 0.65;
+}
+.gs-lan-qr-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px;
+  border-radius: 10px;
+  background: rgba(79, 140, 255, 0.08);
+  border: 1px solid rgba(79, 140, 255, 0.25);
+}
+.gs-qr-wrap {
+  padding: 6px;
+  background: #fff;
+  border-radius: 8px;
+  display: inline-flex;
+}
+.gs-lan-qr-info {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+}
+.gs-lan-qr-info code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  word-break: break-all;
+}
+
+.gs-pipeline-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.gs-step {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--surface, rgba(255, 255, 255, 0.03));
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.08));
+}
+.gs-step > span {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 700;
+  background: rgba(255, 255, 255, 0.1);
+  flex-shrink: 0;
+}
+.gs-step.done {
+  border-color: rgba(45, 212, 162, 0.45);
+  background: rgba(45, 212, 162, 0.08);
+}
+.gs-step.done > span {
+  background: #10b981;
+  color: #fff;
+}
+.gs-step.fail {
+  border-color: rgba(248, 113, 113, 0.5);
+  background: rgba(248, 113, 113, 0.09);
+}
+.gs-step.fail > span {
+  background: #ef4444;
+  color: #fff;
+}
+.gs-step strong {
+  display: block;
+  font-size: 12.5px;
+}
+.gs-step small {
+  font-size: 11px;
+  opacity: 0.65;
+}
+
+.gs-toggle-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.gs-form-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
 }
-.game-studio-grid label {
+.gs-field {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 5px;
   font-size: 12px;
 }
-.game-studio-check {
-  flex-direction: row !important;
-  align-items: center;
-  gap: 6px !important;
-  white-space: nowrap;
+.gs-field > span {
+  opacity: 0.78;
 }
-.game-studio-alert {
-  padding: 10px 12px;
-  border-radius: 8px;
+.gs-version-input-row {
+  display: flex;
+  gap: 6px;
+}
+.gs-publish-bar {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 4px;
+}
+.gs-alert {
+  padding: 11px 13px;
+  border-radius: 10px;
   font-size: 12px;
   line-height: 1.6;
 }
-.game-studio-alert.ok {
-  background: rgba(45, 212, 162, 0.14);
+.gs-alert.ok {
+  background: rgba(45, 212, 162, 0.12);
   border: 1px solid rgba(45, 212, 162, 0.4);
 }
-.game-studio-alert.danger {
-  background: rgba(255, 107, 122, 0.15);
-  border: 1px solid rgba(255, 107, 122, 0.45);
+.gs-alert.danger {
+  background: rgba(239, 68, 68, 0.14);
+  border: 1px solid rgba(239, 68, 68, 0.45);
 }
-.game-studio-alert.info {
-  background: rgba(79, 140, 255, 0.14);
-  border: 1px solid rgba(79, 140, 255, 0.4);
+.gs-alert.info {
+  background: rgba(79, 140, 255, 0.12);
+  border: 1px solid rgba(79, 140, 255, 0.35);
 }
-.game-studio-versions {
+.gs-alert-title {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.gs-alert-sub {
+  margin-top: 4px;
+  opacity: 0.85;
+}
+.gs-finding-list {
+  margin: 6px 0 0;
+  padding-left: 18px;
+}
+.gs-hash-lines {
+  margin-top: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+  word-break: break-all;
+}
+
+.gs-release-list {
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
-.game-studio-version-row {
+.gs-release-row {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.03);
-  font-size: 12px;
+  gap: 12px;
+  padding: 11px 13px;
+  border-radius: 10px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.08));
+  background: rgba(255, 255, 255, 0.02);
 }
-.game-studio-status {
-  margin-left: 8px;
-  padding: 2px 7px;
-  border-radius: 999px;
-  font-size: 11px;
-}
-.game-studio-status.approved {
-  background: rgba(45, 212, 162, 0.2);
-  color: #34d399;
-}
-.game-studio-status.rejected {
-  background: rgba(255, 107, 122, 0.2);
-  color: #ff6b7a;
-}
-.game-studio-version-hash {
+.gs-release-main {
   display: flex;
-  gap: 10px;
-  opacity: 0.7;
-  font-family: monospace;
+  flex-direction: column;
+  gap: 4px;
 }
-.game-studio-empty,
-.game-studio-empty-main {
-  padding: 20px;
-  text-align: center;
-  font-size: 13px;
+.gs-release-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.gs-release-notes {
+  font-size: 12.5px;
+  opacity: 0.85;
+}
+.gs-release-meta {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 11px;
   opacity: 0.65;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.gs-release-actions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
 }
