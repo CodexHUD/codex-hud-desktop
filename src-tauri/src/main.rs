@@ -294,7 +294,7 @@ async fn local(
         .header("x-codexhud-key", &host.capability)
         .json(&command);
     if matches!(method, Some("games.publish" | "games.scan" | "games.pack")) {
-        req = req.timeout(Duration::from_secs(900));
+        req = req.timeout(Duration::from_secs(3600));
     }
     let response = req
         .send()
