@@ -96,6 +96,7 @@ import {
   SettingsCenter,
   type SettingsSectionId,
 } from "./components/SettingsCenter";
+import { GameStudioPanel } from "./components/GameStudioPanel";
 import {
   QuotaBar,
   UsageRing,
@@ -2372,7 +2373,7 @@ function Island() {
    桌面主工作台（参考 codex-host：Hero 直接聊天 + 树形工作目录 + Harness/Model 二级切换）
    ========================================================================== */
 
-type View = "chat" | "settings";
+type View = "chat" | "settings" | "games";
 
 const pinnedFirst = (a: { pinned?: boolean }, b: { pinned?: boolean }) =>
   Number(Boolean(b.pinned)) - Number(Boolean(a.pinned));
@@ -5170,6 +5171,15 @@ function WorkspaceApp() {
             </button>
             <button
               type="button"
+              className={`nav ${view === "games" ? "active" : ""}`}
+              aria-pressed={view === "games"}
+              title={t("Three.js 游戏工坊")}
+              onClick={() => setView("games")}
+            >
+              <span>🎮 {t("游戏")}</span>
+            </button>
+            <button
+              type="button"
               className={`icon-btn ${showChanges && view === "chat" ? "is-selected" : ""}`}
               title={t("Git 变更 ({p0})", { p0: formatShortcut(prefs.keybindings.toggleGitPanel) })}
               aria-label={t("Git 变更")}
@@ -5261,6 +5271,28 @@ function WorkspaceApp() {
             renderAgentsPanel={() => <AgentPanel state={state} task={task} />}
             renderDevicesPanel={() => <CloudPanel state={state} task={task} />}
             renderUsagePanel={() => <UsagePanel infos={state.agents} />}
+          />
+        )}
+
+        {view === "games" && (
+          <GameStudioPanel
+            state={state}
+            callLocal={local}
+            onClose={() => setView("chat")}
+            onNotify={notify}
+            onOpenAgentChat={async (dir, chosenAgent, prompt) => {
+              let ws = state.workspaces.find((w) => w.path === dir);
+              if (!ws) {
+                ws = await local<State["workspaces"][number]>({
+                  method: "workspace.add",
+                  path: dir,
+                });
+              }
+              setDraftAgent(chosenAgent);
+              startFreshChat(ws.id);
+              setDraft(prompt);
+              setView("chat");
+            }}
           />
         )}
 
