@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
     fs::{self, File, OpenOptions},
-    io::{BufRead, BufReader},
+    io::{BufRead, BufReader, Read, Seek, SeekFrom, Write},
     path::PathBuf,
     process::{Child, Command, Stdio},
     sync::{
@@ -74,13 +74,49 @@ fn start_host(app: &AppHandle) -> Result<Host, Box<dyn std::error::Error>> {
     }
     #[cfg(not(unix))]
     fs::create_dir_all(&data)?;
-    let lock = OpenOptions::new()
+    let mut lock = OpenOptions::new()
         .read(true)
         .write(true)
         .create(true)
         .truncate(false)
         .open(data.join("host.lock"))?;
-    FileExt::try_lock_exclusive(&lock).map_err(|_| "CodexHUD is already running")?;
+    if FileExt::try_lock_exclusive(&lock).is_err() {
+        let replace = cfg!(debug_assertions)
+            && matches!(
+                std::env::var("CODEXHUD_REPLACE_RUNNING").ok().as_deref(),
+                Some("1" | "true")
+            );
+        let mut acquired = false;
+        if replace {
+            let mut pid_buf = String::new();
+            let _ = lock.seek(SeekFrom::Start(0));
+            let _ = lock.read_to_string(&mut pid_buf);
+            if let Ok(old_pid) = pid_buf.trim().parse::<u32>() {
+                if old_pid > 0 && old_pid != std::process::id() {
+                    #[cfg(unix)]
+                    {
+                        let _ = Command::new("kill")
+                            .args(["-TERM", &old_pid.to_string()])
+                            .status();
+                    }
+                }
+            }
+            for _ in 0..30 {
+                std::thread::sleep(Duration::from_millis(100));
+                if FileExt::try_lock_exclusive(&lock).is_ok() {
+                    acquired = true;
+                    break;
+                }
+            }
+        }
+        if !acquired {
+            return Err("CodexHUD is already running".into());
+        }
+    }
+    let _ = lock.set_len(0);
+    let _ = lock.seek(SeekFrom::Start(0));
+    let _ = write!(lock, "{}", std::process::id());
+    let _ = lock.flush();
     let node = if cfg!(windows) { "node.exe" } else { "node" };
     let dir = resources(app)?;
     let capability = format!("{}{}", uuid::Uuid::new_v4(), uuid::Uuid::new_v4());
@@ -2197,7 +2233,22 @@ fn main() {
         .setup(|app| {
             let island_only = std::env::args().any(|arg| arg == "--island-only");
             let app_data_dir = data_dir(app.handle())?;
-            app.manage(start_host(app.handle())?);
+            let host = match start_host(app.handle()) {
+                Ok(host) => host,
+                Err(err) if err.to_string().contains("CodexHUD is already running") => {
+                    eprintln!(
+                        "[CodexHUD] 检测到已有 CodexHUD 实例正在运行（已持有 {}）；避免重复启动。若需替换运行，请先退出旧实例或使用 ./scripts/pro.sh codex-hud-desktop。",
+                        app_data_dir.join("host.lock").display()
+                    );
+                    #[cfg(target_os = "macos")]
+                    if !island_only {
+                        let _ = Command::new("open").args(["-a", "CodexHUD"]).spawn();
+                    }
+                    std::process::exit(0);
+                }
+                Err(err) => return Err(err),
+            };
+            app.manage(host);
             let appearance = AppAppearance::load(app_data_dir.join("appearance.json"));
             let initial_theme = appearance.get();
             let geometry = WorkbenchGeometry::load(app_data_dir.join("window-size.json"));
