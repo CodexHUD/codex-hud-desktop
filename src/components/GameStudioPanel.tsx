@@ -136,8 +136,98 @@ export function GameStudioPanel({
     [availableAgents],
   );
 
-  const [auditAgent, setAuditAgent] = useState<AgentId>(defaultAgentId);
-  const [auditModel, setAuditModel] = useState<string>("");
+const AUDIT_AGENT_STORAGE_KEY = "codexhud.gameStudio.auditAgent";
+const AUDIT_MODEL_STORAGE_KEY = "codexhud.gameStudio.auditModel";
+const COVER_TARGET_WIDTH = 640;
+const COVER_TARGET_HEIGHT = 360;
+const COVER_MAX_BYTES = 160 * 1024;
+
+function readSavedStorage(key: string): string {
+  try {
+    return window.localStorage.getItem(key) || "";
+  } catch {
+    return "";
+  }
+}
+
+function writeSavedStorage(key: string, value: string) {
+  try {
+    if (value) window.localStorage.setItem(key, value);
+    else window.localStorage.removeItem(key);
+  } catch {
+    // ignore storage quota / privacy mode errors
+  }
+}
+
+async function compressCoverImageFile(file: File): Promise<{
+  dataUrl: string;
+  width: number;
+  height: number;
+  bytes: number;
+  origBytes: number;
+}> {
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const objectUrl = URL.createObjectURL(file);
+    const el = new Image();
+    el.onload = () => {
+      URL.revokeObjectURL(objectUrl);
+      resolve(el);
+    };
+    el.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error("无法解码所选图片，请使用 PNG / JPG / WebP 格式"));
+    };
+    el.src = objectUrl;
+  });
+
+  const canvas = document.createElement("canvas");
+  canvas.width = COVER_TARGET_WIDTH;
+  canvas.height = COVER_TARGET_HEIGHT;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("浏览器 Canvas 上下文不可用");
+  ctx.fillStyle = "#0b1120";
+  ctx.fillRect(0, 0, COVER_TARGET_WIDTH, COVER_TARGET_HEIGHT);
+
+  const srcRatio = img.width / Math.max(1, img.height);
+  const dstRatio = COVER_TARGET_WIDTH / COVER_TARGET_HEIGHT;
+  let sx = 0;
+  let sy = 0;
+  let sw = img.width;
+  let sh = img.height;
+  if (srcRatio > dstRatio) {
+    sw = img.height * dstRatio;
+    sx = (img.width - sw) / 2;
+  } else {
+    sh = img.width / dstRatio;
+    sy = (img.height - sh) / 2;
+  }
+  ctx.drawImage(img, sx, sy, sw, sh, 0, 0, COVER_TARGET_WIDTH, COVER_TARGET_HEIGHT);
+
+  let dataUrl = "";
+  let approxBytes = 0;
+  for (const quality of [0.84, 0.76, 0.68, 0.6, 0.52]) {
+    dataUrl = canvas.toDataURL("image/jpeg", quality);
+    const b64 = dataUrl.slice(dataUrl.indexOf(",") + 1);
+    approxBytes = Math.floor((b64.length * 3) / 4);
+    if (approxBytes <= COVER_MAX_BYTES) break;
+  }
+
+  return {
+    dataUrl,
+    width: COVER_TARGET_WIDTH,
+    height: COVER_TARGET_HEIGHT,
+    bytes: approxBytes,
+    origBytes: file.size,
+  };
+}
+
+  const [auditAgent, setAuditAgent] = useState<AgentId>(() => {
+    const saved = readSavedStorage(AUDIT_AGENT_STORAGE_KEY).trim();
+    return (saved || defaultAgentId) as AgentId;
+  });
+  const [auditModel, setAuditModel] = useState<string>(() =>
+    readSavedStorage(AUDIT_MODEL_STORAGE_KEY).trim(),
+  );
   const [useAgentAudit, setUseAgentAudit] = useState(true);
   const [scanning, setScanning] = useState(false);
   const [scanResult, setScanResult] = useState<GameScanResult | null>(null);
@@ -148,10 +238,17 @@ export function GameStudioPanel({
   );
 
   useEffect(() => {
+    if (!availableAgents.length) return;
     if (!availableAgents.some((a) => a.id === auditAgent) && defaultAgentId) {
       setAuditAgent(defaultAgentId);
     }
   }, [availableAgents, auditAgent, defaultAgentId]);
+
+  useEffect(() => {
+    if (auditAgent) {
+      writeSavedStorage(AUDIT_AGENT_STORAGE_KEY, auditAgent);
+    }
+  }, [auditAgent]);
 
   useEffect(() => {
     const models = auditAgentInfo?.models || [];
@@ -160,15 +257,20 @@ export function GameStudioPanel({
       return;
     }
     if (!models.some((m) => m.id === auditModel)) {
-      setAuditModel(models[0]?.id || "");
+      const saved = readSavedStorage(AUDIT_MODEL_STORAGE_KEY).trim();
+      const nextModel = models.some((m) => m.id === saved) ? saved : models[0]?.id || "";
+      setAuditModel(nextModel);
     }
   }, [auditAgentInfo, auditModel]);
+
+  useEffect(() => {
+    writeSavedStorage(AUDIT_MODEL_STORAGE_KEY, auditModel);
+  }, [auditModel]);
 
   useEffect(() => {
     if (initialSelectedDir) setSelectedDir(initialSelectedDir);
   }, [initialSelectedDir]);
 
-  const [packing, setPacking] = useState(false);
   const [packResult, setPackResult] = useState<GamePackResult | null>(null);
   const [publishing, setPublishing] = useState(false);
   const [publishProgress, setPublishProgress] = useState<GamePublishProgress | null>(null);
@@ -179,6 +281,14 @@ export function GameStudioPanel({
   const [pubSlug, setPubSlug] = useState("");
   const [pubDesc, setPubDesc] = useState("");
   const [pubNotes, setPubNotes] = useState("");
+  const [pubCoverDataUrl, setPubCoverDataUrl] = useState("");
+  const [pubCoverMeta, setPubCoverMeta] = useState<{
+    width: number;
+    height: number;
+    bytes: number;
+    origBytes: number;
+  } | null>(null);
+  const [existingCloudCoverUrl, setExistingCloudCoverUrl] = useState("");
   const [cloudVersions, setCloudVersions] = useState<CloudGameVersion[]>([]);
 
   const selectedGame = useMemo(
@@ -273,8 +383,11 @@ export function GameStudioPanel({
     setScanResult(null);
     setPackResult(null);
     setPublishResult(null);
+    setPubCoverDataUrl("");
+    setPubCoverMeta(null);
 
     const matchedCloud = cloudGames.find((c) => c.slug === selectedGame.slug);
+    setExistingCloudCoverUrl(matchedCloud?.coverUrl || "");
     if (matchedCloud?.latestVersion) {
       setPubVersion(bumpSemver(matchedCloud.latestVersion, "patch"));
     } else {
@@ -282,7 +395,7 @@ export function GameStudioPanel({
     }
 
     let cancelled = false;
-    callLocal<{ versions?: CloudGameVersion[] }>({
+    callLocal<{ versions?: CloudGameVersion[]; coverUrl?: string }>({
       method: "games.cloudDetail",
       slug: selectedGame.slug,
     })
@@ -290,6 +403,9 @@ export function GameStudioPanel({
         if (cancelled) return;
         const vers = detail.versions || [];
         setCloudVersions(vers);
+        if (detail.coverUrl) {
+          setExistingCloudCoverUrl(detail.coverUrl);
+        }
         if (vers.length > 0 && vers[0]?.version) {
           setPubVersion(bumpSemver(vers[0].version, "patch"));
         }
@@ -437,27 +553,26 @@ export function GameStudioPanel({
     }
   }
 
-  async function handlePack() {
-    if (!selectedGame) return;
-    setPacking(true);
-    setPackResult(null);
+  async function handleSelectCoverFile(file: File | null | undefined) {
+    if (!file) return;
     try {
-      const res = await callLocal<GamePackResult>({
-        method: "games.pack",
-        dir: selectedGame.dir,
-        slug: pubSlug.trim() || selectedGame.slug,
-        name: pubName.trim() || selectedGame.name,
-        version: pubVersion.trim() || "1.0.0",
+      const compressed = await compressCoverImageFile(file);
+      setPubCoverDataUrl(compressed.dataUrl);
+      setPubCoverMeta({
+        width: compressed.width,
+        height: compressed.height,
+        bytes: compressed.bytes,
+        origBytes: compressed.origBytes,
       });
-      setPackResult(res);
-      onNotify(`已打包标准游戏包：${res.fileName}`, "success");
+      onNotify(
+        `封面已自动裁剪为 ${compressed.width}×${compressed.height} 并压缩至 ${formatSize(compressed.bytes)}`,
+        "success",
+      );
     } catch (err) {
       onNotify(
-        `打包失败：${err instanceof Error ? err.message : String(err)}`,
+        `处理封面失败：${err instanceof Error ? err.message : String(err)}`,
         "error",
       );
-    } finally {
-      setPacking(false);
     }
   }
 
@@ -465,6 +580,10 @@ export function GameStudioPanel({
     if (!selectedGame) return;
     if (!pubSlug.trim() || !pubVersion.trim()) {
       onNotify("请填写游戏 Slug 和版本号（例如 1.0.0）", "error");
+      return;
+    }
+    if (!pubCoverDataUrl) {
+      onNotify("发布前请先上传游戏封面图片（将自动统一为 640×360 并压缩）", "error");
       return;
     }
     setPublishing(true);
@@ -500,10 +619,12 @@ export function GameStudioPanel({
         useAgentAudit,
         agent: auditAgent,
         model: auditModel || undefined,
+        coverDataUrl: pubCoverDataUrl,
       });
       setPublishResult(res);
       if (res.scan) setScanResult(res.scan);
       if (res.pack) setPackResult(res.pack);
+      if (res.coverUrl) setExistingCloudCoverUrl(res.coverUrl);
       if (res.ok) {
         setPublishProgress({
           active: false,
@@ -518,11 +639,12 @@ export function GameStudioPanel({
         );
         setPubNotes("");
         await refreshCloudGames();
-        const detail = await callLocal<{ versions?: CloudGameVersion[] }>({
+        const detail = await callLocal<{ versions?: CloudGameVersion[]; coverUrl?: string }>({
           method: "games.cloudDetail",
           slug: res.slug,
-        }).catch(() => ({ versions: [] }));
+        }).catch(() => ({ versions: [], coverUrl: undefined }));
         setCloudVersions(detail.versions || []);
+        if (detail.coverUrl) setExistingCloudCoverUrl(detail.coverUrl);
         setPubVersion(bumpSemver(res.version, "patch"));
       } else {
         setPublishProgress(null);
@@ -1079,6 +1201,52 @@ export function GameStudioPanel({
                       />
                     </label>
 
+                    <div className="gs-cover-upload-row">
+                      <div className="gs-cover-preview">
+                        {pubCoverDataUrl ? (
+                          <img src={pubCoverDataUrl} alt="待上传封面预览" />
+                        ) : existingCloudCoverUrl ? (
+                          <img src={existingCloudCoverUrl} alt="当前云端封面" />
+                        ) : (
+                          <span>未选择封面（必传）</span>
+                        )}
+                      </div>
+                      <div className="gs-cover-controls">
+                        <div className="gs-cover-title">
+                          <strong>游戏封面图片（发布必传）</strong>
+                          <span className="gs-cover-hint">
+                            选择后自动统一裁剪缩放至 640×360 并压缩图片体积
+                          </span>
+                        </div>
+                        <div className="gs-cover-actions">
+                          <label className="gs-btn gs-btn-secondary gs-file-btn">
+                            <span>{pubCoverDataUrl ? "重新选择封面" : "上传封面图片"}</span>
+                            <input
+                              type="file"
+                              accept="image/*"
+                              style={{ display: "none" }}
+                              onChange={(e) => {
+                                const f = e.target.files?.[0];
+                                e.target.value = "";
+                                void handleSelectCoverFile(f);
+                              }}
+                            />
+                          </label>
+                          {pubCoverMeta && (
+                            <span className="gs-cover-meta">
+                              已优化：{pubCoverMeta.width}×{pubCoverMeta.height} ·{" "}
+                              {formatSize(pubCoverMeta.origBytes)} → {formatSize(pubCoverMeta.bytes)}
+                            </span>
+                          )}
+                          {!pubCoverDataUrl && existingCloudCoverUrl && (
+                            <span className="gs-cover-meta">
+                              当前显示云端现有封面，发布本次版本请上传确认或替换封面
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
                     <div className="gs-publish-bar">
                       <button
                         type="button"
@@ -1091,22 +1259,15 @@ export function GameStudioPanel({
                       </button>
                       <button
                         type="button"
-                        className="gs-btn gs-btn-secondary"
-                        onClick={() => void handlePack()}
-                        disabled={packing || !selectedGame.hasIndex}
-                      >
-                        <span>{packing ? "打包中..." : "仅打包标准 ZIP"}</span>
-                      </button>
-                      <button
-                        type="button"
                         className="gs-btn gs-btn-primary"
                         onClick={() => void handlePublish()}
-                        disabled={publishing || !selectedGame.hasIndex}
+                        disabled={publishing || !selectedGame.hasIndex || !pubCoverDataUrl}
+                        title={!pubCoverDataUrl ? "请先上传游戏封面图片" : undefined}
                       >
                         <span>
                           {publishing
                             ? `发布中 ${publishProgress?.percent ?? 0}%...`
-                            : "查毒 → 极速打包 → 6 线程并发发布 S3"}
+                            : "发布"}
                         </span>
                       </button>
                     </div>
