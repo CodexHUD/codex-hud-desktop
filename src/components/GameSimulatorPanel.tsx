@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { save } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { QRCodeSVG } from "qrcode.react";
 import type { Command, LocalGameProject } from "@codexhud/contracts";
 import {
+  CameraIcon,
   CloseIcon,
   CopyIcon,
   ExternalWindowIcon,
@@ -15,6 +17,15 @@ import {
 } from "../icons";
 
 type CallLocal = <T>(command: Command) => Promise<T>;
+type SimOrientation = "landscape" | "portrait";
+
+type CapturedShot = {
+  dataUrl: string;
+  width: number;
+  height: number;
+  orientation: SimOrientation;
+  capturedAt: number;
+};
 
 export function GameSimulatorPanel({
   game,
@@ -40,21 +51,31 @@ export function GameSimulatorPanel({
   const [error, setError] = useState("");
   const [showQr, setShowQr] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
+  const [orientation, setOrientation] = useState<SimOrientation>("landscape");
+  const [capturing, setCapturing] = useState(false);
+  const [capturedShot, setCapturedShot] = useState<CapturedShot | null>(null);
+  const [savingShot, setSavingShot] = useState(false);
   const [reloadNonce, setReloadNonce] = useState(0);
   const iframeRef = useRef<HTMLIFrameElement>(null);
 
   useEffect(() => {
-    if (!visible) setFullscreen(false);
+    if (!visible) {
+      setFullscreen(false);
+      setCapturedShot(null);
+    }
   }, [visible]);
 
   useEffect(() => {
-    if (!fullscreen) return;
+    if (!fullscreen && !capturedShot) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setFullscreen(false);
+      if (e.key === "Escape") {
+        if (capturedShot) setCapturedShot(null);
+        else setFullscreen(false);
+      }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [fullscreen]);
+  }, [fullscreen, capturedShot]);
 
   const start = useCallback(async () => {
     setLoading(true);
@@ -89,6 +110,126 @@ export function GameSimulatorPanel({
     void start();
   }, [visible, game.dir, game.hasIndex, start]);
 
+  const captureIframeScreen = useCallback(async () => {
+    const win = iframeRef.current?.contentWindow;
+    if (!win || !preview) {
+      notify("游戏画面尚未就绪，请稍后再试", "error");
+      return;
+    }
+    setCapturing(true);
+    try {
+      const requestId = `cap-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const shot = await new Promise<CapturedShot>((resolve, reject) => {
+        const timer = window.setTimeout(() => {
+          window.removeEventListener("message", onMessage);
+          reject(new Error("截图超时：请点击右上角重载按钮刷新游戏画面后再试"));
+        }, 5000);
+
+        const onMessage = (ev: MessageEvent) => {
+          const data = ev.data as {
+            type?: string;
+            requestId?: string;
+            ok?: boolean;
+            dataUrl?: string;
+            width?: number;
+            height?: number;
+            orientation?: SimOrientation;
+            error?: string;
+          };
+          if (!data || data.type !== "codexhud-sim-capture-result" || data.requestId !== requestId) {
+            return;
+          }
+          window.clearTimeout(timer);
+          window.removeEventListener("message", onMessage);
+          if (!data.ok || !data.dataUrl) {
+            reject(new Error(data.error || "浏览器页面截图失败"));
+            return;
+          }
+          resolve({
+            dataUrl: data.dataUrl,
+            width: data.width || 0,
+            height: data.height || 0,
+            orientation: data.orientation || orientation,
+            capturedAt: Date.now(),
+          });
+        };
+
+        window.addEventListener("message", onMessage);
+        win.postMessage({ type: "codexhud-sim-capture", requestId, orientation }, "*");
+      });
+      setCapturedShot(shot);
+      notify(
+        `截图成功（${shot.width}×${shot.height} · ${shot.orientation === "landscape" ? "横屏" : "竖屏"}）`,
+        "success",
+      );
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "截图失败", "error");
+    } finally {
+      setCapturing(false);
+    }
+  }, [notify, orientation, preview]);
+
+  const handleSaveShot = useCallback(async () => {
+    if (!capturedShot) return;
+    setSavingShot(true);
+    try {
+      const stamp = new Date(capturedShot.capturedAt)
+        .toISOString()
+        .replace(/[:.]/g, "-")
+        .slice(0, 19);
+      const defaultName = `${game.slug || "game"}-${capturedShot.orientation}-${stamp}.png`;
+      const targetPath = await save({
+        title: "保存游戏截图",
+        defaultPath: defaultName,
+        filters: [{ name: "PNG 图片", extensions: ["png"] }],
+      });
+      if (!targetPath) return;
+      await load<{ path: string; bytes: number }>({
+        method: "games.screenshot.save",
+        path: targetPath,
+        dataUrl: capturedShot.dataUrl,
+      });
+      notify(`截图已保存：${targetPath}`, "success");
+    } catch (err) {
+      notify(
+        `保存截图失败：${err instanceof Error ? err.message : String(err)}`,
+        "error",
+      );
+    } finally {
+      setSavingShot(false);
+    }
+  }, [capturedShot, game.slug, load, notify]);
+
+  const handleCopyShot = useCallback(async () => {
+    if (!capturedShot) return;
+    try {
+      const res = await fetch(capturedShot.dataUrl);
+      const blob = await res.blob();
+      if (navigator.clipboard && typeof ClipboardItem !== "undefined") {
+        await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+        notify("截图已复制到剪贴板", "success");
+      } else {
+        notify("当前环境不支持图片剪贴板，请使用「保存 PNG」", "info");
+      }
+    } catch (err) {
+      notify(
+        `复制截图失败：${err instanceof Error ? err.message : String(err)}`,
+        "error",
+      );
+    }
+  }, [capturedShot, notify]);
+
+  const handleSwitchOrientationAndRecapture = useCallback(
+    (nextMode: SimOrientation) => {
+      setOrientation(nextMode);
+      setCapturedShot(null);
+      window.setTimeout(() => {
+        void captureIframeScreen();
+      }, 280);
+    },
+    [captureIframeScreen],
+  );
+
   if (!visible) return null;
 
   const iframeSrc = preview
@@ -107,6 +248,40 @@ export function GameSimulatorPanel({
           {preview && <span className="gs-live-dot" title={`运行中 :${preview.port}`} />}
         </div>
         <div className="game-sim-actions">
+          <div className="game-sim-orient-switch" role="group" aria-label="模拟器横竖屏切换">
+            <button
+              type="button"
+              className={`game-sim-orient-btn ${orientation === "landscape" ? "is-active" : ""}`}
+              title="横屏视图（16:9，支持横屏截图）"
+              onClick={() => {
+                setOrientation("landscape");
+                setTimeout(() => iframeRef.current?.focus(), 120);
+              }}
+            >
+              横屏
+            </button>
+            <button
+              type="button"
+              className={`game-sim-orient-btn ${orientation === "portrait" ? "is-active" : ""}`}
+              title="竖屏视图（9:16，支持竖屏截图）"
+              onClick={() => {
+                setOrientation("portrait");
+                setTimeout(() => iframeRef.current?.focus(), 120);
+              }}
+            >
+              竖屏
+            </button>
+          </div>
+          <button
+            type="button"
+            className="icon-btn"
+            title={`截取当前${orientation === "landscape" ? "横屏" : "竖屏"}游戏画面`}
+            aria-label="截取游戏画面"
+            disabled={!preview || capturing}
+            onClick={() => void captureIframeScreen()}
+          >
+            <CameraIcon size={14} />
+          </button>
           <button
             type="button"
             className="icon-btn"
@@ -182,7 +357,7 @@ export function GameSimulatorPanel({
       </header>
 
       <div className="game-sim-hint">
-        <span>点击画面获取焦点，支持 PC 键盘（W/A/S/D、方向键、Q/E/R/T、Space）实机测试</span>
+        <span>点击画面获取焦点，支持横/竖屏切换、一键截图及 PC 键盘实机测试</span>
         {preview && (
           <button
             type="button"
@@ -223,7 +398,7 @@ export function GameSimulatorPanel({
         </div>
       )}
 
-      <div className="game-sim-stage">
+      <div className={`game-sim-stage is-${orientation}`}>
         {loading && !preview ? (
           <div className="game-sim-empty">正在启动本地游戏模拟服务...</div>
         ) : error ? (
@@ -234,15 +409,69 @@ export function GameSimulatorPanel({
             </button>
           </div>
         ) : preview ? (
-          <iframe
-            ref={iframeRef}
-            key={`${game.dir}-${reloadNonce}`}
-            src={iframeSrc}
-            title={game.name}
-            className="game-sim-iframe"
-            allow="fullscreen; autoplay; gamepad; pointer-lock"
-          />
+          <div className={`game-sim-viewport is-${orientation}`}>
+            <iframe
+              ref={iframeRef}
+              key={`${game.dir}-${reloadNonce}`}
+              src={iframeSrc}
+              title={game.name}
+              className="game-sim-iframe"
+              allow="fullscreen; autoplay; gamepad; pointer-lock"
+            />
+          </div>
         ) : null}
+
+        {capturedShot && (
+          <div className="game-sim-shot-modal" role="dialog" aria-label="游戏截图预览">
+            <div className="game-sim-shot-card">
+              <div className="game-sim-shot-head">
+                <strong>
+                  截图预览 · {capturedShot.width}×{capturedShot.height}（
+                  {capturedShot.orientation === "landscape" ? "横屏" : "竖屏"}）
+                </strong>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  title="关闭预览"
+                  onClick={() => setCapturedShot(null)}
+                >
+                  <CloseIcon size={14} />
+                </button>
+              </div>
+              <div className="game-sim-shot-img-wrap">
+                <img src={capturedShot.dataUrl} alt="游戏截图预览" />
+              </div>
+              <div className="game-sim-shot-actions">
+                <button
+                  type="button"
+                  className="gs-btn gs-btn-primary"
+                  disabled={savingShot}
+                  onClick={() => void handleSaveShot()}
+                >
+                  {savingShot ? "保存中..." : "保存 PNG"}
+                </button>
+                <button
+                  type="button"
+                  className="gs-btn gs-btn-secondary"
+                  onClick={() => void handleCopyShot()}
+                >
+                  复制图片
+                </button>
+                <button
+                  type="button"
+                  className="gs-btn gs-btn-ghost"
+                  onClick={() =>
+                    handleSwitchOrientationAndRecapture(
+                      orientation === "landscape" ? "portrait" : "landscape",
+                    )
+                  }
+                >
+                  {orientation === "landscape" ? "切竖屏重截" : "切横屏重截"}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
