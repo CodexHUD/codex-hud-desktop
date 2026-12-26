@@ -9008,55 +9008,18 @@ body.is-island-composer {
   word-break: break-all;
 }
 
-.gs-pipeline-steps {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
-}
-.gs-step {
+.gs-header-sessions {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 10px 12px;
-  border-radius: 10px;
-  background: var(--surface, rgba(255, 255, 255, 0.03));
-  border: 1px solid var(--border, rgba(255, 255, 255, 0.08));
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 8px;
+  margin-top: 2px;
+  border-top: 1px solid var(--border, rgba(255, 255, 255, 0.06));
 }
-.gs-step > span {
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 12px;
-  font-weight: 700;
-  background: rgba(255, 255, 255, 0.1);
-  flex-shrink: 0;
-}
-.gs-step.done {
-  border-color: rgba(45, 212, 162, 0.45);
-  background: rgba(45, 212, 162, 0.08);
-}
-.gs-step.done > span {
-  background: #10b981;
-  color: #fff;
-}
-.gs-step.fail {
-  border-color: rgba(248, 113, 113, 0.5);
-  background: rgba(248, 113, 113, 0.09);
-}
-.gs-step.fail > span {
-  background: #ef4444;
-  color: #fff;
-}
-.gs-step strong {
-  display: block;
-  font-size: 12.5px;
-}
-.gs-step small {
-  font-size: 11px;
-  opacity: 0.65;
+.gs-audit-inline-row {
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border, rgba(255, 255, 255, 0.06));
 }
 
 .gs-toggle-label {

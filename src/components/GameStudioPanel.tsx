@@ -960,75 +960,55 @@ async function compressCoverImageFile(file: File): Promise<{
                     </button>
                   </div>
                 </div>
-              </div>
 
-              {/* 该游戏目录的已有开发会话快捷跳转条 */}
-              {(linkedSessions.length > 0 || linkedGroups.length > 0) && (
-                <div className="gs-quick-sessions-bar">
-                  <span className="gs-label-muted">已有聊天会话（点击直达并可用右上角游戏模拟）：</span>
-                  {linkedGroups.map((grp) => (
-                    <button
-                      key={grp.id}
-                      type="button"
-                      className="gs-session-pill"
-                      onClick={() => onOpenExistingGroup(grp.id, true)}
-                    >
-                      <UsersIcon size={12} />
-                      <span>{grp.title}</span>
-                    </button>
-                  ))}
-                  {linkedSessions.map((sess) => {
-                    const meta = resolveAgentMeta(sess.agent);
-                    return (
+                {/* 已有开发会话紧凑合并进项目头部 */}
+                {(linkedSessions.length > 0 || linkedGroups.length > 0) && (
+                  <div className="gs-header-sessions">
+                    <span className="gs-label-muted">会话</span>
+                    {linkedGroups.map((grp) => (
                       <button
-                        key={sess.id}
+                        key={grp.id}
                         type="button"
                         className="gs-session-pill"
-                        onClick={() => onOpenExistingSession(sess.id, true)}
+                        title="打开群聊并可使用右上角游戏模拟"
+                        onClick={() => onOpenExistingGroup(grp.id, true)}
                       >
-                        <span className="gs-agent-dot" style={{ background: meta.color }} />
-                        <span>
-                          {meta.name} · {sess.title}
-                        </span>
+                        <UsersIcon size={12} />
+                        <span>{grp.title}</span>
                       </button>
-                    );
-                  })}
-                </div>
-              )}
+                    ))}
+                    {linkedSessions.map((sess) => {
+                      const meta = resolveAgentMeta(sess.agent);
+                      return (
+                        <button
+                          key={sess.id}
+                          type="button"
+                          className="gs-session-pill"
+                          title="打开会话并可使用右上角游戏模拟"
+                          onClick={() => onOpenExistingSession(sess.id, true)}
+                        >
+                          <span className="gs-agent-dot" style={{ background: meta.color }} />
+                          <span>
+                            {meta.name} · {sess.title}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
 
-              {/* Tab 1: 查毒审计 + 标准打包 + AWS S3 发布 */}
+              {/* Tab 1: 合并后的精简「安全查毒与云端发布」单卡片 */}
               {activeTab === "publish" && (
                 <div className="gs-tab-content">
-                  <div className="gs-pipeline-steps">
-                    <div className={`gs-step ${scanResult ? (scanResult.safe ? "done" : "fail") : ""}`}>
-                      <span>1</span>
-                      <div>
-                        <strong>本地 Agent 查毒</strong>
-                        <small>静态规则 + 任选 Agent 复核</small>
-                      </div>
-                    </div>
-                    <div className={`gs-step ${packResult ? "done" : ""}`}>
-                      <span>2</span>
-                      <div>
-                        <strong>打包标准 ZIP &amp; Hash</strong>
-                        <small>codexhud-game-v1 + SHA-256</small>
-                      </div>
-                    </div>
-                    <div className={`gs-step ${publishResult ? (publishResult.ok ? "done" : "fail") : ""}`}>
-                      <span>3</span>
-                      <div>
-                        <strong>上传 AWS S3 &amp; 自动过审</strong>
-                        <small>云端 AI 核验 Hash 防篡改</small>
-                      </div>
-                    </div>
-                  </div>
-
                   <section className="gs-card">
                     <div className="gs-card-head">
                       <div>
-                        <h4>第一步：发布前本地 Agent 自动安全查毒</h4>
+                        <h4>发布配置与安全查毒</h4>
                         <p>
-                          扫描挖矿、Cookie/凭证窃取、隐藏 iframe、Shell 注入等恶意代码，并可任选任意已配置 Agent 深度复核
+                          {state.cloud?.signedIn
+                            ? `云端账号：${state.cloud.accountLabel || state.cloud.url} · 自动查毒打包并发布至云端`
+                            : "尚未登录云端账号：请先在设置中登录云端账号后再发布"}
                         </p>
                       </div>
                       <label className="gs-toggle-label">
@@ -1037,14 +1017,14 @@ async function compressCoverImageFile(file: File): Promise<{
                           checked={useAgentAudit}
                           onChange={(e) => setUseAgentAudit(e.target.checked)}
                         />
-                        <span>启用 Agent 深度复核</span>
+                        <span>启用 Agent 深度查毒</span>
                       </label>
                     </div>
 
                     {useAgentAudit && (
-                      <div className="gs-form-grid">
+                      <div className="gs-form-grid gs-audit-inline-row">
                         <label className="gs-field">
-                          <span>查毒 Agent（支持全部已配置内置与自定义 Agent）</span>
+                          <span>查毒 Agent</span>
                           <select
                             value={auditAgent}
                             onChange={(e) => setAuditAgent(e.target.value as AgentId)}
@@ -1058,7 +1038,7 @@ async function compressCoverImageFile(file: File): Promise<{
                           </select>
                         </label>
                         <label className="gs-field">
-                          <span>查毒模型（可选）</span>
+                          <span>查毒模型</span>
                           <select
                             value={auditModel}
                             onChange={(e) => setAuditModel(e.target.value)}
@@ -1083,7 +1063,7 @@ async function compressCoverImageFile(file: File): Promise<{
                         <div className="gs-alert-title">
                           <strong>
                             {scanResult.safe
-                              ? "安全查毒通过，可以安全打包发布"
+                              ? "安全查毒通过，可以安全发布"
                               : "检测到高危病毒/恶意代码，已拦截发布"}
                           </strong>
                           <span>
@@ -1127,19 +1107,6 @@ async function compressCoverImageFile(file: File): Promise<{
                         )}
                       </div>
                     )}
-                  </section>
-
-                  <section className="gs-card">
-                    <div className="gs-card-head">
-                      <div>
-                        <h4>第二步：打包与云端发布配置（AWS S3 + 版本迭代）</h4>
-                        <p>
-                          {state.cloud?.signedIn
-                            ? `已登录云端账号（${state.cloud.accountLabel || state.cloud.url}），发布后自动生成手机端直玩地址`
-                            : "尚未登录云端账号：当前仅可使用本地打包 ZIP，登录云端后即可上传 AWS S3"}
-                        </p>
-                      </div>
-                    </div>
 
                     <div className="gs-form-grid">
                       <label className="gs-field">
