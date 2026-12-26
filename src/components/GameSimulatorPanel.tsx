@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { save } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { QRCodeSVG } from "qrcode.react";
@@ -111,13 +112,48 @@ export function GameSimulatorPanel({
   }, [visible, game.dir, game.hasIndex, start]);
 
   const captureIframeScreen = useCallback(async () => {
-    const win = iframeRef.current?.contentWindow;
-    if (!win || !preview) {
+    const iframe = iframeRef.current;
+    const win = iframe?.contentWindow;
+    if (!iframe || !win || !preview) {
       notify("游戏画面尚未就绪，请稍后再试", "error");
       return;
     }
     setCapturing(true);
     try {
+      // 优先使用原生 WKWebView 区域快照：100% 像素级捕获 WebGL + 左右 DOM 组件 + 外部图片与完整样式
+      const rect = iframe.getBoundingClientRect();
+      if (rect.width > 1 && rect.height > 1) {
+        try {
+          const nativeShot = await invoke<{
+            dataUrl: string;
+            width: number;
+            height: number;
+          }>("capture_webview_rect", {
+            x: rect.left,
+            y: rect.top,
+            width: rect.width,
+            height: rect.height,
+          });
+          if (nativeShot?.dataUrl) {
+            const shot: CapturedShot = {
+              dataUrl: nativeShot.dataUrl,
+              width: nativeShot.width,
+              height: nativeShot.height,
+              orientation: nativeShot.width >= nativeShot.height ? "landscape" : "portrait",
+              capturedAt: Date.now(),
+            };
+            setCapturedShot(shot);
+            notify(
+              `截图成功（${shot.width}×${shot.height} · ${shot.orientation === "landscape" ? "横屏" : "竖屏"}）`,
+              "success",
+            );
+            return;
+          }
+        } catch {
+          // 非 macOS 或原生快照不可用时平滑回退到 iframe 截图桥
+        }
+      }
+
       const requestId = `cap-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
       const shot = await new Promise<CapturedShot>((resolve, reject) => {
         const timer = window.setTimeout(() => {

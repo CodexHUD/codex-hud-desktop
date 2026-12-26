@@ -2157,6 +2157,101 @@ fn save_pasted_attachment(
     build_attachment_payload(&target).ok_or_else(|| "无法读取已保存的附件".into())
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WebviewSnapshotPayload {
+    data_url: String,
+    width: u32,
+    height: u32,
+}
+
+#[cfg(target_os = "macos")]
+extern "C" {
+    fn codexhud_capture_wkwebview_rect(
+        wkwebview_ptr: *mut std::ffi::c_void,
+        x: f64,
+        y: f64,
+        width: f64,
+        height: f64,
+        cb: extern "C" fn(*const u8, usize, u32, u32, *mut std::ffi::c_void),
+        ctx: *mut std::ffi::c_void,
+    );
+}
+
+#[cfg(target_os = "macos")]
+extern "C" fn on_wkwebview_snapshot(
+    bytes: *const u8,
+    len: usize,
+    width: u32,
+    height: u32,
+    ctx: *mut std::ffi::c_void,
+) {
+    if ctx.is_null() {
+        return;
+    }
+    let sender = unsafe { Box::from_raw(ctx as *mut mpsc::SyncSender<Option<(Vec<u8>, u32, u32)>>) };
+    if bytes.is_null() || len == 0 || width == 0 || height == 0 {
+        let _ = sender.send(None);
+        return;
+    }
+    let slice = unsafe { std::slice::from_raw_parts(bytes, len) };
+    let _ = sender.send(Some((slice.to_vec(), width, height)));
+}
+
+#[tauri::command]
+async fn capture_webview_rect(
+    window: WebviewWindow,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+) -> Result<WebviewSnapshotPayload, String> {
+    if !x.is_finite() || !y.is_finite() || !width.is_finite() || !height.is_finite() || width <= 1.0 || height <= 1.0 {
+        return Err("无效的截图区域尺寸".into());
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let (tx, rx) = mpsc::sync_channel::<Option<(Vec<u8>, u32, u32)>>(1);
+        let raw_ctx = Box::into_raw(Box::new(tx)) as usize;
+        if let Err(err) = window.with_webview(move |webview| unsafe {
+            codexhud_capture_wkwebview_rect(
+                webview.inner(),
+                x,
+                y,
+                width,
+                height,
+                on_wkwebview_snapshot,
+                raw_ctx as *mut std::ffi::c_void,
+            );
+        }) {
+            unsafe {
+                drop(Box::from_raw(
+                    raw_ctx as *mut mpsc::SyncSender<Option<(Vec<u8>, u32, u32)>>,
+                ));
+            }
+            return Err(format!("无法访问原生 WebView: {err}"));
+        }
+
+        let captured = tauri::async_runtime::spawn_blocking(move || {
+            rx.recv_timeout(Duration::from_secs(6)).ok().flatten()
+        })
+        .await
+        .map_err(|e| format!("等待截图回调失败: {e}"))?;
+
+        let (png_bytes, px_w, px_h) = captured.ok_or_else(|| "原生 WebView 截图返回空图像".to_string())?;
+        return Ok(WebviewSnapshotPayload {
+            data_url: format!("data:image/png;base64,{}", encode_base64(&png_bytes)),
+            width: px_w,
+            height: px_h,
+        });
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (window, x, y, width, height);
+        Err("NATIVE_SNAPSHOT_UNSUPPORTED".into())
+    }
+}
+
 fn main() {
     let app = tauri::Builder::default()
         .manage(terminal::Terminals::default())
@@ -2185,7 +2280,8 @@ fn main() {
             get_island_composer_task,
             set_app_appearance,
             inspect_attachment_paths,
-            save_pasted_attachment
+            save_pasted_attachment,
+            capture_webview_rect
         ])
         .on_window_event(|window, event| {
             if window.label() != "main" {
