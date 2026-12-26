@@ -2450,7 +2450,7 @@ function WorkspaceApp() {
     () => localStorage.getItem("sidebar") === "collapsed",
   );
   const [sidebarWidth, setSidebarWidth] = useWorkbenchPanelWidth("codexhud.sidebarWidth", 254, 205, 420);
-  const [rightPanelWidth, setRightPanelWidth] = useWorkbenchPanelWidth("codexhud.rightPanelWidth", 328, 220, 960);
+  const [rightPanelWidth, setRightPanelWidth] = useWorkbenchPanelWidth("codexhud.rightPanelWidth", 328, 220, 1400);
   const [view, setView] = useState<View>("chat");
   const [settingsTab, setSettingsTab] = useState<SettingsSectionId>("general");
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -4971,7 +4971,8 @@ function WorkspaceApp() {
             onClick={() => {
               setRightPanel((panel) => {
                 if (panel === "game") return undefined;
-                if (rightPanelWidth < 480) setRightPanelWidth(560);
+                const ideal = Math.max(540, Math.round((window.innerWidth - (sidebarCollapsed ? 0 : sidebarWidth)) * 0.56));
+                if (rightPanelWidth < 480) setRightPanelWidth(ideal);
                 return "game";
               });
             }}
@@ -5697,7 +5698,7 @@ function WorkspaceApp() {
 
             <aside
               id="workbench-right-panel"
-              className="workbench-right"
+              className={`workbench-right ${showGameSim ? "is-game-sim" : ""}`}
               aria-label={t("右侧栏")}
               hidden={
                 showGameSim
@@ -5712,7 +5713,7 @@ function WorkspaceApp() {
                 controls="workbench-right-panel"
                 width={rightPanelWidth}
                 min={220}
-                max={960}
+                max={1400}
                 onWidth={setRightPanelWidth}
               />
               {activeManagedGame && (

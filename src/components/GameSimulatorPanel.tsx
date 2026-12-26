@@ -7,6 +7,8 @@ import {
   CopyIcon,
   ExternalWindowIcon,
   GamepadIcon,
+  MaximizeIcon,
+  MinimizeIcon,
   RefreshIcon,
   ShieldAlertIcon,
   SmartphoneIcon,
@@ -37,8 +39,22 @@ export function GameSimulatorPanel({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [showQr, setShowQr] = useState(false);
+  const [fullscreen, setFullscreen] = useState(false);
   const [reloadNonce, setReloadNonce] = useState(0);
   const iframeRef = useRef<HTMLIFrameElement>(null);
+
+  useEffect(() => {
+    if (!visible) setFullscreen(false);
+  }, [visible]);
+
+  useEffect(() => {
+    if (!fullscreen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setFullscreen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [fullscreen]);
 
   const start = useCallback(async () => {
     setLoading(true);
@@ -80,7 +96,10 @@ export function GameSimulatorPanel({
     : "";
 
   return (
-    <div className="game-sim-panel" aria-label="游戏运行模拟器">
+    <div
+      className={`game-sim-panel ${fullscreen ? "is-fullscreen" : ""}`}
+      aria-label="游戏运行模拟器"
+    >
       <header className="game-sim-head">
         <div className="game-sim-title">
           <GamepadIcon size={15} />
@@ -100,6 +119,19 @@ export function GameSimulatorPanel({
           >
             <RefreshIcon size={14} />
           </button>
+          <button
+            type="button"
+            className={`icon-btn ${fullscreen ? "is-selected" : ""}`}
+            title={fullscreen ? "退出全屏 (Esc)" : "全屏运行游戏"}
+            aria-label={fullscreen ? "退出全屏" : "全屏运行游戏"}
+            disabled={!preview}
+            onClick={() => {
+              setFullscreen((v) => !v);
+              setTimeout(() => iframeRef.current?.focus(), 100);
+            }}
+          >
+            {fullscreen ? <MinimizeIcon size={14} /> : <MaximizeIcon size={14} />}
+          </button>
           {preview?.lanPreviewUrl && (
             <button
               type="button"
@@ -114,7 +146,7 @@ export function GameSimulatorPanel({
             <button
               type="button"
               className="icon-btn"
-              title="在系统浏览器打开全屏游玩"
+              title="在系统浏览器打开"
               onClick={() => {
                 void openUrl(preview.previewUrl).catch(() =>
                   notify("无法调用浏览器打开预览地址", "error"),
@@ -128,15 +160,21 @@ export function GameSimulatorPanel({
             type="button"
             className="icon-btn"
             title="查毒与发布管理"
-            onClick={onOpenPublish}
+            onClick={() => {
+              setFullscreen(false);
+              onOpenPublish();
+            }}
           >
             <ShieldAlertIcon size={14} />
           </button>
           <button
             type="button"
             className="icon-btn"
-            title="收起游戏模拟器"
-            onClick={onClose}
+            title={fullscreen ? "退出全屏并关闭" : "收起游戏模拟器"}
+            onClick={() => {
+              setFullscreen(false);
+              onClose();
+            }}
           >
             <CloseIcon size={14} />
           </button>
