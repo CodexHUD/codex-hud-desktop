@@ -7,19 +7,33 @@ import {
   type WorkspaceGitCommitResult,
   type WorkspaceGitDraftResult,
   type WorkspaceGitFileEntry,
+  type WorkspaceGitPrStatusResult,
 } from "@codexhud/contracts";
 import {
+  ArrowUpIcon,
   ChevronDownIcon,
   ChevronRightIcon,
   CloseIcon,
   CopyIcon,
+  ExternalWindowIcon,
   FolderIcon,
   GitBranchIcon,
   RefreshIcon,
+  SearchIcon,
   SplitColumnsIcon,
   TrashIcon,
 } from "./icons";
+import { GitHistoryView } from "./components/GitHistoryView";
+import { GitPrView } from "./components/GitPrView";
 import type { DiffLayoutMode } from "./preferences";
+
+type GitMainTab = "changes" | "history" | "pr";
+
+const mainTabs: readonly { id: GitMainTab; label: string }[] = [
+  { id: "changes", label: "更改" },
+  { id: "history", label: "历史" },
+  { id: "pr", label: "PR" },
+];
 
 const sections = [
   { id: "status", label: "文件" },
@@ -296,6 +310,12 @@ export function GitPanel({
   onGitMutated?: () => void;
 }) {
   useLocale();
+  const [mainTab, setMainTab] = useState<GitMainTab>("changes");
+  const [historyScope, setHistoryScope] = useState<"branch" | "all">("branch");
+  const [historySearchOpen, setHistorySearchOpen] = useState(false);
+  const [prSnapshot, setPrSnapshot] = useState<WorkspaceGitPrStatusResult | null>(
+    null,
+  );
   const [section, setSection] =
     useState<(typeof sections)[number]["id"]>("status");
   const [activeRepo, setActiveRepo] = useState<string>(controlledRepo || ".");
@@ -328,6 +348,7 @@ export function GitPanel({
 
   useEffect(() => {
     if (visible && focusCommitSignal && focusCommitSignal > 0) {
+      setMainTab("changes");
       requestAnimationFrame(() => subjectInputRef.current?.focus());
     }
   }, [visible, focusCommitSignal]);
@@ -686,6 +707,7 @@ export function GitPanel({
           setCommitMessage("");
           setExcludedPaths(new Set());
         }
+        setRefresh((n) => n + 1);
         onNotify?.(res.summary, "success");
         onGitMutated?.();
       } catch (failure) {
@@ -765,6 +787,9 @@ export function GitPanel({
 
   const repos = data?.repos ?? [];
   const hasMultiRepos = repos.length > 1;
+  const aheadCount = data?.ahead ?? 0;
+  const behindCount = data?.behind ?? 0;
+  const showQuickPush = Boolean(data?.hasRemote && aheadCount > 0);
   const actionLabel =
     commitAction === "commit_and_push"
       ? t("提交并推送")
@@ -774,146 +799,264 @@ export function GitPanel({
 
   return (
     <aside
-      className={`git-panel ${layout === "split" && isDiffSection ? "is-split" : ""} ${
-        wordWrap ? "is-wrap" : ""
-      }`}
+      className={`git-panel ${
+        mainTab === "changes" && layout === "split" && isDiffSection
+          ? "is-split"
+          : ""
+      } ${wordWrap ? "is-wrap" : ""}`}
       aria-label={t("Git 变更")}
     >
-      <header>
-        <div className="git-heading">
-          <GitBranchIcon size={14} />
-          <strong>{t("Git")}</strong>
-          {!hasMultiRepos && (
-            <small title={workspaceName}>{workspaceName}</small>
-          )}
-        </div>
-        <div className="actions">
-          {isDiffSection && (
-            <>
+      {/* Kettu 风格两行头部：第一行 仓库/分支融合胶囊 + 推送按钮 + 操作；第二行 更改/历史/PR 分段标签 + 上下文工具 */}
+      <div className="git-kettu-head">
+        <div className="git-repo-bar">
+          <div className="git-place-group">
+            <div className="git-place-repo">
+              {hasMultiRepos ? (
+                <select
+                  className="git-repo-select"
+                  aria-label={t("选择 Git 仓库")}
+                  value={activeRepo}
+                  onChange={(e) => {
+                    const nextRepo = e.target.value;
+                    setActiveRepo(nextRepo);
+                    setExcludedPaths(new Set());
+                    setCommitError("");
+                    setPrSnapshot(null);
+                    onRepoChange?.(nextRepo);
+                  }}
+                >
+                  {repos.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.name}
+                      {r.changedCount > 0 ? ` (${r.changedCount})` : ""}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <span className="git-repo-chip" title={workspaceName}>
+                  {repos[0]?.name || workspaceName}
+                </span>
+              )}
+              {files.length > 0 && (
+                <span
+                  className="git-dirty-dot"
+                  title={t("{p0} 个未提交更改", { p0: files.length })}
+                />
+              )}
+            </div>
+            <span className="git-branch-pill" title={data?.branch || "HEAD"}>
+              <GitBranchIcon size={12} />
+              <span>{data?.branch || "—"}</span>
+              {behindCount > 0 && (
+                <em
+                  className="git-sync-badge is-behind"
+                  title={t("落后远程提交数")}
+                >
+                  ↓{behindCount}
+                </em>
+              )}
+            </span>
+          </div>
+
+          <div className="git-head-actions">
+            {showQuickPush && (
               <button
                 type="button"
-                className={`icon-btn ${layout === "split" ? "is-active" : ""}`}
-                title={
-                  layout === "split"
-                    ? t("切换为统一单栏 Diff")
-                    : t("切换为双栏对比 Diff")
-                }
-                aria-label={t("切换 Diff 布局")}
-                onClick={onToggleLayout}
+                className="git-quick-push-btn"
+                disabled={committing || discarding || pending}
+                title={t("推送 {p0} 个本地提交到远程", { p0: aheadCount })}
+                onClick={() => void runCommit("push")}
               >
-                <SplitColumnsIcon size={14} />
+                <ArrowUpIcon size={12} />
+                <span>
+                  {committing ? t("推送中…") : `${t("推送")} ${aheadCount}`}
+                </span>
               </button>
-              <button
-                type="button"
-                className={`git-mini-toggle ${wordWrap ? "is-active" : ""}`}
-                title={t("切换长行自动折行")}
-                onClick={onToggleWrap}
-              >
-                {t("折行")}
-              </button>
-            </>
-          )}
-          {content && (
+            )}
             <button
               type="button"
               className="icon-btn"
-              title={t("复制当前变更文本")}
-              aria-label={t("复制变更内容")}
-              onClick={() => void copyContent()}
+              title={t("刷新")}
+              aria-label={t("刷新 Git")}
+              disabled={pending}
+              onClick={() => setRefresh((n) => n + 1)}
             >
-              <CopyIcon size={13} />
+              <RefreshIcon size={14} />
             </button>
-          )}
-          <button
-            type="button"
-            className="icon-btn"
-            title={t("刷新")}
-            aria-label={t("刷新 Git 变更")}
-            disabled={pending}
-            onClick={() => setRefresh((n) => n + 1)}
-          >
-            <RefreshIcon size={14} />
-          </button>
-          <button
-            type="button"
-            className="icon-btn"
-            title={t("关闭")}
-            aria-label={t("关闭 Git 变更面板")}
-            onClick={close}
-          >
-            <CloseIcon size={14} />
-          </button>
-        </div>
-      </header>
-
-      {/* 仓库与分支栏（对照 Kettu 右侧 Git 面板头部） */}
-      <div className="git-repo-bar">
-        {hasMultiRepos ? (
-          <select
-            className="git-repo-select"
-            aria-label={t("选择 Git 仓库")}
-            value={activeRepo}
-            onChange={(e) => {
-              const nextRepo = e.target.value;
-              setActiveRepo(nextRepo);
-              setExcludedPaths(new Set());
-              setCommitError("");
-              onRepoChange?.(nextRepo);
-            }}
-          >
-            {repos.map((r) => (
-              <option key={r.id} value={r.id}>
-                {r.name}
-                {r.changedCount > 0 ? ` (${r.changedCount})` : ""}
-              </option>
-            ))}
-          </select>
-        ) : (
-          <span className="git-repo-chip" title={workspaceName}>
-            {repos[0]?.name || workspaceName}
-          </span>
-        )}
-        <span className="git-branch-pill" title={data?.branch || "HEAD"}>
-          <GitBranchIcon size={12} />
-          <span>{data?.branch || "—"}</span>
-          {(data?.ahead ?? 0) > 0 && (
-            <em className="git-sync-badge" title={t("领先远程提交数")}>
-              ↑{data?.ahead}
-            </em>
-          )}
-          {(data?.behind ?? 0) > 0 && (
-            <em className="git-sync-badge is-behind" title={t("落后远程提交数")}>
-              ↓{data?.behind}
-            </em>
-          )}
-        </span>
-      </div>
-
-      <div className="git-subbar">
-        <nav className="segmented-group" aria-label={t("变更类型")}>
-          {sections.map((tab) => (
             <button
               type="button"
-              key={tab.id}
-              aria-pressed={section === tab.id}
-              className={`segmented-btn ${section === tab.id ? "chosen" : ""}`}
-              onClick={() => setSection(tab.id)}
+              className="icon-btn"
+              title={t("关闭")}
+              aria-label={t("关闭 Git 面板")}
+              onClick={close}
             >
-              {t(tab.label)}
-              {tab.id === "status" && files.length > 0 ? ` (${files.length})` : ""}
+              <CloseIcon size={14} />
             </button>
-          ))}
-        </nav>
-        {diffStats && (
-          <div className="git-stats" aria-label={t("增删行数统计")}>
-            <span className="git-stat-add">+{diffStats.added}</span>
-            <span className="git-stat-del">-{diffStats.removed}</span>
           </div>
-        )}
+        </div>
+
+        <div className="git-views-bar">
+          <nav className="segmented-group git-main-tabs" aria-label={t("Git 视图")}>
+            {mainTabs.map((tab) => (
+              <button
+                type="button"
+                key={tab.id}
+                aria-pressed={mainTab === tab.id}
+                className={`segmented-btn ${mainTab === tab.id ? "chosen" : ""}`}
+                onClick={() => setMainTab(tab.id)}
+              >
+                {t(tab.label)}
+                {tab.id === "changes" && files.length > 0 && (
+                  <span className="git-tab-count">{files.length}</span>
+                )}
+                {tab.id === "pr" && prSnapshot?.currentPr && (
+                  <span
+                    className={`git-tab-dot is-${prSnapshot.currentPr.state}`}
+                    aria-hidden="true"
+                  />
+                )}
+              </button>
+            ))}
+          </nav>
+
+          <div className="git-views-tools">
+            {mainTab === "history" && (
+              <>
+                <select
+                  className="git-scope-select"
+                  aria-label={t("历史范围")}
+                  value={historyScope}
+                  onChange={(e) =>
+                    setHistoryScope(e.target.value as "branch" | "all")
+                  }
+                >
+                  <option value="branch">{t("此分支")}</option>
+                  <option value="all">{t("所有分支")}</option>
+                </select>
+                <button
+                  type="button"
+                  className={`icon-btn ${historySearchOpen ? "is-active" : ""}`}
+                  title={t("搜索提交历史")}
+                  aria-label={t("搜索提交历史")}
+                  onClick={() => setHistorySearchOpen((v) => !v)}
+                >
+                  <SearchIcon size={14} />
+                </button>
+              </>
+            )}
+
+            {mainTab === "pr" && prSnapshot?.currentPr?.url && (
+              <button
+                type="button"
+                className="icon-btn"
+                title={t("在 GitHub 中打开")}
+                aria-label={t("在 GitHub 中打开")}
+                onClick={() =>
+                  window.open(
+                    prSnapshot.currentPr!.url,
+                    "_blank",
+                    "noopener,noreferrer",
+                  )
+                }
+              >
+                <ExternalWindowIcon size={14} />
+              </button>
+            )}
+
+            {mainTab === "changes" && diffStats && (
+              <div className="git-stats" aria-label={t("增删行数统计")}>
+                <span className="git-stat-add">+{diffStats.added}</span>
+                <span className="git-stat-del">-{diffStats.removed}</span>
+              </div>
+            )}
+          </div>
+        </div>
       </div>
 
+      {/* 「更改」页签二级切换条（文件 / 未暂存 / 已暂存 + Diff 工具） */}
+      {mainTab === "changes" && (
+        <div className="git-subbar">
+          <nav className="segmented-group is-compact" aria-label={t("变更类型")}>
+            {sections.map((tab) => (
+              <button
+                type="button"
+                key={tab.id}
+                aria-pressed={section === tab.id}
+                className={`segmented-btn ${section === tab.id ? "chosen" : ""}`}
+                onClick={() => setSection(tab.id)}
+              >
+                {t(tab.label)}
+              </button>
+            ))}
+          </nav>
+          <div className="git-subbar-actions">
+            {isDiffSection && (
+              <>
+                <button
+                  type="button"
+                  className={`icon-btn ${layout === "split" ? "is-active" : ""}`}
+                  title={
+                    layout === "split"
+                      ? t("切换为统一单栏 Diff")
+                      : t("切换为双栏对比 Diff")
+                  }
+                  aria-label={t("切换 Diff 布局")}
+                  onClick={onToggleLayout}
+                >
+                  <SplitColumnsIcon size={13} />
+                </button>
+                <button
+                  type="button"
+                  className={`git-mini-toggle ${wordWrap ? "is-active" : ""}`}
+                  title={t("切换长行自动折行")}
+                  onClick={onToggleWrap}
+                >
+                  {t("折行")}
+                </button>
+              </>
+            )}
+            {content && (
+              <button
+                type="button"
+                className="icon-btn"
+                title={t("复制当前变更文本")}
+                aria-label={t("复制变更内容")}
+                onClick={() => void copyContent()}
+              >
+                <CopyIcon size={12} />
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       <div className="git-panel-body">
-        {pending ? (
+        {mainTab === "history" ? (
+          <GitHistoryView
+            workspace={workspace}
+            repo={activeRepo || "."}
+            scope={historyScope}
+            searchOpen={historySearchOpen}
+            refreshSignal={refresh}
+            uncommittedCount={files.length}
+            load={load}
+            onOpenChanges={() => setMainTab("changes")}
+            onCopied={onCopied}
+          />
+        ) : mainTab === "pr" ? (
+          <GitPrView
+            workspace={workspace}
+            repo={activeRepo || "."}
+            refreshSignal={refresh}
+            load={load}
+            onNotify={onNotify}
+            onPrLoaded={setPrSnapshot}
+            onGitMutated={() => {
+              setRefresh((n) => n + 1);
+              onGitMutated?.();
+            }}
+          />
+        ) : pending ? (
           <p className="muted git-empty-state" role="status">
             {t("正在读取 Git 变更…")}
           </p>
@@ -1012,8 +1155,8 @@ export function GitPanel({
         )}
       </div>
 
-      {/* 底部提交栏（对照 Kettu 紧凑单输入框 + AI 起草） */}
-      {!error && (
+      {/* 底部提交栏（仅在「更改」页签显示） */}
+      {mainTab === "changes" && !error && (
         <div className="git-commit-box">
           <div className="git-commit-well">
             <textarea
