@@ -146,20 +146,24 @@ export function SidebarContextMenu({
       }}
     >
       {items.map(({ id, label, Icon }) => (
-        <button
-          className={id === "delete" ? "is-danger" : undefined}
-          type="button"
-          role="menuitem"
-          key={id}
-          tabIndex={-1}
-          onClick={() => {
-            trigger.focus({ preventScroll: true });
-            onAction(id);
-          }}
-        >
-          <Icon size={14} />
-          {label}
-        </button>
+        <div key={id} className="menu-item-slot">
+          {id === "delete" && items.length > 1 && (
+            <div className="menu-separator" role="separator" />
+          )}
+          <button
+            className={id === "delete" ? "menu-item is-danger" : "menu-item"}
+            type="button"
+            role="menuitem"
+            tabIndex={-1}
+            onClick={() => {
+              trigger.focus({ preventScroll: true });
+              onAction(id);
+            }}
+          >
+            <Icon size={14} />
+            <span>{label}</span>
+          </button>
+        </div>
       ))}
     </div>
   );

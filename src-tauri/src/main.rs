@@ -2093,6 +2093,158 @@ fn build_attachment_payload(path: &std::path::Path) -> Option<AttachmentPayload>
     })
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AttachmentPreviewPayload {
+    kind: String, // "image" | "video" | "audio" | "pdf" | "text" | "binary"
+    name: String,
+    path: String,
+    size: u64,
+    mime_type: Option<String>,
+    data_url: Option<String>,
+    content: Option<String>,
+    truncated: bool,
+    too_large: bool,
+}
+
+fn detect_attachment_mime(ext: &str) -> (&'static str, Option<&'static str>) {
+    match ext {
+        "png" => ("image", Some("image/png")),
+        "jpg" | "jpeg" => ("image", Some("image/jpeg")),
+        "gif" => ("image", Some("image/gif")),
+        "webp" => ("image", Some("image/webp")),
+        "bmp" => ("image", Some("image/bmp")),
+        "svg" => ("image", Some("image/svg+xml")),
+        "ico" => ("image", Some("image/x-icon")),
+        "avif" => ("image", Some("image/avif")),
+        "mp4" | "m4v" => ("video", Some("video/mp4")),
+        "webm" => ("video", Some("video/webm")),
+        "mov" => ("video", Some("video/quicktime")),
+        "ogv" => ("video", Some("video/ogg")),
+        "mkv" => ("video", Some("video/x-matroska")),
+        "mp3" => ("audio", Some("audio/mpeg")),
+        "wav" => ("audio", Some("audio/wav")),
+        "m4a" => ("audio", Some("audio/mp4")),
+        "ogg" => ("audio", Some("audio/ogg")),
+        "flac" => ("audio", Some("audio/flac")),
+        "aac" => ("audio", Some("audio/aac")),
+        "pdf" => ("pdf", Some("application/pdf")),
+        _ => ("other", None),
+    }
+}
+
+#[tauri::command]
+fn read_attachment_preview(path: String) -> Result<AttachmentPreviewPayload, String> {
+    let raw = PathBuf::from(path.trim());
+    let canonical = fs::canonicalize(&raw).unwrap_or(raw);
+    let meta = fs::metadata(&canonical).map_err(|e| format!("无法访问文件: {e}"))?;
+    if !meta.is_file() {
+        return Err("目标不是有效文件".into());
+    }
+    let size = meta.len();
+    let name = canonical
+        .file_name()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_else(|| "file".to_string());
+    let ext = canonical
+        .extension()
+        .map(|s| s.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default();
+    let (detected_kind, detected_mime) = detect_attachment_mime(&ext);
+    let canonical_str = canonical.to_string_lossy().to_string();
+
+    if matches!(detected_kind, "image" | "video" | "audio" | "pdf") {
+        let max_bytes: u64 = match detected_kind {
+            "video" => 32 * 1024 * 1024,
+            "image" | "audio" | "pdf" => 20 * 1024 * 1024,
+            _ => 0,
+        };
+        if size > max_bytes {
+            return Ok(AttachmentPreviewPayload {
+                kind: detected_kind.to_string(),
+                name,
+                path: canonical_str,
+                size,
+                mime_type: detected_mime.map(|s| s.to_string()),
+                data_url: None,
+                content: None,
+                truncated: false,
+                too_large: true,
+            });
+        }
+        let bytes = fs::read(&canonical).map_err(|e| format!("读取文件失败: {e}"))?;
+        let mime = detected_mime.unwrap_or("application/octet-stream");
+        let data_url = format!("data:{mime};base64,{}", encode_base64(&bytes));
+        return Ok(AttachmentPreviewPayload {
+            kind: detected_kind.to_string(),
+            name,
+            path: canonical_str,
+            size,
+            mime_type: Some(mime.to_string()),
+            data_url: Some(data_url),
+            content: None,
+            truncated: false,
+            too_large: false,
+        });
+    }
+
+    // 尝试按 UTF-8 文本读取前 256 KB
+    use std::io::Read;
+    let mut file = fs::File::open(&canonical).map_err(|e| format!("打开文件失败: {e}"))?;
+    let max_text: usize = 256 * 1024;
+    let mut buf = Vec::with_capacity((size as usize).min(max_text + 1));
+    file.take((max_text + 1) as u64)
+        .read_to_end(&mut buf)
+        .map_err(|e| format!("读取文件失败: {e}"))?;
+    let truncated = buf.len() > max_text;
+    if truncated {
+        buf.truncate(max_text);
+    }
+    let has_nul = buf.iter().take(8192).any(|&b| b == 0);
+    if !has_nul {
+        if let Ok(text) = String::from_utf8(buf.clone()) {
+            return Ok(AttachmentPreviewPayload {
+                kind: "text".to_string(),
+                name,
+                path: canonical_str,
+                size,
+                mime_type: Some("text/plain".to_string()),
+                data_url: None,
+                content: Some(text),
+                truncated,
+                too_large: false,
+            });
+        }
+        let lossy = String::from_utf8_lossy(&buf);
+        let replacement_count = lossy.chars().filter(|&c| c == '\u{FFFD}').count();
+        if replacement_count < 8 {
+            return Ok(AttachmentPreviewPayload {
+                kind: "text".to_string(),
+                name,
+                path: canonical_str,
+                size,
+                mime_type: Some("text/plain".to_string()),
+                data_url: None,
+                content: Some(lossy.into_owned()),
+                truncated,
+                too_large: false,
+            });
+        }
+    }
+
+    Ok(AttachmentPreviewPayload {
+        kind: "binary".to_string(),
+        name,
+        path: canonical_str,
+        size,
+        mime_type: None,
+        data_url: None,
+        content: None,
+        truncated: false,
+        too_large: false,
+    })
+}
+
 #[tauri::command]
 fn inspect_attachment_paths(paths: Vec<String>) -> Vec<AttachmentPayload> {
     let mut out = Vec::new();
@@ -2280,6 +2432,7 @@ fn main() {
             get_island_composer_task,
             set_app_appearance,
             inspect_attachment_paths,
+            read_attachment_preview,
             save_pasted_attachment,
             capture_webview_rect
         ])

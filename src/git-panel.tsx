@@ -9,11 +9,15 @@ import {
   type WorkspaceGitFileEntry,
 } from "@codexhud/contracts";
 import {
+  ChevronDownIcon,
+  ChevronRightIcon,
   CloseIcon,
   CopyIcon,
+  FolderIcon,
   GitBranchIcon,
   RefreshIcon,
   SplitColumnsIcon,
+  TrashIcon,
 } from "./icons";
 import type { DiffLayoutMode } from "./preferences";
 
@@ -160,6 +164,104 @@ function statusBadgeTone(code: string): string {
   return "is-mod";
 }
 
+interface GitTreeDirNode {
+  kind: "dir";
+  id: string;
+  name: string;
+  children: GitTreeNode[];
+  filePaths: string[];
+}
+
+interface GitTreeFileNode {
+  kind: "file";
+  id: string;
+  name: string;
+  file: WorkspaceGitFileEntry;
+}
+
+type GitTreeNode = GitTreeDirNode | GitTreeFileNode;
+
+/** 将平铺改动文件构建为按目录折叠、且自动压缩单子目录链的树（对照 Kettu） */
+function buildGitFileTree(files: readonly WorkspaceGitFileEntry[]): GitTreeNode[] {
+  interface MutableDir {
+    name: string;
+    path: string;
+    dirs: Map<string, MutableDir>;
+    files: WorkspaceGitFileEntry[];
+  }
+  const root: MutableDir = { name: "", path: "", dirs: new Map(), files: [] };
+
+  for (const file of files) {
+    const parts = file.path.split("/").filter(Boolean);
+    if (parts.length <= 1) {
+      root.files.push(file);
+      continue;
+    }
+    let cur = root;
+    for (let i = 0; i < parts.length - 1; i++) {
+      const seg = parts[i];
+      let next = cur.dirs.get(seg);
+      if (!next) {
+        next = {
+          name: seg,
+          path: cur.path ? `${cur.path}/${seg}` : seg,
+          dirs: new Map(),
+          files: [],
+        };
+        cur.dirs.set(seg, next);
+      }
+      cur = next;
+    }
+    cur.files.push(file);
+  }
+
+  const finalize = (dir: MutableDir): GitTreeNode[] => {
+    const dirNodes: GitTreeDirNode[] = [];
+    for (const sub of dir.dirs.values()) {
+      let merged = sub;
+      let label = sub.name;
+      while (merged.dirs.size === 1 && merged.files.length === 0) {
+        const only = [...merged.dirs.values()][0];
+        label = `${label}/${only.name}`;
+        merged = only;
+      }
+      const children = finalize(merged);
+      const filePaths: string[] = [];
+      const collect = (nodes: GitTreeNode[]) => {
+        for (const n of nodes) {
+          if (n.kind === "file") filePaths.push(n.file.path);
+          else collect(n.children);
+        }
+      };
+      collect(children);
+      dirNodes.push({
+        kind: "dir",
+        id: merged.path,
+        name: label,
+        children,
+        filePaths,
+      });
+    }
+    dirNodes.sort((a, b) => a.name.localeCompare(b.name));
+
+    const fileNodes: GitTreeFileNode[] = [...dir.files]
+      .sort((a, b) => a.path.localeCompare(b.path))
+      .map((file) => {
+        const parts = file.path.split("/");
+        return {
+          kind: "file",
+          id: file.path,
+          name: parts[parts.length - 1] || file.path,
+          file,
+        };
+      });
+
+    return [...dirNodes, ...fileNodes];
+  };
+
+  return finalize(root);
+}
+
 export function GitPanel({
   workspace,
   visible,
@@ -204,8 +306,8 @@ export function GitPanel({
 
   // 提交框与文件勾选状态
   const [excludedPaths, setExcludedPaths] = useState<Set<string>>(new Set());
-  const [commitSubject, setCommitSubject] = useState("");
-  const [commitBody, setCommitBody] = useState("");
+  const [collapsedTreeDirs, setCollapsedTreeDirs] = useState<Set<string>>(new Set());
+  const [commitMessage, setCommitMessage] = useState("");
   const [commitAction, setCommitAction] = useState<CommitAction>("commit");
   const [actionMenuOpen, setActionMenuOpen] = useState(false);
   const [committing, setCommitting] = useState(false);
@@ -213,7 +315,7 @@ export function GitPanel({
   const [drafting, setDrafting] = useState(false);
   const [commitError, setCommitError] = useState("");
 
-  const subjectInputRef = useRef<HTMLInputElement>(null);
+  const subjectInputRef = useRef<HTMLTextAreaElement>(null);
   const actionMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -359,12 +461,141 @@ export function GitPanel({
     }
   };
 
-  const fullCommitMessage = useMemo(() => {
-    const sub = commitSubject.trim();
-    const body = commitBody.trim();
-    if (!sub) return "";
-    return body ? `${sub}\n\n${body}` : sub;
-  }, [commitSubject, commitBody]);
+  const fileTree = useMemo(() => buildGitFileTree(files), [files]);
+
+  const toggleDirChecked = (paths: string[]) => {
+    const allChecked = paths.every((p) => !excludedPaths.has(p));
+    setExcludedPaths((prev) => {
+      const next = new Set(prev);
+      for (const p of paths) {
+        if (allChecked) next.add(p);
+        else next.delete(p);
+      }
+      return next;
+    });
+  };
+
+  const toggleDirCollapsed = (dirId: string) => {
+    setCollapsedTreeDirs((prev) => {
+      const next = new Set(prev);
+      if (next.has(dirId)) next.delete(dirId);
+      else next.add(dirId);
+      return next;
+    });
+  };
+
+  const renderTreeNodes = (nodes: GitTreeNode[], depth: number): React.ReactNode =>
+    nodes.map((node) => {
+      if (node.kind === "dir") {
+        const collapsed = collapsedTreeDirs.has(node.id);
+        const checkedCount = node.filePaths.filter((p) => !excludedPaths.has(p)).length;
+        const dirAllChecked = checkedCount === node.filePaths.length && node.filePaths.length > 0;
+        const dirPartial = checkedCount > 0 && checkedCount < node.filePaths.length;
+        return (
+          <div key={node.id} className="git-tree-branch">
+            <div
+              className="git-tree-dir"
+              style={{ paddingLeft: `${6 + depth * 14}px` }}
+            >
+              <button
+                type="button"
+                className="git-tree-chevron"
+                aria-label={collapsed ? t("展开目录") : t("折叠目录")}
+                onClick={() => toggleDirCollapsed(node.id)}
+              >
+                {collapsed ? <ChevronRightIcon size={11} /> : <ChevronDownIcon size={11} />}
+              </button>
+              <input
+                type="checkbox"
+                checked={dirAllChecked}
+                ref={(el) => {
+                  if (el) el.indeterminate = dirPartial;
+                }}
+                aria-label={node.name}
+                onChange={() => toggleDirChecked(node.filePaths)}
+              />
+              <button
+                type="button"
+                className="git-tree-dir-btn"
+                title={node.id}
+                onClick={() => toggleDirCollapsed(node.id)}
+              >
+                <FolderIcon size={13} className="git-tree-folder-icon" />
+                <span>{node.name}</span>
+              </button>
+            </div>
+            {!collapsed && renderTreeNodes(node.children, depth + 1)}
+          </div>
+        );
+      }
+
+      const { file } = node;
+      const checked = !excludedPaths.has(file.path);
+      const extVisual = matchFileExtColor(file.path);
+      const isNew = file.untracked || file.code.includes("?") || file.code.includes("A");
+      const isDel = file.code.includes("D");
+      return (
+        <div
+          key={file.path}
+          role="listitem"
+          className={`git-file-row ${checked ? "is-checked" : ""}`}
+          style={{ paddingLeft: `${20 + depth * 14}px` }}
+        >
+          <input
+            type="checkbox"
+            checked={checked}
+            aria-label={file.path}
+            onChange={() => toggleFile(file.path)}
+          />
+          <span
+            className="git-ext-dot"
+            style={{
+              color: extVisual?.color ?? "var(--text-tertiary)",
+              borderColor: extVisual ? `${extVisual.color}44` : "var(--border-l1)",
+            }}
+            aria-hidden="true"
+          >
+            {(extVisual?.label || file.code).slice(0, 2).toUpperCase()}
+          </span>
+          <button
+            type="button"
+            className={`git-file-name ${isDel ? "is-deleted" : ""}`}
+            title={file.path}
+            onClick={() =>
+              setSection(file.staged && !file.unstaged ? "staged" : "unstaged")
+            }
+          >
+            {node.name}
+          </button>
+          {isNew && <span className="git-new-tag">{t("新")}</span>}
+          {(file.added > 0 || file.removed > 0) && (
+            <span className="git-file-counts">
+              {file.added > 0 && (
+                <span className="git-stat-add">+{file.added}</span>
+              )}
+              {file.removed > 0 && (
+                <span className="git-stat-del">-{file.removed}</span>
+              )}
+            </span>
+          )}
+          <button
+            type="button"
+            className="git-file-discard"
+            title={t("撤销此文件更改")}
+            aria-label={t("撤销此文件更改")}
+            disabled={committing || discarding}
+            onClick={() => void runDiscard([file.path])}
+          >
+            <TrashIcon size={12} />
+          </button>
+        </div>
+      );
+    });
+
+  const fullCommitMessage = useMemo(
+    () => commitMessage.trim(),
+    [commitMessage],
+  );
 
   const canPushOnly = Boolean(data?.hasRemote && ((data?.ahead ?? 0) > 0 || !data?.hasUpstream));
   const canExecute = useMemo(() => {
@@ -398,14 +629,7 @@ export function GitPanel({
         paths,
       });
       const normalized = res.message.replace(/\r\n/g, "\n").trim();
-      const nl = normalized.indexOf("\n");
-      if (nl < 0) {
-        setCommitSubject(normalized);
-        setCommitBody("");
-      } else {
-        setCommitSubject(normalized.slice(0, nl).trim());
-        setCommitBody(normalized.slice(nl + 1).replace(/^\n+/, ""));
-      }
+      setCommitMessage(normalized);
       onNotify?.(t("已由 {p0} 起草提交信息", { p0: res.agent }), "success");
       requestAnimationFrame(() => subjectInputRef.current?.focus());
     } catch (failure) {
@@ -459,8 +683,7 @@ export function GitPanel({
         });
         setData(res.changes);
         if (action !== "push") {
-          setCommitSubject("");
-          setCommitBody("");
+          setCommitMessage("");
           setExcludedPaths(new Set());
         }
         onNotify?.(res.summary, "success");
@@ -701,60 +924,7 @@ export function GitPanel({
         ) : section === "status" ? (
           files.length > 0 ? (
             <div className="git-file-list" role="list" aria-label={t("改动文件列表")}>
-              {files.map((file) => {
-                const checked = !excludedPaths.has(file.path);
-                return (
-                  <div
-                    key={file.path}
-                    role="listitem"
-                    className={`git-file-row ${checked ? "is-checked" : ""}`}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      aria-label={file.path}
-                      onChange={() => toggleFile(file.path)}
-                    />
-                    <span className={`git-file-code ${statusBadgeTone(file.code)}`}>
-                      {file.code}
-                    </span>
-                    <button
-                      type="button"
-                      className="git-file-name"
-                      style={
-                        matchFileExtColor(file.path)
-                          ? { color: matchFileExtColor(file.path)!.color }
-                          : undefined
-                      }
-                      title={file.path}
-                      onClick={() =>
-                        setSection(file.staged && !file.unstaged ? "staged" : "unstaged")
-                      }
-                    >
-                      {file.path}
-                    </button>
-                    {(file.added > 0 || file.removed > 0) && (
-                      <span className="git-file-counts">
-                        {file.added > 0 && (
-                          <span className="git-stat-add">+{file.added}</span>
-                        )}
-                        {file.removed > 0 && (
-                          <span className="git-stat-del">-{file.removed}</span>
-                        )}
-                      </span>
-                    )}
-                    <button
-                      type="button"
-                      className="git-file-discard"
-                      title={t("撤销此文件更改")}
-                      disabled={committing || discarding}
-                      onClick={() => void runDiscard([file.path])}
-                    >
-                      ↺
-                    </button>
-                  </div>
-                );
-              })}
+              {renderTreeNodes(fileTree, 0)}
             </div>
           ) : (
             <p className="muted git-empty-state">{t("没有更改")}</p>
@@ -842,55 +1012,44 @@ export function GitPanel({
         )}
       </div>
 
-      {/* 底部提交栏（对照 Kettu CommitBox） */}
+      {/* 底部提交栏（对照 Kettu 紧凑单输入框 + AI 起草） */}
       {!error && (
         <div className="git-commit-box">
           <div className="git-commit-well">
-            <div className="git-commit-subject-row">
-              <input
-                ref={subjectInputRef}
-                type="text"
-                className="git-commit-subject"
-                placeholder={
-                  drafting
-                    ? t("正在起草提交信息...")
-                    : t("提交说明（必填，⌘↵ 提交）")
-                }
-                value={drafting ? "" : commitSubject}
-                readOnly={drafting}
-                disabled={committing || discarding}
-                onChange={(e) => {
-                  setCommitSubject(e.target.value);
-                  if (commitError) setCommitError("");
-                }}
-                onKeyDown={handleCommitKeyDown}
-              />
-              <button
-                type="button"
-                className={`git-commit-draft-btn ${drafting ? "is-drafting" : ""}`}
-                title={t("使用 AI 自动起草提交信息（可在 设置 → 代码变更 Diff 指定 Agent）")}
-                aria-label={t("AI 自动起草提交信息")}
-                disabled={
-                  drafting ||
-                  committing ||
-                  discarding ||
-                  selectedFiles.length === 0
-                }
-                onClick={() => void runDraftMessage()}
-              >
-                {drafting ? "…" : "✨"}
-              </button>
-            </div>
             <textarea
-              className="git-commit-body"
-              rows={2}
-              placeholder={drafting ? undefined : t("详细描述（可选）")}
-              value={drafting ? "" : commitBody}
+              ref={subjectInputRef}
+              className="git-commit-input"
+              rows={3}
+              placeholder={
+                drafting
+                  ? t("正在起草提交信息…")
+                  : t("提交信息（⌘↵ 提交）")
+              }
+              value={drafting ? "" : commitMessage}
               readOnly={drafting}
               disabled={committing || discarding}
-              onChange={(e) => setCommitBody(e.target.value)}
+              onChange={(e) => {
+                setCommitMessage(e.target.value);
+                if (commitError) setCommitError("");
+              }}
               onKeyDown={handleCommitKeyDown}
             />
+            <button
+              type="button"
+              className={`git-commit-draft-btn ${drafting ? "is-drafting" : ""}`}
+              title={t("使用 AI 自动起草提交信息（可在 设置 → 代码变更 Diff 指定 Agent）")}
+              aria-label={t("AI 起草")}
+              disabled={
+                drafting ||
+                committing ||
+                discarding ||
+                selectedFiles.length === 0
+              }
+              onClick={() => void runDraftMessage()}
+            >
+              <span aria-hidden="true">{drafting ? "…" : "✨"}</span>
+              <span>{drafting ? t("起草中…") : t("AI 起草")}</span>
+            </button>
           </div>
 
           {commitError && (

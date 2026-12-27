@@ -68,7 +68,7 @@ function formatDuration(updatedAt: number, now: number): string {
 function estimateProgress(_session: Session, visualState: ActivityVisualState, _now: number): number {
   if (visualState === "completed") return 1;
   if (visualState === "standby") return 0.2;
-  return 0.9;
+  return 0.99;
 }
 
 export function buildIslandTasks(params: {
@@ -168,7 +168,7 @@ export function buildIslandTasks(params: {
       durationLabel: "<1m",
       tokenLabel: "— tok",
       approval: ap,
-      progress: 0.9,
+      progress: 0.99,
     });
   }
 

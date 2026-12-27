@@ -62,6 +62,10 @@ import { ChatChangesBar } from "./components/ChatChangesBar";
 import { ChatTaskPopover } from "./components/ChatTaskPopover";
 import { ProjectFilesPanel } from "./components/ProjectFilesPanel";
 import {
+  AttachmentPreviewPanel,
+  type PreviewAttachmentInput,
+} from "./components/AttachmentPreviewPanel";
+import {
   recentAgentTokens,
   sumTokens,
   TokenActivityCard,
@@ -176,17 +180,17 @@ const zero: State = {
 };
 
 const agentLogos: Partial<Record<AgentId, string>> = {
-  codex: "chatgpt.png",
-  claude: "claude.png",
-  opencode: "opencode-dark.png",
-  dsh: "deepseek.png",
+  codex: "codex.svg",
+  claude: "claude.svg",
+  opencode: "opencode.svg",
+  dsh: "deepseek.svg",
   workbuddy: "workbuddy.png",
   miaoshou: "miaoshou.png",
-  devin: "devin.png",
-  pi: "pi.png",
+  devin: "devin.svg",
+  pi: "pi.svg",
   omp: "omp.svg",
-  hermes: "hermes.png",
-  antigravity: "antigravity.png",
+  hermes: "hermes.svg",
+  antigravity: "antigravity.svg",
   gemini: "gemini.svg",
   qoder: "qoder.svg",
   kimi: "kimi.svg",
@@ -196,6 +200,16 @@ const agentLogos: Partial<Record<AgentId, string>> = {
   goose: "goose.svg",
   crush: "crush.png",
 };
+
+const templateAgentLogos = new Set<AgentId>([
+  "devin",
+  "hermes",
+  "qoder",
+  "kimi",
+  "cursor",
+  "copilot",
+  "goose",
+]);
 
 const count = new Intl.NumberFormat();
 
@@ -352,9 +366,7 @@ function Mark({
             src={`/agent-logos/${agentLogos[id]}`}
             alt=""
             className={
-              id === "codex" || id === "pi" || id === "hermes"
-                ? "mark-template"
-                : undefined
+              templateAgentLogos.has(id) ? "mark-template" : undefined
             }
           />
         ) : (
@@ -2471,7 +2483,8 @@ function WorkspaceApp() {
   const [collapsedDirs, setCollapsedDirs] = useState<Record<string, boolean>>(
     {},
   );
-  const [rightPanel, setRightPanel] = useState<"files" | "git" | "game">();
+  const [rightPanel, setRightPanel] = useState<"files" | "git" | "game" | "preview">();
+  const [previewAttachment, setPreviewAttachment] = useState<PreviewAttachmentInput>();
   const [gitSelectedRepo, setGitSelectedRepo] = useState<string>(".");
   const [gitFocusCommitSignal, setGitFocusCommitSignal] = useState(0);
   const [gitChangesRefreshKey, setGitChangesRefreshKey] = useState(0);
@@ -2480,6 +2493,15 @@ function WorkspaceApp() {
   const showChanges = rightPanel === "git";
   const showFiles = rightPanel === "files";
   const showGameSim = rightPanel === "game";
+  const showPreview = rightPanel === "preview";
+  const openAttachmentPreview = useCallback(
+    (att: PreviewAttachmentInput) => {
+      setPreviewAttachment(att);
+      setRightPanel("preview");
+      if (rightPanelWidth < 420) setRightPanelWidth(460);
+    },
+    [rightPanelWidth, setRightPanelWidth],
+  );
   const [terminalProject, setTerminalProject] = useState<Workspace>();
   const [terminalVisible, setTerminalVisible] = useState(false);
   const [selected, setSelected] = useState<string>();
@@ -4605,28 +4627,66 @@ function WorkspaceApp() {
 
       {pendingAttachments.length > 0 && (
         <div className="compose-attachments" aria-label={t("待发送附件")}>
-          {pendingAttachments.map((item, idx) => {
-            const mentionLabel = pendingAttachmentMentions[idx] ?? item.name;
+          {pendingAttachments.map((item) => {
+            if (item.isImage) {
+              return (
+                <div
+                  key={item.path}
+                  className="compose-attachment-tile"
+                  title={t("点击在右侧预览图片")}
+                  onClick={() =>
+                    openAttachmentPreview({
+                      name: item.name,
+                      path: item.path,
+                      isImage: true,
+                      previewDataUrl: item.previewDataUrl,
+                      size: item.size,
+                    })
+                  }
+                >
+                  {item.previewDataUrl ? (
+                    <img
+                      src={item.previewDataUrl}
+                      alt=""
+                      className="compose-attachment-tile-img"
+                    />
+                  ) : (
+                    <span className="compose-attachment-tile-fallback">
+                      <ImageIcon size={20} />
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    className="compose-attachment-tile-remove"
+                    aria-label={t("移除图片")}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setPendingAttachments((prev) =>
+                        prev.filter((x) => x.path !== item.path),
+                      );
+                    }}
+                  >
+                    <CloseIcon size={10} />
+                  </button>
+                </div>
+              );
+            }
             return (
               <div
                 key={item.path}
-                className={`compose-attachment-chip is-clickable ${item.isImage ? "is-image" : ""}`}
-                title={t("点击在光标处插入 @{p0}\n{p1}", { p0: mentionLabel, p1: item.path })}
-                onClick={() => insertAttachmentMention(mentionLabel)}
+                className="compose-attachment-chip is-clickable"
+                title={t("点击在右侧预览文件\n{p0}", { p0: item.path })}
+                onClick={() =>
+                  openAttachmentPreview({
+                    name: item.name,
+                    path: item.path,
+                    isImage: false,
+                    size: item.size,
+                  })
+                }
               >
-                <span className="compose-attachment-index">#{idx + 1}</span>
-                {item.isImage && item.previewDataUrl ? (
-                  <img
-                    src={item.previewDataUrl}
-                    alt={item.name}
-                    className="compose-attachment-thumb"
-                  />
-                ) : item.isImage ? (
-                  <ImageIcon size={14} />
-                ) : (
-                  <FileIcon size={14} />
-                )}
-                <span className="compose-attachment-name">{mentionLabel}</span>
+                <FileIcon size={14} />
+                <span className="compose-attachment-name">{item.name}</span>
                 {typeof item.size === "number" && (
                   <small className="compose-attachment-size">
                     {item.size < 1024
@@ -4854,6 +4914,7 @@ function WorkspaceApp() {
               sessionMetrics={state.selected?.metrics}
               liveTps={liveTps}
               lastTps={active ? lastTpsMap[active.id] : undefined}
+              progressEffect={prefs.islandProgressEffect}
               onOpenUsage={() => {
                 setSettingsTab("usage");
                 setView("settings");
@@ -5017,6 +5078,24 @@ function WorkspaceApp() {
           }}
         >
           <TerminalIcon size={16} />
+        </button>
+        <button
+          type="button"
+          className={`icon-btn ${showChanges && view === "chat" ? "is-active" : ""}`}
+          title={showChanges && view === "chat" ? t("收起 Git 变更与提交") : t("打开 Git 变更与提交")}
+          aria-label={t("Git 变更与提交")}
+          disabled={!gitWorkspace || !!sshWorkspace}
+          aria-pressed={showChanges && view === "chat" && !!gitWorkspace}
+          aria-expanded={showChanges && view === "chat" && !!gitWorkspace}
+          aria-controls={view === "chat" ? "workbench-right-panel" : undefined}
+          onClick={() => {
+            setView("chat");
+            setRightPanel((panel) =>
+              view === "chat" && panel === "git" ? undefined : "git",
+            );
+          }}
+        >
+          <GitBranchIcon size={15} />
         </button>
         <button
           type="button"
@@ -5697,6 +5776,13 @@ function WorkspaceApp() {
                                 message={m}
                                 agent={m.agent ?? active?.agent}
                                 timestampFormat={prefs.timestampFormat}
+                                onPreviewAttachment={(att) =>
+                                  openAttachmentPreview({
+                                    name: att.name,
+                                    path: att.path,
+                                    isImage: att.isImage,
+                                  })
+                                }
                                 mark={
                                   m.role === "assistant" &&
                                   (m.agent ? <Mark id={m.agent} /> : active && <Mark id={active.agent} />)
@@ -5752,6 +5838,29 @@ function WorkspaceApp() {
                             </div>
                           );
                         })()}
+                        {!!gitWorkspace &&
+                          !sshWorkspace &&
+                          !turnProgress &&
+                          active?.status !== "running" &&
+                          messages.some((m) => m.role === "assistant") && (
+                            <ChatChangesBar
+                              workspace={gitWorkspace}
+                              refreshKey={
+                                gitChangesRefreshKey + (active?.updatedAt ?? 0)
+                              }
+                              load={local}
+                              onInspectRepo={(repoId) => {
+                                setGitSelectedRepo(repoId);
+                                setRightPanel("git");
+                              }}
+                              onCommitRepo={(repoId) => {
+                                setGitSelectedRepo(repoId);
+                                setRightPanel("git");
+                                setGitFocusCommitSignal((n) => n + 1);
+                              }}
+                              onNotify={notify}
+                            />
+                          )}
                       </div>
                     </div>
 
@@ -5769,23 +5878,6 @@ function WorkspaceApp() {
                   </div>
 
                   <div className="compose-dock">
-                    {!!gitWorkspace && !sshWorkspace && (
-                      <ChatChangesBar
-                        workspace={gitWorkspace}
-                        refreshKey={gitChangesRefreshKey + (active?.updatedAt ?? 0)}
-                        load={local}
-                        onInspectRepo={(repoId) => {
-                          setGitSelectedRepo(repoId);
-                          setRightPanel("git");
-                        }}
-                        onCommitRepo={(repoId) => {
-                          setGitSelectedRepo(repoId);
-                          setRightPanel("git");
-                          setGitFocusCommitSignal((n) => n + 1);
-                        }}
-                        onNotify={notify}
-                      />
-                    )}
                     {composerNode}
                   </div>
                 </>
@@ -5797,11 +5889,13 @@ function WorkspaceApp() {
               className={`workbench-right ${showGameSim ? "is-game-sim" : ""}`}
               aria-label={t("右侧栏")}
               hidden={
-                showGameSim
-                  ? !activeManagedGame
-                  : showFiles
-                    ? !terminalWorkspace
-                    : !showChanges || !gitWorkspace
+                showPreview
+                  ? !previewAttachment
+                  : showGameSim
+                    ? !activeManagedGame
+                    : showFiles
+                      ? !terminalWorkspace
+                      : !showChanges || !gitWorkspace
               }
             >
               <WorkbenchPanelHandle
@@ -5812,6 +5906,15 @@ function WorkspaceApp() {
                 max={1400}
                 onWidth={setRightPanelWidth}
               />
+              {showPreview && previewAttachment && (
+                <AttachmentPreviewPanel
+                  key={previewAttachment.path}
+                  attachment={previewAttachment}
+                  visible={showPreview}
+                  onClose={() => setRightPanel(undefined)}
+                  notify={notify}
+                />
+              )}
               {activeManagedGame && (
                 <GameSimulatorPanel
                   key={activeManagedGame.dir}
