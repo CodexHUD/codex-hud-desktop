@@ -5230,7 +5230,7 @@ function WorkspaceApp() {
               onClick={() => setView("games")}
             >
               <GamepadIcon size={15} />
-              <span>{t("游戏")}</span>
+              <span>{t("AI 游戏")}</span>
             </button>
             <button
               type="button"
