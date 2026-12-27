@@ -5401,9 +5401,36 @@ function WorkspaceApp() {
                   [chosenAgent]: { ...prev[chosenAgent], model: chosenModel },
                 }));
               }
-              startFreshChat(ws.id);
-              setDraft(prompt);
-              setView("chat");
+              try {
+                const created = await local<{ id: string }>({
+                  method: "session.create",
+                  workspace: ws.id,
+                  agent: chosenAgent,
+                  model: chosenModel || undefined,
+                });
+                setWorkspace(ws.id);
+                setSelected(created.id);
+                setGroup(undefined);
+                setStreamScope("room");
+                setNewGroup(false);
+                setHistory(undefined);
+                setError("");
+                setDraft("");
+                setView("chat");
+                await local({ method: "send", session: created.id, text: prompt });
+                refreshState();
+              } catch (err) {
+                startFreshChat(ws.id);
+                setDraft(prompt);
+                setView("chat");
+                notify(
+                  t("自动发送给 {p0} 失败，已填入输入框：{p1}", {
+                    p0: agentOf(chosenAgent).name,
+                    p1: errorText(err),
+                  }),
+                  "error",
+                );
+              }
             }}
           />
         )}

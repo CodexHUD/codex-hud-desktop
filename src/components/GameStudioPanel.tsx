@@ -230,6 +230,7 @@ async function compressCoverImageFile(file: File): Promise<{
   );
   const [useAgentAudit, setUseAgentAudit] = useState(true);
   const [scanning, setScanning] = useState(false);
+  const [dispatchingFix, setDispatchingFix] = useState(false);
   const [scanResult, setScanResult] = useState<GameScanResult | null>(null);
 
   const auditAgentInfo = useMemo(
@@ -1098,16 +1099,30 @@ async function compressCoverImageFile(file: File): Promise<{
                             type="button"
                             className="gs-btn gs-btn-danger"
                             style={{ marginTop: 8 }}
-                            onClick={() =>
-                              void onOpenAgentFixChat(
-                                selectedGame.dir,
-                                auditAgent,
-                                auditModel || undefined,
-                                scanResult.fixPrompt!,
-                              )
-                            }
+                            disabled={dispatchingFix}
+                            onClick={async () => {
+                              if (dispatchingFix) return;
+                              setDispatchingFix(true);
+                              try {
+                                const summaryLine =
+                                  scanResult.agentSummary &&
+                                  !scanResult.fixPrompt!.includes(scanResult.agentSummary)
+                                    ? `\n复核说明（${scanResult.agentUsed ? resolveAgentMeta(scanResult.agentUsed as AgentId).name : resolveAgentMeta(auditAgent).name}）：${scanResult.agentSummary}`
+                                    : "";
+                                await onOpenAgentFixChat(
+                                  selectedGame.dir,
+                                  auditAgent,
+                                  auditModel || undefined,
+                                  `${scanResult.fixPrompt!}${summaryLine}`,
+                                );
+                              } finally {
+                                setDispatchingFix(false);
+                              }
+                            }}
                           >
-                            一键交给 {resolveAgentMeta(auditAgent).name} 清除病毒代码
+                            {dispatchingFix
+                              ? `正在跳转并发送给 ${resolveAgentMeta(auditAgent).name}...`
+                              : `一键交给 ${resolveAgentMeta(auditAgent).name} 清除病毒代码`}
                           </button>
                         )}
                       </div>
