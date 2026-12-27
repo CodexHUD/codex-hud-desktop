@@ -56,6 +56,7 @@ import {
 } from "@codexhud/contracts";
 import "./style.css";
 import { GitPanel } from "./git-panel";
+import { ChatChangesBar } from "./components/ChatChangesBar";
 import { ProjectFilesPanel } from "./components/ProjectFilesPanel";
 import {
   recentAgentTokens,
@@ -2468,6 +2469,9 @@ function WorkspaceApp() {
     {},
   );
   const [rightPanel, setRightPanel] = useState<"files" | "git" | "game">();
+  const [gitSelectedRepo, setGitSelectedRepo] = useState<string>(".");
+  const [gitFocusCommitSignal, setGitFocusCommitSignal] = useState(0);
+  const [gitChangesRefreshKey, setGitChangesRefreshKey] = useState(0);
   const [managedGames, setManagedGames] = useState<LocalGameProject[]>([]);
   const [gameStudioInitialDir, setGameStudioInitialDir] = useState<string>("");
   const showChanges = rightPanel === "git";
@@ -5718,7 +5722,26 @@ function WorkspaceApp() {
                     )}
                   </div>
 
-                  <div className="compose-dock">{composerNode}</div>
+                  <div className="compose-dock">
+                    {!!gitWorkspace && !sshWorkspace && (
+                      <ChatChangesBar
+                        workspace={gitWorkspace}
+                        refreshKey={gitChangesRefreshKey + (active?.updatedAt ?? 0)}
+                        load={local}
+                        onInspectRepo={(repoId) => {
+                          setGitSelectedRepo(repoId);
+                          setRightPanel("git");
+                        }}
+                        onCommitRepo={(repoId) => {
+                          setGitSelectedRepo(repoId);
+                          setRightPanel("git");
+                          setGitFocusCommitSignal((n) => n + 1);
+                        }}
+                        onNotify={notify}
+                      />
+                    )}
+                    {composerNode}
+                  </div>
                 </>
               )}
             </div>
@@ -5774,6 +5797,8 @@ function WorkspaceApp() {
                     workspace={gitWorkspace}
                     visible={showChanges}
                     workspaceName={chosenWorkspaceObj?.name ?? ""}
+                    selectedRepo={gitSelectedRepo}
+                    focusCommitSignal={gitFocusCommitSignal}
                     load={local}
                     close={() => setRightPanel(undefined)}
                     layout={prefs.diffLayout}
@@ -5785,6 +5810,9 @@ function WorkspaceApp() {
                     }
                     onToggleWrap={() => updatePrefs({ diffWordWrap: !prefs.diffWordWrap })}
                     onCopied={(msg) => notify(msg, "success")}
+                    onNotify={notify}
+                    onRepoChange={setGitSelectedRepo}
+                    onGitMutated={() => setGitChangesRefreshKey((n) => n + 1)}
                   />
                 </div>
               )}
