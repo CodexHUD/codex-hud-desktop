@@ -5347,23 +5347,6 @@ function WorkspaceApp() {
             </button>
             <button
               type="button"
-              className={`icon-btn ${showChanges && view === "chat" ? "is-selected" : ""}`}
-              title={t("Git 变更 ({p0})", { p0: formatShortcut(prefs.keybindings.toggleGitPanel) })}
-              aria-label={t("Git 变更")}
-              aria-expanded={showChanges && view === "chat" && !!gitWorkspace}
-              aria-controls={view === "chat" ? "workbench-right-panel" : undefined}
-              disabled={!gitWorkspace}
-              onClick={() => {
-                setView("chat");
-                setRightPanel((panel) =>
-                  view === "chat" && panel === "git" ? undefined : "git",
-                );
-              }}
-            >
-              <GitBranchIcon size={15} />
-            </button>
-            <button
-              type="button"
               className={`icon-btn ${resolvedTheme === "glass" ? "is-selected" : ""}`}
               title={
                 resolvedTheme === "dark"
