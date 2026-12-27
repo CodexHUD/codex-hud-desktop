@@ -981,9 +981,30 @@ function Island() {
     [allTasks, attentionOnly, attentionCount],
   );
 
-  // 灵动岛任务视图仅保留第 1 条主任务，其余非第 1 条任务自动归入「回收消息」（3 天内保留）
-  const primaryTask = visibleTasks[0];
-  const recycledTasks = useMemo(() => visibleTasks.slice(1), [visibleTasks]);
+  // 灵动岛当前任务列表保留策略：
+  // 1. 所有进行中 / 思考中 / 待批准的活跃任务始终显示（支持同时启动多个任务并行展示）
+  // 2. 新近任务（2 分钟内更新/完成）先常驻显示 2 分钟，超过 2 分钟后自动收入「回收消息」（3 天内保留）
+  // 3. 最新置顶的第 1 条任务始终保留在当前列表，确保回收后最终仍显示 1 个最新任务
+  const RECENT_TASK_DISPLAY_MS = 2 * 60 * 1000;
+  const { currentTasks, recycledTasks } = useMemo(() => {
+    const current: IslandTaskItem[] = [];
+    const recycled: IslandTaskItem[] = [];
+    for (let i = 0; i < visibleTasks.length; i++) {
+      const item = visibleTasks[i];
+      const isActive =
+        item.visualState === "awaitingConfirmation" ||
+        item.visualState === "working" ||
+        item.visualState === "thinking";
+      const isWithinRecentWindow =
+        now - item.session.updatedAt < RECENT_TASK_DISPLAY_MS;
+      if (i === 0 || isActive || isWithinRecentWindow) {
+        current.push(item);
+      } else {
+        recycled.push(item);
+      }
+    }
+    return { currentTasks: current, recycledTasks: recycled };
+  }, [visibleTasks, now]);
   const recycledSignature = useMemo(
     () => recycledTasks.map((t) => `${t.id}:${t.session.updatedAt}`).join(","),
     [recycledTasks],
@@ -994,15 +1015,15 @@ function Island() {
   );
   const displayedTasks = useMemo(() => {
     if (showRecycled) return recycledTasks;
-    const list: IslandTaskItem[] = [];
-    if (primaryTask) list.push(primaryTask);
+    const list: IslandTaskItem[] = [...currentTasks];
+    const existingIds = new Set(currentTasks.map((t) => t.id));
     for (const item of collectingTasks) {
-      if (!primaryTask || item.id !== primaryTask.id) {
+      if (!existingIds.has(item.id)) {
         list.push(item);
       }
     }
     return list;
-  }, [showRecycled, recycledTasks, primaryTask, collectingTasks]);
+  }, [showRecycled, recycledTasks, currentTasks, collectingTasks]);
 
   const clearCollectAnimation = useCallback(() => {
     clearTimeout(collectStartTimer.current);
@@ -2115,7 +2136,7 @@ function Island() {
                         collectingIds={showRecycled ? undefined : collectingIds}
                         collectingActive={collectingActive}
                         recycleTargetRef={recycleBtnRef}
-                        maxVisible={showRecycled ? 30 : 4}
+                        maxVisible={showRecycled ? 30 : 12}
                         emptyText={showRecycled ? t("暂无回收消息") : t("等待任务开始")}
                       />
                     ) : (
@@ -2216,7 +2237,9 @@ function Island() {
                         </button>
                       ) : (
                         <span className="island-footer-count">
-                          {primaryTask ? t("1 条当前任务") : t("0 个会话")}
+                          {currentTasks.length > 0
+                            ? t("{p0} 条当前任务", { p0: currentTasks.length })
+                            : t("0 个会话")}
                           {recycledTasks.length > 0
                             ? t(" · {p0} 条已回收", { p0: recycledTasks.length })
                             : ""}
