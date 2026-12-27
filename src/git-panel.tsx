@@ -1,10 +1,12 @@
 import { t, useLocale } from "./i18n";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type {
-  Command,
-  WorkspaceChanges,
-  WorkspaceGitCommitResult,
-  WorkspaceGitFileEntry,
+import {
+  matchFileExtColor,
+  type Command,
+  type WorkspaceChanges,
+  type WorkspaceGitCommitResult,
+  type WorkspaceGitDraftResult,
+  type WorkspaceGitFileEntry,
 } from "@codexhud/contracts";
 import {
   CloseIcon,
@@ -208,6 +210,7 @@ export function GitPanel({
   const [actionMenuOpen, setActionMenuOpen] = useState(false);
   const [committing, setCommitting] = useState(false);
   const [discarding, setDiscarding] = useState(false);
+  const [drafting, setDrafting] = useState(false);
   const [commitError, setCommitError] = useState("");
 
   const subjectInputRef = useRef<HTMLInputElement>(null);
@@ -365,17 +368,63 @@ export function GitPanel({
 
   const canPushOnly = Boolean(data?.hasRemote && ((data?.ahead ?? 0) > 0 || !data?.hasUpstream));
   const canExecute = useMemo(() => {
-    if (committing || discarding || pending) return false;
+    if (committing || discarding || drafting || pending) return false;
     if (commitAction === "push") return canPushOnly;
     return selectedFiles.length > 0 && fullCommitMessage.length > 0;
   }, [
     committing,
     discarding,
+    drafting,
     pending,
     commitAction,
     canPushOnly,
     selectedFiles.length,
     fullCommitMessage.length,
+  ]);
+
+  const runDraftMessage = useCallback(async () => {
+    if (drafting || committing || discarding || selectedFiles.length === 0) return;
+    setDrafting(true);
+    setCommitError("");
+    try {
+      const paths =
+        selectedFiles.length === files.length
+          ? undefined
+          : selectedFiles.map((f) => f.path);
+      const res = await load<WorkspaceGitDraftResult>({
+        method: "workspace.git.draftMessage",
+        workspace,
+        repo: activeRepo || ".",
+        paths,
+      });
+      const normalized = res.message.replace(/\r\n/g, "\n").trim();
+      const nl = normalized.indexOf("\n");
+      if (nl < 0) {
+        setCommitSubject(normalized);
+        setCommitBody("");
+      } else {
+        setCommitSubject(normalized.slice(0, nl).trim());
+        setCommitBody(normalized.slice(nl + 1).replace(/^\n+/, ""));
+      }
+      onNotify?.(t("已由 {p0} 起草提交信息", { p0: res.agent }), "success");
+      requestAnimationFrame(() => subjectInputRef.current?.focus());
+    } catch (failure) {
+      const msg = failure instanceof Error ? failure.message : String(failure);
+      setCommitError(msg);
+      onNotify?.(msg, "error");
+    } finally {
+      setDrafting(false);
+    }
+  }, [
+    drafting,
+    committing,
+    discarding,
+    selectedFiles,
+    files.length,
+    load,
+    workspace,
+    activeRepo,
+    onNotify,
   ]);
 
   const runCommit = useCallback(
@@ -672,6 +721,11 @@ export function GitPanel({
                     <button
                       type="button"
                       className="git-file-name"
+                      style={
+                        matchFileExtColor(file.path)
+                          ? { color: matchFileExtColor(file.path)!.color }
+                          : undefined
+                      }
                       title={file.path}
                       onClick={() =>
                         setSection(file.staged && !file.unstaged ? "staged" : "unstaged")
@@ -792,24 +846,47 @@ export function GitPanel({
       {!error && (
         <div className="git-commit-box">
           <div className="git-commit-well">
-            <input
-              ref={subjectInputRef}
-              type="text"
-              className="git-commit-subject"
-              placeholder={t("提交说明（必填，⌘↵ 提交）")}
-              value={commitSubject}
-              disabled={committing || discarding}
-              onChange={(e) => {
-                setCommitSubject(e.target.value);
-                if (commitError) setCommitError("");
-              }}
-              onKeyDown={handleCommitKeyDown}
-            />
+            <div className="git-commit-subject-row">
+              <input
+                ref={subjectInputRef}
+                type="text"
+                className="git-commit-subject"
+                placeholder={
+                  drafting
+                    ? t("正在起草提交信息...")
+                    : t("提交说明（必填，⌘↵ 提交）")
+                }
+                value={drafting ? "" : commitSubject}
+                readOnly={drafting}
+                disabled={committing || discarding}
+                onChange={(e) => {
+                  setCommitSubject(e.target.value);
+                  if (commitError) setCommitError("");
+                }}
+                onKeyDown={handleCommitKeyDown}
+              />
+              <button
+                type="button"
+                className={`git-commit-draft-btn ${drafting ? "is-drafting" : ""}`}
+                title={t("使用 AI 自动起草提交信息（可在 设置 → 代码变更 Diff 指定 Agent）")}
+                aria-label={t("AI 自动起草提交信息")}
+                disabled={
+                  drafting ||
+                  committing ||
+                  discarding ||
+                  selectedFiles.length === 0
+                }
+                onClick={() => void runDraftMessage()}
+              >
+                {drafting ? "…" : "✨"}
+              </button>
+            </div>
             <textarea
               className="git-commit-body"
               rows={2}
-              placeholder={t("详细描述（可选）")}
-              value={commitBody}
+              placeholder={drafting ? undefined : t("详细描述（可选）")}
+              value={drafting ? "" : commitBody}
+              readOnly={drafting}
               disabled={committing || discarding}
               onChange={(e) => setCommitBody(e.target.value)}
               onKeyDown={handleCommitKeyDown}

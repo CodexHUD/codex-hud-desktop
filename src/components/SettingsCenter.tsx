@@ -6,7 +6,8 @@ import {
   type ComponentType,
   type ReactNode,
 } from "react";
-import type { State } from "@codexhud/contracts";
+import type { AgentId, State } from "@codexhud/contracts";
+import { agentOf } from "@codexhud/contracts";
 import { invoke } from "@tauri-apps/api/core";
 import {
   BarChartIcon,
@@ -172,6 +173,7 @@ interface SettingsCenterProps {
   onOpenWorkspaceChat: (workspaceId: string) => void;
   onAddDirectory: () => Promise<string | undefined>;
   onClearDrafts: () => void;
+  onSetCommitAgent: (agent: AgentId | null) => Promise<void> | void;
   onNotify: (msg: string, tone?: "info" | "success" | "error") => void;
   renderSwitch: (props: {
     name: string;
@@ -200,6 +202,7 @@ export function SettingsCenter({
   onOpenWorkspaceChat,
   onAddDirectory,
   onClearDrafts,
+  onSetCommitAgent,
   onNotify,
   renderSwitch,
   renderAgentsPanel,
@@ -1124,6 +1127,33 @@ export function SettingsCenter({
           <div className="settings-scroll">
             <div className="settings-container">
               <div className="settings-list">
+                <div className="setting-row">
+                  <div className="setting-name">
+                    <b>{t("AI 起草提交信息 Agent")}</b>
+                    <small>
+                      {t("指定用于自动起草 Git Commit Message 的 Agent（桌面端与手机端共用此配置）。")}
+                    </small>
+                  </div>
+                  <select
+                    className="git-repo-select"
+                    style={{ maxWidth: 220 }}
+                    aria-label={t("AI 起草提交信息 Agent")}
+                    value={state.commitAgent ?? ""}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      void onSetCommitAgent(val ? (val as AgentId) : null);
+                    }}
+                  >
+                    <option value="">{t("自动选择（首个可用 Agent）")}</option>
+                    {state.agents.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {agentOf(a.id).name}
+                        {!a.installed ? ` (${t("未安装")})` : !a.enabled ? ` (${t("未启用")})` : ""}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
                 <div className="setting-row">
                   <div className="setting-name">
                     <b>{t("默认 Diff 对比布局")}</b>

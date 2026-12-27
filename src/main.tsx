@@ -26,6 +26,8 @@ import {
   agentId as agentIdSchema,
   attachmentMentionNames,
   formatPromptWithAttachments,
+  formatCompactTokensZh,
+  formatElapsedZh,
   parsePromptAttachments,
   reasoningEffort,
   agentsFor,
@@ -57,6 +59,7 @@ import {
 import "./style.css";
 import { GitPanel } from "./git-panel";
 import { ChatChangesBar } from "./components/ChatChangesBar";
+import { ChatTaskPopover } from "./components/ChatTaskPopover";
 import { ProjectFilesPanel } from "./components/ProjectFilesPanel";
 import {
   recentAgentTokens,
@@ -4848,6 +4851,7 @@ function WorkspaceApp() {
               agentInfo={currentAgentInfo}
               modelId={currentModelId}
               messages={messages}
+              sessionMetrics={state.selected?.metrics}
               liveTps={liveTps}
               lastTps={active ? lastTpsMap[active.id] : undefined}
               onOpenUsage={() => {
@@ -4960,6 +4964,9 @@ function WorkspaceApp() {
       </div>
 
       <div className="topbar-tools" role="group" aria-label={t("工作台工具")}>
+        {view === "chat" && !isHero && (
+          <ChatTaskPopover messages={messages} turnProgress={turnProgress} />
+        )}
         {view === "chat" && activeManagedGame && (
           <button
             type="button"
@@ -5317,6 +5324,25 @@ function WorkspaceApp() {
             onOpenWorkspaceChat={(wsId) => startFreshChat(wsId)}
             onAddDirectory={addDirectory}
             onClearDrafts={clearAllDrafts}
+            onSetCommitAgent={async (agent) => {
+              try {
+                await local({ method: "commitAgent.set", agent });
+                refreshState();
+                notify(
+                  agent
+                    ? t("已将 AI 起草提交信息 Agent 设为 {p0}", {
+                        p0: agentOf(agent).name,
+                      })
+                    : t("已将 AI 起草提交信息 Agent 设为自动选择"),
+                  "success",
+                );
+              } catch (err) {
+                notify(
+                  err instanceof Error ? err.message : t("保存起草 Agent 失败"),
+                  "error",
+                );
+              }
+            }}
             onNotify={notify}
             renderSwitch={({ name, enabled, pending = false, change }) => (
               <AgentSwitch
@@ -5699,13 +5725,33 @@ function WorkspaceApp() {
                             }}
                           />
                         ))}
-                        {turnProgress && (
-                          <div className="turn-progress">
-                            <span className="status running" aria-hidden="true" />
-                            <span role="status">{turnProgress.message}</span>
-                            <small>{Math.max(0, Math.floor((Date.now() - turnProgress.since) / 1000))} {t("秒")}</small>
-                          </div>
-                        )}
+                        {(turnProgress || active?.status === "running") && (() => {
+                          const liveMetrics = state.selected?.metrics?.live;
+                          const since = turnProgress?.since ?? liveMetrics?.startedAt ?? active?.updatedAt ?? Date.now();
+                          const elapsedText = formatElapsedZh(Math.max(0, Date.now() - since));
+                          const liveTokens =
+                            liveMetrics?.tokens ??
+                            ((state.selected?.metrics?.totalInput ?? 0) +
+                              (state.selected?.metrics?.totalOutput ?? 0));
+                          return (
+                            <div className="turn-progress is-kettu-live">
+                              <span className="turn-matrix-dots" aria-hidden="true">
+                                <i /><i /><i />
+                                <i /><i /><i />
+                                <i /><i /><i />
+                              </span>
+                              <span className="turn-elapsed">{elapsedText}</span>
+                              {liveTokens > 0 && (
+                                <span className="turn-token-pill">
+                                  {formatCompactTokensZh(liveTokens)} token
+                                </span>
+                              )}
+                              <span role="status" className="turn-status-text">
+                                {turnProgress?.message || t("处理中")}
+                              </span>
+                            </div>
+                          );
+                        })()}
                       </div>
                     </div>
 

@@ -3411,15 +3411,48 @@ button.agent-switch[aria-checked="true"] > span {
   border-color: var(--accent-border);
 }
 
+.git-commit-subject-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-right: 6px;
+}
+
 .git-commit-subject {
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   border: 0;
   outline: 0;
-  padding: 8px 10px 5px;
+  padding: 8px 4px 5px 10px;
   background: transparent;
   color: var(--text-primary);
   font-size: 12.5px;
   font-weight: 550;
+}
+
+.git-commit-draft-btn {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--accent);
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.git-commit-draft-btn:hover:not(:disabled) {
+  background: var(--accent-soft);
+}
+
+.git-commit-draft-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
 }
 
 .git-commit-body {

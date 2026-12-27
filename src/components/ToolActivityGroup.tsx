@@ -2,6 +2,7 @@ import { t, useLocale } from "../i18n";
 import { useEffect, useState } from "react";
 import {
   agentOf,
+  matchFileExtColor,
   type GroupMessage,
   type ToolActivity,
 } from "@codexhud/contracts";
@@ -62,13 +63,33 @@ export function ToolActivityGroup({
   const failed = messages.filter(
     ({ tool }) => tool?.status === "failed",
   ).length;
+  const completedCount = messages.filter(
+    ({ tool }) => tool?.status === "completed",
+  ).length;
+  const totalDurationMs = messages.reduce(
+    (sum, m) => sum + (m.tool?.durationMs ?? 0),
+    0,
+  );
+  const latest = messages[messages.length - 1];
+  const latestTitle =
+    latest?.tool?.title ??
+    latest?.text.split("\n", 1)[0]?.trim() ??
+    t("工具活动");
+  const latestExt = matchFileExtColor(latestTitle);
+  const distinctKinds = Array.from(
+    new Set(messages.map((m) => m.tool?.kind ?? "tool")),
+  ).slice(0, 3);
   const agent = messages[0]?.agent;
   return (
-    <div className={`tool-activity-group${grouped ? " is-grouped" : ""}`}>
+    <div
+      className={`tool-activity-group${grouped ? " is-grouped" : ""}${
+        running > 0 ? " is-running-group" : ""
+      }`}
+    >
       {grouped && (
         <button
           type="button"
-          className="tool-group-toggle"
+          className={`tool-group-toggle${running > 0 ? " is-live-shimmer" : ""}`}
           aria-expanded={expanded}
           onClick={() => setExpanded((open) => !open)}
         >
@@ -76,15 +97,38 @@ export function ToolActivityGroup({
             size={12}
             className={`ws-chevron ${expanded ? "is-open" : ""}`}
           />
-          <strong>
+          <span className="tool-stack-icons" aria-hidden="true">
+            {distinctKinds.map((kind) => {
+              const Icon = tools[kind].Icon;
+              return (
+                <span key={kind} className="tool-stack-icon">
+                  <Icon size={11} />
+                </span>
+              );
+            })}
+          </span>
+          <strong
+            className="tool-group-headline"
+            style={latestExt ? { color: latestExt.color } : undefined}
+            title={latestTitle}
+          >
             {agent && `${agentOf(agent).name} · `}
-            {messages.length} {t("项工具活动")}
+            {latestTitle}
           </strong>
+          <span className="tool-group-meta">
+            · {t("已完成 {p0} 项", { p0: completedCount || messages.length })}
+            {totalDurationMs > 0 &&
+              ` · ${(totalDurationMs / 1000).toFixed(1)}s`}
+          </span>
           {running > 0 && (
-            <span className="tool-status is-running">{running} {t("项进行中")}</span>
+            <span className="tool-status is-running">
+              {running} {t("项进行中")}
+            </span>
           )}
           {failed > 0 && (
-            <span className="tool-status is-failed">{failed} {t("项失败")}</span>
+            <span className="tool-status is-failed">
+              {failed} {t("项失败")}
+            </span>
           )}
         </button>
       )}
@@ -156,6 +200,11 @@ function ToolActivityRow({
           <span className="tool-category">{t(presentation.label)}</span>
           <span
             className={`tool-preview${activity?.kind === "command" ? " is-command" : ""}`}
+            style={
+              matchFileExtColor(title)
+                ? { color: matchFileExtColor(title)!.color }
+                : undefined
+            }
           >
             {title || t("工具活动")}
           </span>

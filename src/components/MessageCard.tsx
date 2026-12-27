@@ -13,6 +13,7 @@ import {
 import { invoke } from "@tauri-apps/api/core";
 import {
   agentOf,
+  matchFileExtColor,
   parsePromptAttachments,
   type AgentId,
   type ChatAttachment,
@@ -382,20 +383,62 @@ const AssistantMarkdown = memo(function AssistantMarkdown({
     }
 
     return {
-      a: ({ href, children }) =>
-        isWebLink(href) && href ? (
+      a: ({ href, children }) => {
+        const label = Children.toArray(children)
+          .map((c) => (typeof c === "string" ? c : ""))
+          .join("");
+        const extMeta = matchFileExtColor(label || href || "");
+        const style = extMeta ? { color: extMeta.color } : undefined;
+        return isWebLink(href) && href ? (
           <button
             type="button"
             role="link"
             className="message-link"
+            style={style}
             title={href}
             onClick={() => void openLink(href)}
           >
             {children}
           </button>
         ) : (
-          <span title={href}>{children}</span>
-        ),
+          <span
+            className={extMeta ? "file-ext-inline" : undefined}
+            style={style}
+            title={href}
+          >
+            {children}
+          </span>
+        );
+      },
+      code: ({ className, children, ...rest }) => {
+        // 仅对内联 code 做文件后缀着色（代码块带有 language-* className）
+        const isBlock = Boolean(className && /language-/.test(className));
+        if (!isBlock) {
+          const raw = Children.toArray(children)
+            .map((c) => (typeof c === "string" ? c : ""))
+            .join("");
+          const extMeta = matchFileExtColor(raw);
+          if (extMeta) {
+            return (
+              <code
+                {...rest}
+                className="inline-file-code"
+                style={{
+                  color: extMeta.color,
+                  backgroundColor: extMeta.bg,
+                }}
+              >
+                {children}
+              </code>
+            );
+          }
+        }
+        return (
+          <code {...rest} className={className}>
+            {children}
+          </code>
+        );
+      },
       img: ({ alt, src }) =>
         typeof src === "string" && isWebLink(src) ? (
           <button
