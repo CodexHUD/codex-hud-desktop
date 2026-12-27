@@ -345,7 +345,7 @@ export function ComposerUsageDock({
   const [openKind, setOpenKind] = useState<PopoverKind>(null);
   const [pinned, setPinned] = useState<PopoverKind>(null);
   const [refreshing, setRefreshing] = useState(false);
-  const [quotaView, setQuotaView] = useState<"remaining" | "used">("used");
+  const [quotaView, setQuotaView] = useState<"remaining" | "used">("remaining");
   const [ctxDetailOpen, setCtxDetailOpen] = useState(false);
   const [reqHistoryOpen, setReqHistoryOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);

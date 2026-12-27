@@ -32,6 +32,13 @@ import {
 } from "../icons";
 import { formatTimeByPreference, type TimeFormatPreset } from "../preferences";
 import { copyChatText } from "./chat-clipboard";
+import {
+  HighlightedCode,
+  displayLanguageLabel,
+  getGitHubAlertMeta,
+  hasCjkText,
+  matchGitHubAlertMarker,
+} from "./markdown-highlight";
 
 const markdownPlugins = [remarkGfm];
 const isWebLink = (href?: string) =>
@@ -468,6 +475,84 @@ export default function MessageCard({
 }
 
 
+const CodeBlockCard = memo(function CodeBlockCard({
+  source,
+  rawLanguage,
+  className,
+  fallbackChildren,
+  notify,
+}: {
+  source?: string;
+  rawLanguage?: string;
+  className?: string;
+  fallbackChildren: ReactNode;
+  notify: Notify;
+}) {
+  const [copied, setCopied] = useState(false);
+  const timerRef = useRef<number | null>(null);
+  const langLabel = displayLanguageLabel(rawLanguage) ?? t("代码");
+  const lineCount = useMemo(
+    () => (source ? source.split("\n").length : 0),
+    [source],
+  );
+
+  useEffect(
+    () => () => {
+      if (timerRef.current) window.clearTimeout(timerRef.current);
+    },
+    [],
+  );
+
+  const handleCopy = () => {
+    if (source === undefined) return;
+    void copyText(source, notify);
+    setCopied(true);
+    if (timerRef.current) window.clearTimeout(timerRef.current);
+    timerRef.current = window.setTimeout(() => setCopied(false), 1400);
+  };
+
+  return (
+    <div className="msg-code-block" data-lang={rawLanguage?.toLowerCase() ?? ""}>
+      <div className="msg-code-head">
+        <span className="msg-code-lang">
+          {langLabel}
+          {lineCount > 1 && <em className="msg-code-lines">{lineCount} 行</em>}
+        </span>
+        {source !== undefined && (
+          <button
+            type="button"
+            className={`msg-code-copy${copied ? " is-copied" : ""}`}
+            onClick={handleCopy}
+          >
+            <CopyIcon size={12} />
+            {copied ? t("已复制") : t("复制代码")}
+          </button>
+        )}
+      </div>
+      <pre>
+        {source !== undefined ? (
+          <HighlightedCode
+            code={source}
+            language={rawLanguage}
+            className={className}
+          />
+        ) : (
+          fallbackChildren
+        )}
+      </pre>
+    </div>
+  );
+});
+
+function extractPlainText(node: ReactNode): string {
+  if (typeof node === "string" || typeof node === "number") return String(node);
+  if (Array.isArray(node)) return node.map(extractPlainText).join("");
+  if (isValidElement<{ children?: ReactNode }>(node)) {
+    return extractPlainText(node.props.children);
+  }
+  return "";
+}
+
 const AssistantMarkdown = memo(function AssistantMarkdown({
   text,
   notify,
@@ -511,6 +596,49 @@ const AssistantMarkdown = memo(function AssistantMarkdown({
             {children}
           </span>
         );
+      },
+      em: ({ children, ...rest }) => {
+        const raw = extractPlainText(children);
+        return (
+          <em
+            {...rest}
+            data-cjk-emphasis={hasCjkText(raw) ? "" : undefined}
+          >
+            {children}
+          </em>
+        );
+      },
+      blockquote: ({ children, ...rest }) => {
+        const list = Children.toArray(children).filter(
+          (c) => !(typeof c === "string" && !c.trim()),
+        );
+        const first = list[0];
+        if (isValidElement<{ children?: ReactNode }>(first)) {
+          const firstChildren = Children.toArray(first.props.children);
+          if (typeof firstChildren[0] === "string") {
+            const matched = matchGitHubAlertMarker(firstChildren[0]);
+            if (matched) {
+              const meta = getGitHubAlertMeta(matched.type);
+              const nextFirstContent = [
+                matched.rest,
+                ...firstChildren.slice(1),
+              ].filter((x) => x !== "");
+              return (
+                <div className="msg-alert" data-alert={matched.type}>
+                  <div className="msg-alert-title">
+                    <span className="msg-alert-icon" aria-hidden="true">
+                      {meta.icon}
+                    </span>
+                    <span>{meta.label}</span>
+                  </div>
+                  {nextFirstContent.length > 0 && <p>{nextFirstContent}</p>}
+                  {list.slice(1)}
+                </div>
+              );
+            }
+          }
+        }
+        return <blockquote {...rest}>{children}</blockquote>;
       },
       code: ({ className, children, ...rest }) => {
         // 仅对内联 code 做文件后缀着色（代码块带有 language-* className）
@@ -570,27 +698,17 @@ const AssistantMarkdown = memo(function AssistantMarkdown({
           typeof props?.children === "string"
             ? props.children.replace(/\n$/, "")
             : undefined;
+        const rawLanguage = props?.className?.match(
+          /(?:^|\s)language-([^\s]+)/,
+        )?.[1];
         return (
-          <div className="msg-code-block">
-            <div className="msg-code-head">
-              <span>
-                {props?.className?.match(
-                  /(?:^|\s)language-([^\s]+)/,
-                )?.[1] ?? t("代码")}
-              </span>
-              {source !== undefined && (
-                <button
-                  type="button"
-                  className="msg-code-copy"
-                  onClick={() => void copyText(source, notify)}
-                >
-                  <CopyIcon size={12} />
-                  {t("复制代码")}
-                </button>
-              )}
-            </div>
-            <pre>{children}</pre>
-          </div>
+          <CodeBlockCard
+            source={source}
+            rawLanguage={rawLanguage}
+            className={props?.className}
+            fallbackChildren={children}
+            notify={notify}
+          />
         );
       },
     };
