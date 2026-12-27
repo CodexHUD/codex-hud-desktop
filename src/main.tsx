@@ -5345,39 +5345,38 @@ function WorkspaceApp() {
               <GamepadIcon size={15} />
               <span>{t("AI 游戏")}</span>
             </button>
-            <button
-              type="button"
-              className={`icon-btn ${resolvedTheme === "glass" ? "is-selected" : ""}`}
-              title={
-                resolvedTheme === "dark"
-                  ? t("切换浅色主题")
-                  : resolvedTheme === "light"
-                    ? t("切换液态玻璃主题")
-                    : t("切换深色主题")
-              }
-              aria-label={
-                resolvedTheme === "dark"
-                  ? t("切换浅色主题")
-                  : resolvedTheme === "light"
-                    ? t("切换液态玻璃主题")
-                    : t("切换深色主题")
-              }
-              onClick={() =>
-                updatePrefs({
-                  theme: nextQuickTheme(resolvedTheme),
-                })
-              }
-            >
-              {resolvedTheme === "dark" ? (
-                <SunIcon size={15} />
-              ) : resolvedTheme === "light" ? (
-                <GlassIcon size={15} />
-              ) : (
-                <MoonIcon size={15} />
-              )}
-            </button>
           </div>
-
+          <button
+            type="button"
+            className={`icon-btn sidebar-theme-btn ${resolvedTheme === "glass" ? "is-selected" : ""}`}
+            title={
+              resolvedTheme === "dark"
+                ? t("切换浅色主题")
+                : resolvedTheme === "light"
+                  ? t("切换液态玻璃主题")
+                  : t("切换深色主题")
+            }
+            aria-label={
+              resolvedTheme === "dark"
+                ? t("切换浅色主题")
+                : resolvedTheme === "light"
+                  ? t("切换液态玻璃主题")
+                  : t("切换深色主题")
+            }
+            onClick={() =>
+              updatePrefs({
+                theme: nextQuickTheme(resolvedTheme),
+              })
+            }
+          >
+            {resolvedTheme === "dark" ? (
+              <SunIcon size={15} />
+            ) : resolvedTheme === "light" ? (
+              <GlassIcon size={15} />
+            ) : (
+              <MoonIcon size={15} />
+            )}
+          </button>
         </div>
       </aside>
 

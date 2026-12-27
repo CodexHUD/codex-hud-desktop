@@ -924,15 +924,54 @@ small,
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 4px;
+  gap: 6px;
   margin-top: auto;
   padding-top: 10px;
+  min-width: 0;
 }
 
 .sidebar-foot-left {
   display: flex;
   align-items: center;
   gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+
+.sidebar-foot .nav {
+  width: auto;
+  flex: 0 1 auto;
+  min-width: 0;
+  height: 30px;
+  min-height: 30px;
+  padding: 0 8px;
+  gap: 6px;
+  white-space: nowrap;
+  font-size: 12.5px;
+}
+
+.sidebar-foot .nav svg {
+  flex: none;
+}
+
+.sidebar-foot .nav span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sidebar-foot .icon-btn,
+.sidebar-foot .sidebar-theme-btn {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  min-width: 30px;
+  min-height: 30px;
+  padding: 0;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .sidebar-foot .icon-btn.is-selected {
