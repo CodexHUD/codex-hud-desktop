@@ -826,7 +826,7 @@ export function CompletedOrbBadge({ size = 20 }: { size?: number }) {
 export function TaskProgressEffect({
   effect,
   state,
-  progress = 0.56,
+  progress = 0.9,
   active = true,
   reduceMotion = false,
 }: {

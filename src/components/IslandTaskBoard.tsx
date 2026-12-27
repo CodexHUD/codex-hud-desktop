@@ -65,15 +65,10 @@ function formatDuration(updatedAt: number, now: number): string {
   return `${Math.floor(hours / 24)}d`;
 }
 
-function estimateProgress(session: Session, visualState: ActivityVisualState, now: number): number {
+function estimateProgress(_session: Session, visualState: ActivityVisualState, _now: number): number {
   if (visualState === "completed") return 1;
-  if (visualState === "awaitingConfirmation") return 0.72;
-  if (visualState === "error") return 0.64;
   if (visualState === "standby") return 0.2;
-  const elapsedSec = Math.max(1, (now - session.updatedAt) / 1000);
-  // 平滑渐进估算前沿位置（0.28 -> 0.86）
-  const wave = 0.28 + 0.56 * (1 - Math.exp(-elapsedSec / 38));
-  return Math.min(0.88, Math.max(0.24, wave));
+  return 0.9;
 }
 
 export function buildIslandTasks(params: {
@@ -173,7 +168,7 @@ export function buildIslandTasks(params: {
       durationLabel: "<1m",
       tokenLabel: "— tok",
       approval: ap,
-      progress: 0.72,
+      progress: 0.9,
     });
   }
 
