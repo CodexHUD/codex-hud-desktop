@@ -172,18 +172,43 @@ export function buildIslandTasks(params: {
     });
   }
 
-  // 合并本机外部原生任务（Antigravity / Pi / Oh My Pi / Codex / Claude Code 等），避免漏显
-  const existingKeys = new Set(
-    items.map((item) => `${item.session.agent}:${item.session.title.trim()}`),
-  );
+  // 合并本机外部原生任务（Antigravity / Pi / Oh My Pi / Codex / Claude Code 等），避免漏显与重复计数
+  const normPath = (p?: string) =>
+    (p ?? "").trim().replace(/[\\/]+$/, "").toLowerCase();
+  const titlesOverlap = (a: string, b: string) => {
+    const clean = (s: string) => s.trim().replace(/[.…]+$/, "").trim();
+    const ca = clean(a);
+    const cb = clean(b);
+    if (!ca || !cb) return false;
+    if (ca === cb) return true;
+    const shorter = Math.min(ca.length, cb.length);
+    return shorter >= 6 && (ca.startsWith(cb) || cb.startsWith(ca));
+  };
+  const wsPathMap = new Map(workspaces.map((w) => [w.id, normPath(w.path)]));
   for (const nt of nativeTasks) {
     const dismissed = dismissedAt[nt.id];
     const isActive = nt.status === "thinking" || nt.status === "working";
     if (dismissed && !isActive && nt.updatedAt <= dismissed) continue;
     if (items.some((item) => item.id === nt.id)) continue;
-    // 若工作台已有同 Agent 同标题且更新时间非常接近的会话，避免重复展示
-    const titleKey = `${nt.agent}:${nt.title.trim()}`;
-    if (existingKeys.has(titleKey)) continue;
+    const ntCwd = normPath(nt.cwd);
+    // 若工作台已有同 Agent 的托管会话（ID / 截断前缀标题 / 同工作目录活跃匹配），跳过外部原生任务避免重复计数
+    const duplicateOfManaged = items.some((item) => {
+      if (item.isNativeExternal) return false;
+      if (nt.nativeSessionId && item.id === nt.nativeSessionId) return true;
+      if (item.session.agent !== nt.agent) return false;
+      if (titlesOverlap(item.session.title, nt.title)) return true;
+      const wsPath = wsPathMap.get(item.session.workspace);
+      if (ntCwd && wsPath && ntCwd === wsPath) {
+        const managedActive =
+          item.visualState === "working" ||
+          item.visualState === "thinking" ||
+          item.visualState === "awaitingConfirmation";
+        if (managedActive) return true;
+        if (nt.updatedAt <= item.session.updatedAt + 30_000) return true;
+      }
+      return false;
+    });
+    if (duplicateOfManaged) continue;
 
     const visualState: ActivityVisualState =
       nt.status === "thinking"

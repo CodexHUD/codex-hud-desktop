@@ -14,6 +14,15 @@ import {
   type ReactNode,
 } from "react";
 import { createRoot } from "react-dom/client";
+import {
+  DesktopMentionMenu,
+  DesktopSlashMenu,
+  detectMentionAtCursor,
+  detectSlashAtCursor,
+  type CursorTokenMatch,
+  type DesktopMentionCandidate,
+  type DesktopSlashEntry,
+} from "./components/ComposerPopovers";
 import { t, useLocale } from "./i18n";
 import { QRCodeSVG } from "qrcode.react";
 import { listen } from "@tauri-apps/api/event";
@@ -28,15 +37,20 @@ import {
   formatPromptWithAttachments,
   formatCompactTokensZh,
   formatElapsedZh,
+  latestRoundForStep,
   parsePromptAttachments,
   reasoningEffort,
   agentsFor,
   isCustomAgent,
+  workflowProgressStats,
   type AgentId,
   type AgentInfo,
   type Approval,
   type ChatAttachment,
   type Command,
+  type ComposerCatalogResult,
+  type ComposerMentionFileEntry,
+  type ComposerMentionSearchResult,
   type Group,
   type GroupMessage,
   type Message,
@@ -54,9 +68,20 @@ import {
   type ManagedGamesState,
   type State,
   type TokenCounts,
+  type WorkflowDefinition,
+  type WorkflowPlanResult,
+  type WorkflowRun,
+  type WorkflowStepPick,
   type Workspace,
 } from "@codexhud/contracts";
 import "./style.css";
+import {
+  WorkflowComposerCap,
+  WorkflowEditorModal,
+  WorkflowLaunchPanel,
+  WorkflowWorkbench,
+  type WorkflowLaunchSelection,
+} from "./components/WorkflowPanels";
 import { GitPanel } from "./git-panel";
 import { ChatChangesBar } from "./components/ChatChangesBar";
 import { ChatTaskPopover } from "./components/ChatTaskPopover";
@@ -2561,17 +2586,41 @@ function WorkspaceApp() {
     loadSavedDrafts,
   );
   const [draft, setDraft] = useState("");
+  const [slashMatch, setSlashMatch] = useState<CursorTokenMatch | null>(null);
   const [slashIndex, setSlashIndex] = useState(0);
-  const [mentionMatch, setMentionMatch] = useState<{
-    start: number;
-    end: number;
-    query: string;
-  } | null>(null);
+  const [mentionMatch, setMentionMatch] = useState<CursorTokenMatch | null>(
+    null,
+  );
   const [mentionIndex, setMentionIndex] = useState(0);
+  const [mentionBrowseDir, setMentionBrowseDir] = useState("");
+  const [mentionFileEntries, setMentionFileEntries] = useState<
+    ComposerMentionFileEntry[]
+  >([]);
+  const [mentionFilesLoading, setMentionFilesLoading] = useState(false);
+  const [composerCatalog, setComposerCatalog] =
+    useState<ComposerCatalogResult | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const sendingMessage = useRef(false);
   const [newGroup, setNewGroup] = useState(false);
+  const [heroMode, setHeroMode] = useState<"chat" | "workflow">("chat");
+  const [workflowSelection, setWorkflowSelection] =
+    useState<WorkflowLaunchSelection>(null);
+  const [workflowStepPicks, setWorkflowStepPicks] = useState<
+    Record<string, WorkflowStepPick>
+  >({});
+  const [aiPlanDraft, setAiPlanDraft] = useState<WorkflowDefinition | null>(null);
+  const [aiPlanSummary, setAiPlanSummary] = useState("");
+  const [aiPlanProblems, setAiPlanProblems] = useState<string[]>([]);
+  const [aiPlanning, setAiPlanning] = useState(false);
+  const [aiPrefs, setAiPrefs] = useState({ addReview: true, allowParallel: false });
+  const [selectedWorkflowId, setSelectedWorkflowId] = useState<string | undefined>(
+    undefined,
+  );
+  const [selectedWorkflowStepId, setSelectedWorkflowStepId] = useState<string>("");
+  const [editingWorkflow, setEditingWorkflow] = useState<
+    WorkflowDefinition | null | undefined
+  >(undefined);
   const [history, setHistory] = useState<{
     agent: "codex" | "claude";
     workspace: string;
@@ -3216,15 +3265,44 @@ function WorkspaceApp() {
     }
   }, [active?.id, active?.status, lastAssistantMsg?.id, lastAssistantMsg?.text]);
 
+  const activeWorkflow = useMemo(
+    () => (state.workflows ?? []).find((w) => w.id === selectedWorkflowId),
+    [state.workflows, selectedWorkflowId],
+  );
+  const workflowTemplates = state.workflowTemplates ?? [];
+
+  // 当查看工作流某个步骤时，自动把 selected 同步到该步的 sessionId 以便复用宿主 state 实时拉取该步对话流
+  useEffect(() => {
+    if (!activeWorkflow) return;
+    const stepExists = activeWorkflow.workflow.steps.some(
+      (s) => s.id === selectedWorkflowStepId,
+    );
+    const nextStepId = stepExists
+      ? selectedWorkflowStepId
+      : activeWorkflow.needs[0]?.stepId ??
+        activeWorkflow.activeStepIds[0] ??
+        activeWorkflow.workflow.steps[0]?.id ??
+        "";
+    if (nextStepId && nextStepId !== selectedWorkflowStepId) {
+      setSelectedWorkflowStepId(nextStepId);
+    }
+    const round = nextStepId ? latestRoundForStep(activeWorkflow, nextStepId) : undefined;
+    if (round?.sessionId && round.sessionId !== selected) {
+      setSelected(round.sessionId);
+    }
+  }, [activeWorkflow, selectedWorkflowStepId, selected]);
+
   const isHero =
-    (!active && pendingForCurrent.length === 0) ||
-    (!activeGroup && messages.length === 0 && !requests.length);
-  const timelineKey = view === "chat" && !isHero
+    !activeWorkflow &&
+    ((!active && pendingForCurrent.length === 0) ||
+      (!activeGroup && messages.length === 0 && !requests.length));
+  const timelineKey = view === "chat" && !isHero && !activeWorkflow
     ? JSON.stringify([activeGroup?.id, streamScope, selected])
     : undefined;
   const timeline = useTimelineFollow(timelineKey);
 
   const display = useCallback((id: string, g?: Group) => {
+    setSelectedWorkflowId(undefined);
     setSelected(id);
     setGroup(g);
     setStreamScope("room");
@@ -3234,18 +3312,68 @@ function WorkspaceApp() {
     setError("");
   }, []);
 
+  const openWorkflowRun = useCallback((run: WorkflowRun) => {
+    setWorkspace(run.workspace);
+    setSelectedWorkflowId(run.id);
+    const focusStep =
+      run.needs[0]?.stepId ??
+      run.activeStepIds[0] ??
+      run.workflow.steps[0]?.id ??
+      "";
+    setSelectedWorkflowStepId(focusStep);
+    const round = focusStep ? latestRoundForStep(run, focusStep) : undefined;
+    setSelected(round?.sessionId);
+    setGroup(undefined);
+    setView("chat");
+    setNewGroup(false);
+    setHistory(undefined);
+    setError("");
+  }, []);
+
   /** 进入全新聊天窗口（Hero 态），无需先落盘空会话即可直接开聊 */
-  const startFreshChat = useCallback((targetWorkspace?: string) => {
+  const startFreshChat = useCallback((targetWorkspace?: string, mode?: "chat" | "workflow") => {
     if (targetWorkspace) setWorkspace(targetWorkspace);
+    setSelectedWorkflowId(undefined);
     setSelected(undefined);
     setGroup(undefined);
     setStreamScope("room");
     setView("chat");
     setNewGroup(false);
     setHistory(undefined);
+    if (mode) setHeroMode(mode);
     setError("");
     requestAnimationFrame(() => composerInput.current?.focus());
   }, []);
+
+  async function runWorkflowAiPlan(promptText: string) {
+    if (aiPlanning || !promptText.trim()) return;
+    setAiPlanning(true);
+    setAiPlanProblems([]);
+    try {
+      const res = await local<WorkflowPlanResult>({
+        method: "workflow.plan",
+        workspace: chosenWorkspace || undefined,
+        prompt: promptText.trim(),
+        currentWorkflow: aiPlanDraft ?? undefined,
+        agent: draftChatAgent,
+        model: draftSelection.model,
+        addReview: aiPrefs.addReview,
+        allowParallel: aiPrefs.allowParallel,
+      });
+      setAiPlanSummary(res.summary);
+      if (res.workflow) {
+        setAiPlanDraft(res.workflow);
+        setAiPlanProblems([]);
+        notify(t("AI 工作流蓝图已生成，可直接启动或继续微调"), "success");
+      } else {
+        setAiPlanProblems(res.problems.map((p) => `${p.at}: ${p.message}`));
+      }
+    } catch (err) {
+      setAiPlanProblems([errorText(err)]);
+    } finally {
+      setAiPlanning(false);
+    }
+  }
 
   async function connectSshWorkspace(target: SshConnectInput) {
     const connected = await local<Workspace>({ method: "workspace.connectSsh", ...target });
@@ -3597,35 +3725,89 @@ function WorkspaceApp() {
     [pendingAttachments],
   );
 
-  const mentionCandidates = useMemo(() => {
+  // 拉取当前 Agent 与工作区的斜杠能力、Skills、Git 上下文和历史会话（对照 Kettu）
+  useEffect(() => {
+    let cancelled = false;
+    void local<ComposerCatalogResult>({
+      method: "composer.catalog",
+      agent: currentAgent,
+      workspace: chosenWorkspace || undefined,
+      session: active?.id || undefined,
+    })
+      .then((res) => {
+        if (!cancelled) setComposerCatalog(res);
+      })
+      .catch(() => {
+        // 离线或尚未就绪时静默保留内置兜底
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [currentAgent, chosenWorkspace, active?.id, local]);
+
+  // 弹出 `@` 菜单时按需搜索工作区文件与目录（防抖 + 支持目录钻取）
+  useEffect(() => {
+    if (!mentionMatch || !chosenWorkspace || sshWorkspace) {
+      setMentionFileEntries([]);
+      setMentionFilesLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setMentionFilesLoading(true);
+    const timer = window.setTimeout(() => {
+      void local<ComposerMentionSearchResult>({
+        method: "composer.mentionSearch",
+        workspace: chosenWorkspace,
+        query: mentionMatch.query || undefined,
+        dir: mentionBrowseDir || undefined,
+        limit: 32,
+      })
+        .then((res) => {
+          if (!cancelled) setMentionFileEntries(res.entries);
+        })
+        .catch(() => {
+          if (!cancelled) setMentionFileEntries([]);
+        })
+        .finally(() => {
+          if (!cancelled) setMentionFilesLoading(false);
+        });
+    }, mentionMatch.query ? 110 : 0);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [mentionMatch, mentionBrowseDir, chosenWorkspace, sshWorkspace, local]);
+
+  const mentionCandidates = useMemo<DesktopMentionCandidate[]>(() => {
     if (!mentionMatch) return [];
-    const q = mentionMatch.query;
-    const items: Array<
-      | {
-          kind: "member";
-          key: string;
-          label: string;
-          agent: AgentId;
-          status: Session["status"];
-        }
-      | { kind: "all"; key: string; label: string; count: number }
-      | {
-          kind: "attachment";
-          key: string;
-          label: string;
-          ordinal: number;
-          isImage: boolean;
-          previewDataUrl?: string;
-          path: string;
-        }
-    > = [];
+    const q = mentionMatch.query.toLowerCase();
+    const items: DesktopMentionCandidate[] = [];
+
+    // 目录钻取模式下只展示当前目录文件与子目录
+    if (mentionBrowseDir) {
+      for (const entry of mentionFileEntries) {
+        items.push({
+          section: "file",
+          kind: entry.kind,
+          key: `file:${entry.path}`,
+          insertText: entry.kind === "directory" ? `${entry.path}/` : entry.path,
+          name: entry.name,
+          path: entry.path,
+        });
+      }
+      return items;
+    }
+
+    // 1. 待发送附件
     if (pendingAttachments.length > 0) {
       let imageOrdinal = 0;
       let fileOrdinal = 0;
       pendingAttachments.forEach((att, idx) => {
         const label = pendingAttachmentMentions[idx] ?? att.name;
         const ordinal = att.isImage ? ++imageOrdinal : ++fileOrdinal;
-        const kindLabel = att.isImage ? t("图片{p0}", { p0: ordinal }) : t("文件{p0}", { p0: ordinal });
+        const kindLabel = att.isImage
+          ? t("图片{p0}", { p0: ordinal })
+          : t("文件{p0}", { p0: ordinal });
         const indexTag = `${idx + 1}`;
         if (
           !q ||
@@ -3638,8 +3820,10 @@ function WorkspaceApp() {
           (!att.isImage && ("file".includes(q) || t("文件").includes(q)))
         ) {
           items.push({
+            section: "attachment",
             kind: "attachment",
             key: `att:${att.path}`,
+            insertText: label,
             label,
             ordinal,
             isImage: att.isImage,
@@ -3649,6 +3833,8 @@ function WorkspaceApp() {
         }
       });
     }
+
+    // 2. 群聊成员
     if (activeGroup) {
       for (const member of activeGroupMembers) {
         if (
@@ -3657,8 +3843,10 @@ function WorkspaceApp() {
           member.agent.toLowerCase().includes(q)
         ) {
           items.push({
+            section: "member",
             kind: "member",
-            key: member.sessionId,
+            key: `member:${member.sessionId}`,
+            insertText: member.name,
             label: member.name,
             agent: member.agent,
             status: member.status,
@@ -3673,44 +3861,150 @@ function WorkspaceApp() {
           t("全体成员").includes(q))
       ) {
         items.push({
+          section: "member",
           kind: "all",
           key: "__all__",
+          insertText: t("所有人"),
           label: t("所有人"),
           count: activeGroupMembers.length,
         });
       }
     }
+
+    // 3. 工作区文件与目录
+    for (const entry of mentionFileEntries.slice(0, q ? 20 : 10)) {
+      items.push({
+        section: "file",
+        kind: entry.kind,
+        key: `file:${entry.path}`,
+        insertText: entry.kind === "directory" ? `${entry.path}/` : entry.path,
+        name: entry.name,
+        path: entry.path,
+      });
+    }
+
+    // 4. Git 上下文（未提交更改 + 最近提交）
+    const gitCtx = composerCatalog?.gitContext;
+    if (gitCtx) {
+      if (
+        !q ||
+        "git:changes".includes(q) ||
+        "changes".includes(q) ||
+        "diff".includes(q) ||
+        t("未提交更改").includes(q)
+      ) {
+        items.push({
+          section: "git",
+          kind: "git-changes",
+          key: "git:changes",
+          insertText: "git:changes",
+          label: t("Git 未提交更改"),
+          detail:
+            gitCtx.changedCount > 0
+              ? t("{p0} · {p1} 个改动文件", {
+                  p0: gitCtx.branch,
+                  p1: gitCtx.changedCount,
+                })
+              : t("{p0} · 工作区干净", { p0: gitCtx.branch }),
+        });
+      }
+      for (const commit of gitCtx.recentCommits.slice(0, q ? 6 : 3)) {
+        const token = `git:${commit.shortOid}`;
+        if (
+          !q ||
+          token.toLowerCase().includes(q) ||
+          commit.subject.toLowerCase().includes(q) ||
+          "commit".includes(q)
+        ) {
+          items.push({
+            section: "git",
+            kind: "git-commit",
+            key: token,
+            insertText: token,
+            label: `@${token}`,
+            detail: commit.subject,
+          });
+        }
+      }
+    }
+
+    // 5. 已安装 Skills（全局与项目）
+    for (const skill of composerCatalog?.skills ?? []) {
+      if (
+        !q ||
+        skill.name.toLowerCase().includes(q) ||
+        skill.description.toLowerCase().includes(q) ||
+        "skill".includes(q)
+      ) {
+        items.push({
+          section: "skill",
+          kind: "skill",
+          key: `skill:${skill.name}`,
+          insertText: skill.name,
+          name: skill.name,
+          description: skill.description,
+          scope: skill.scope,
+        });
+      }
+    }
+
+    // 6. 历史会话上下文引用
+    for (const sess of (composerCatalog?.sessions ?? []).slice(0, q ? 8 : 4)) {
+      if (
+        !q ||
+        sess.title.toLowerCase().includes(q) ||
+        sess.agent.toLowerCase().includes(q) ||
+        "session".includes(q) ||
+        t("会话").includes(q)
+      ) {
+        items.push({
+          section: "session",
+          kind: "session",
+          key: `sess:${sess.id}`,
+          insertText: `session:${sess.id}`,
+          id: sess.id,
+          title: sess.title,
+          agent: sess.agent,
+          status: sess.status,
+        });
+      }
+    }
+
     return items;
   }, [
     activeGroup,
     activeGroupMembers,
+    composerCatalog,
+    mentionBrowseDir,
+    mentionFileEntries,
     mentionMatch,
     pendingAttachments,
     pendingAttachmentMentions,
   ]);
 
-  const syncMentionAtCursor = useCallback(
+  const syncComposerPopoversAtCursor = useCallback(
     (value: string, cursor: number) => {
-      if (!activeGroup && pendingAttachments.length === 0) {
-        setMentionMatch(null);
+      const mHit = detectMentionAtCursor(value, cursor);
+      if (mHit) {
+        setMentionMatch(mHit);
+        setMentionIndex(0);
+        setSlashMatch(null);
         return;
       }
-      const before = value.slice(0, cursor);
-      const hit = /(^|[^A-Za-z0-9_+./@＠-])[@＠]([^\s@＠]*)$/u.exec(before);
-      if (!hit) {
-        setMentionMatch(null);
-        return;
+      setMentionMatch(null);
+      setMentionBrowseDir("");
+      if (prefs.slashCommands) {
+        const sHit = detectSlashAtCursor(value, cursor);
+        setSlashMatch(sHit);
+        setSlashIndex(0);
+      } else {
+        setSlashMatch(null);
       }
-      const query = hit[2] ?? "";
-      setMentionMatch({
-        start: cursor - query.length - 1,
-        end: cursor,
-        query: query.toLowerCase(),
-      });
-      setMentionIndex(0);
     },
-    [activeGroup, pendingAttachments.length],
+    [prefs.slashCommands],
   );
+
+  const syncMentionAtCursor = syncComposerPopoversAtCursor;
 
   const insertAttachmentMention = useCallback(
     (label: string) => {
@@ -3738,13 +4032,14 @@ function WorkspaceApp() {
   );
 
   const applyMentionChoice = useCallback(
-    (label: string) => {
+    (insertText: string) => {
       if (!mentionMatch) return;
-      const inserted = `@${label} `;
+      const inserted = `@${insertText} `;
       const nextDraft = `${draft.slice(0, mentionMatch.start)}${inserted}${draft.slice(mentionMatch.end)}`;
       const nextCursor = mentionMatch.start + inserted.length;
       updateDraft(nextDraft);
       setMentionMatch(null);
+      setMentionBrowseDir("");
       setMentionIndex(0);
       requestAnimationFrame(() => {
         const el = composerInput.current;
@@ -3791,50 +4086,86 @@ function WorkspaceApp() {
     });
   }
 
-  // 斜杠指令候选列表与执行
-  const slashMatches = useMemo(() => {
-    if (!prefs.slashCommands || !draft.startsWith("/") || draft.includes("\n")) {
-      return [];
+  // 斜杠指令候选列表（合并模型/Agent 能力、Skills 与应用快捷，对照 Kettu）
+  const slashMatches = useMemo<DesktopSlashEntry[]>(() => {
+    if (!prefs.slashCommands || !slashMatch) return [];
+    const q = slashMatch.query;
+    const isLeading = slashMatch.start === 0;
+    const all: DesktopSlashEntry[] = [];
+    const seen = new Set<string>();
+
+    // 1. Agent 原生能力 + Skills（来自 composer.catalog）
+    for (const cmd of composerCatalog?.commands ?? []) {
+      if (!isLeading && !cmd.stackable && cmd.group !== "skill") continue;
+      const key = `${cmd.source}:${cmd.name.toLowerCase()}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      all.push(cmd);
     }
-    const q = draft.trim().toLowerCase();
-    return SLASH_COMMANDS.filter(
-      (item) => item.cmd.startsWith(q) || item.label.includes(q.slice(1)),
+
+    // 2. 应用本地快捷命令（仅在输入开头展示）
+    if (isLeading) {
+      for (const localCmd of SLASH_COMMANDS) {
+        const name = localCmd.cmd.replace(/^\/+/, "");
+        all.push({
+          name,
+          description: `${t(localCmd.label)} — ${t(localCmd.description)}`,
+          group: "app",
+          source: "app",
+          localAction: localCmd.cmd,
+        });
+      }
+    }
+
+    if (!q) return all;
+    return all.filter(
+      (item) =>
+        item.name.toLowerCase().includes(q) ||
+        item.description.toLowerCase().includes(q),
     );
-  }, [prefs.slashCommands, draft]);
+  }, [prefs.slashCommands, slashMatch, composerCatalog]);
 
   const runSlashCommand = useCallback(
     (cmd: string): boolean => {
       switch (cmd) {
         case "/new":
           updateDraft("");
+          setSlashMatch(null);
           startFreshChat();
           return true;
         case "/clear":
           updateDraft("");
+          setSlashMatch(null);
           notify(t("已清空草稿"), "info");
           return true;
         case "/git":
           updateDraft("");
-          if (chosenWorkspace) setRightPanel((panel) => panel === "git" ? undefined : "git");
+          setSlashMatch(null);
+          if (chosenWorkspace)
+            setRightPanel((panel) => (panel === "git" ? undefined : "git"));
           else notify(t("请先选择一个项目目录"), "info");
           return true;
         case "/group":
           updateDraft("");
+          setSlashMatch(null);
           setView("chat");
           setHistory(undefined);
           setNewGroup(true);
           return true;
         case "/history":
           updateDraft("");
+          setSlashMatch(null);
           void openHistory(currentAgent === "claude" ? "claude" : "codex");
           return true;
         case "/usage":
           updateDraft("");
+          setSlashMatch(null);
           setSettingsTab("usage");
           setView("settings");
           return true;
         case "/settings":
           updateDraft("");
+          setSlashMatch(null);
           setView("settings");
           return true;
         default:
@@ -3849,6 +4180,28 @@ function WorkspaceApp() {
       openHistory,
       currentAgent,
     ],
+  );
+
+  const applySlashChoice = useCallback(
+    (item: DesktopSlashEntry) => {
+      if (item.localAction && runSlashCommand(item.localAction)) {
+        return;
+      }
+      if (!slashMatch) return;
+      const inserted = `/${item.name} `;
+      const nextDraft = `${draft.slice(0, slashMatch.start)}${inserted}${draft.slice(slashMatch.end)}`;
+      const nextCursor = slashMatch.start + inserted.length;
+      updateDraft(nextDraft);
+      setSlashMatch(null);
+      setSlashIndex(0);
+      requestAnimationFrame(() => {
+        const el = composerInput.current;
+        if (!el) return;
+        el.focus();
+        el.setSelectionRange(nextCursor, nextCursor);
+      });
+    },
+    [draft, slashMatch, runSlashCommand, updateDraft],
   );
 
   /**
@@ -3964,6 +4317,47 @@ function WorkspaceApp() {
         }
 
         let sessionId = targetSessionId ?? selected;
+        if (!sessionId && heroMode === "workflow") {
+          let ws = chosenWorkspace;
+          if (!ws) {
+            ws = (await addDirectory()) ?? "";
+            if (!ws) return false;
+          }
+          if (workflowSelection?.kind === "ai" && !aiPlanDraft) {
+            await runWorkflowAiPlan(text);
+            if (clearDraft) updateDraft("");
+            return true;
+          }
+          const chosenWorkflow =
+            workflowSelection?.kind === "ai"
+              ? aiPlanDraft
+              : workflowSelection?.kind === "library"
+                ? workflowTemplates.find((tpl) => tpl.id === workflowSelection.workflowId)
+                : workflowTemplates[0];
+          if (!chosenWorkflow) {
+            throw new Error("请先选择一个工作流模板或由 AI 生成工作流蓝图");
+          }
+          const started = await local<{ run: WorkflowRun }>({
+            method: "workflow.start",
+            workspace: ws,
+            workflow: chosenWorkflow,
+            prompt: text,
+            defaultPick: {
+              agent: draftChatAgent,
+              model: draftSelection.model,
+              effort: currentEffort,
+            },
+            stepPicks: workflowStepPicks,
+          });
+          if (clearDraft) {
+            updateDraft("");
+            setPendingAttachments([]);
+          }
+          openWorkflowRun(started.run);
+          refreshState();
+          return true;
+        }
+
         if (!sessionId) {
           let ws = chosenWorkspace;
           if (!ws) {
@@ -4180,12 +4574,13 @@ function WorkspaceApp() {
   }, []);
 
   const archivedCount =
-    state.sessions.filter((s) => s.archived && !s.group).length +
+    state.sessions.filter((s) => s.archived && !s.group && !s.workflowRun).length +
     state.groups.filter((g) => g.archived).length;
   const { listedEntries, flatEntries } = useMemo(() => {
     const listedSessions = state.sessions.filter(
       (s) =>
         !s.group &&
+        !s.workflowRun &&
         Boolean(s.archived) === showArchived &&
         `${s.title} ${agentOf(s.agent).name}`.toLocaleLowerCase().includes(search),
     );
@@ -4196,6 +4591,7 @@ function WorkspaceApp() {
     const listedEntries = [...listedGroups, ...listedSessions].sort(pinnedFirst);
     const activity = new Map<string, number>();
     for (const session of state.sessions) {
+      if (session.workflowRun) continue;
       const id = session.group ?? session.id;
       activity.set(id, Math.max(activity.get(id) ?? 0, session.updatedAt));
     }
@@ -4206,6 +4602,16 @@ function WorkspaceApp() {
     );
     return { listedEntries, flatEntries };
   }, [search, showArchived, state.groups, state.sessions]);
+
+  const listedWorkflows = useMemo(
+    () =>
+      (state.workflows ?? []).filter(
+        (w) =>
+          Boolean(w.archived) === showArchived &&
+          `${w.title} ${w.workflow.name}`.toLocaleLowerCase().includes(search),
+      ),
+    [state.workflows, showArchived, search],
+  );
 
   const sortedWorkspaces = useMemo(() => {
     const list = [...workspaceChoices];
@@ -4229,6 +4635,7 @@ function WorkspaceApp() {
   const workingSessions = state.sessions.filter(
     (s) =>
       !s.group &&
+      !s.workflowRun &&
       !s.archived &&
       (s.status === "running" || s.status === "waiting"),
   );
@@ -4486,6 +4893,23 @@ function WorkspaceApp() {
 
   const composerNode = (
     <form className="compose" onSubmit={send}>
+      {isHero && heroMode === "workflow" && workflowSelection && (
+        <WorkflowComposerCap
+          templates={workflowTemplates}
+          selection={workflowSelection}
+          aiDraft={aiPlanDraft}
+          onSelect={(next) => {
+            setWorkflowSelection(next);
+            setWorkflowStepPicks({});
+          }}
+          onEditTemplate={(tpl) => setEditingWorkflow(tpl)}
+          onNewTemplate={() => setEditingWorkflow(null)}
+          onClear={() => {
+            setWorkflowSelection(null);
+            setWorkflowStepPicks({});
+          }}
+        />
+      )}
       {currentQueuedMessages.length > 0 && selected && (
         <div className="compose-queue" role="region" aria-label={t("待发送消息队列")}>
           <div className="compose-queue-head">
@@ -4571,81 +4995,34 @@ function WorkspaceApp() {
           </div>
         </div>
       )}
-      {mentionCandidates.length > 0 && (
-        <div
-          className="mention-menu"
-          role="listbox"
-          aria-label={activeGroup ? t("选择要 @ 的群成员或附件") : t("选择要 @ 引用的图片或文件")}
-        >
-          {mentionCandidates.map((item, idx) => (
-            <button
-              key={item.key}
-              type="button"
-              role="option"
-              aria-selected={idx === mentionIndex}
-              className={`mention-item ${idx === mentionIndex ? "is-active" : ""}`}
-              onMouseEnter={() => setMentionIndex(idx)}
-              onMouseDown={(e) => {
-                e.preventDefault();
-                applyMentionChoice(item.label);
-              }}
-            >
-              {item.kind === "attachment" ? (
-                <>
-                  {item.isImage && item.previewDataUrl ? (
-                    <img
-                      src={item.previewDataUrl}
-                      alt={item.label}
-                      className="mention-attach-thumb"
-                    />
-                  ) : item.isImage ? (
-                    <ImageIcon size={14} />
-                  ) : (
-                    <FileIcon size={14} />
-                  )}
-                  <strong className="mention-name">@{item.label}</strong>
-                  <small>{item.isImage ? t("图片 {p0}", { p0: item.ordinal }) : t("文件 {p0}", { p0: item.ordinal })}</small>
-                </>
-              ) : item.kind === "member" ? (
-                <>
-                  <Mark id={item.agent} />
-                  <strong className="mention-name">{item.label}</strong>
-                  <code className="mention-handle">@{item.agent}</code>
-                  <i className={`status ${item.status}`} />
-                </>
-              ) : (
-                <>
-                  <span className="mention-all-badge" aria-hidden="true">@</span>
-                  <strong className="mention-name">{item.label}</strong>
-                  <small>{item.count} {t("位入群成员")}</small>
-                </>
-              )}
-            </button>
-          ))}
-        </div>
+      {mentionMatch && (mentionCandidates.length > 0 || mentionBrowseDir || mentionFilesLoading) && (
+        <DesktopMentionMenu
+          items={mentionCandidates}
+          activeIndex={mentionIndex}
+          browseDir={mentionBrowseDir}
+          loadingFiles={mentionFilesLoading}
+          onHover={setMentionIndex}
+          onSelect={(item) => applyMentionChoice(item.insertText)}
+          onEnterDir={(dir) => {
+            setMentionBrowseDir(dir);
+            setMentionIndex(0);
+          }}
+          onNavigateDir={(dir) => {
+            setMentionBrowseDir(dir);
+            setMentionIndex(0);
+          }}
+          renderAgentMark={(agent) => <Mark id={agent} />}
+        />
       )}
 
-      {mentionCandidates.length === 0 && slashMatches.length > 0 && (
-        <div className="slash-menu" role="listbox" aria-label={t("斜杠快捷指令")}>
-          {slashMatches.map((item, idx) => (
-            <button
-              key={item.cmd}
-              type="button"
-              role="option"
-              aria-selected={idx === slashIndex}
-              className={`slash-item ${idx === slashIndex ? "is-active" : ""}`}
-              onMouseEnter={() => setSlashIndex(idx)}
-              onMouseDown={(e) => {
-                e.preventDefault();
-                runSlashCommand(item.cmd);
-              }}
-            >
-              <code className="slash-cmd">{item.cmd}</code>
-              <strong>{t(item.label)}</strong>
-              <small>{t(item.description)}</small>
-            </button>
-          ))}
-        </div>
+      {!mentionMatch && slashMatches.length > 0 && (
+        <DesktopSlashMenu
+          items={slashMatches}
+          activeIndex={slashIndex}
+          onHover={setSlashIndex}
+          onSelect={applySlashChoice}
+          renderAgentMark={(agent) => <Mark id={agent} />}
+        />
       )}
 
       {pendingAttachments.length > 0 && (
@@ -4802,7 +5179,7 @@ function WorkspaceApp() {
               e.nativeEvent.isComposing ||
               e.keyCode === 229
             ) return;
-            if (mentionCandidates.length > 0) {
+            if (mentionMatch && mentionCandidates.length > 0) {
               if (e.key === "ArrowDown") {
                 e.preventDefault();
                 setMentionIndex((i) => (i + 1) % mentionCandidates.length);
@@ -4815,20 +5192,39 @@ function WorkspaceApp() {
                 );
                 return;
               }
+              if (e.key === "ArrowRight") {
+                const chosen = mentionCandidates[mentionIndex] ?? mentionCandidates[0];
+                if (chosen?.kind === "directory") {
+                  e.preventDefault();
+                  setMentionBrowseDir(chosen.path);
+                  setMentionIndex(0);
+                  return;
+                }
+              }
+              if (e.key === "ArrowLeft" && mentionBrowseDir && !mentionMatch.query) {
+                e.preventDefault();
+                const parent = mentionBrowseDir.includes("/")
+                  ? mentionBrowseDir.slice(0, mentionBrowseDir.lastIndexOf("/"))
+                  : "";
+                setMentionBrowseDir(parent);
+                setMentionIndex(0);
+                return;
+              }
               if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) {
                 e.preventDefault();
                 if (e.repeat) return;
                 const chosen = mentionCandidates[mentionIndex] ?? mentionCandidates[0];
-                if (chosen) applyMentionChoice(chosen.label);
+                if (chosen) applyMentionChoice(chosen.insertText);
                 return;
               }
               if (e.key === "Escape") {
                 e.preventDefault();
                 setMentionMatch(null);
+                setMentionBrowseDir("");
                 return;
               }
             }
-            if (slashMatches.length > 0) {
+            if (!mentionMatch && slashMatches.length > 0) {
               if (e.key === "ArrowDown") {
                 e.preventDefault();
                 setSlashIndex((i) => (i + 1) % slashMatches.length);
@@ -4845,12 +5241,12 @@ function WorkspaceApp() {
                 e.preventDefault();
                 if (e.repeat) return;
                 const chosen = slashMatches[slashIndex] ?? slashMatches[0];
-                if (chosen) runSlashCommand(chosen.cmd);
+                if (chosen) applySlashChoice(chosen);
                 return;
               }
               if (e.key === "Escape") {
                 e.preventDefault();
-                updateDraft("");
+                setSlashMatch(null);
                 return;
               }
             }
@@ -5158,6 +5554,16 @@ function WorkspaceApp() {
 
           <button
             type="button"
+            className={`nav ${view === "chat" && isHero && heroMode === "workflow" ? "active" : ""}`}
+            disabled={!!chosenWorkspaceObj?.ssh}
+            onClick={() => startFreshChat(undefined, "workflow")}
+          >
+            <GitBranchIcon size={15} />
+            <span className="nav-label">{t("工作流对话")}</span>
+          </button>
+
+          <button
+            type="button"
             className={`nav ${newGroup ? "active" : ""}`}
             disabled={!!chosenWorkspaceObj?.ssh}
             onClick={() => {
@@ -5204,11 +5610,99 @@ function WorkspaceApp() {
 
         {!showArchived && prefs.sidebarWorkingShelf && workingSessions.length > 0 && (
           <div className="working-shelf">
+            {!showArchived && listedWorkflows.length > 0 && (
+          <div className="working-shelf wf-sidebar-shelf">
             <div className="side-title">
+              <span>{t("工作流 ·")} {listedWorkflows.length}</span>
+            </div>
+            <div className="working-shelf-list">
+              {listedWorkflows.map((wf) => {
+                const stats = workflowProgressStats(wf);
+                const isSelectedWf = wf.id === selectedWorkflowId;
+                return (
+                  <div className="sidebar-entry-row" key={wf.id}>
+                    <button
+                      type="button"
+                      title={`${wf.title} · ${wf.workflow.name}`}
+                      className={`side-item working-item ${isSelectedWf ? "selected" : ""}`}
+                      onClick={() => openWorkflowRun(wf)}
+                    >
+                      <GitBranchIcon size={13} className="side-item-icon" />
+                      <span className="working-item-copy">
+                        <span className="side-item-label">{wf.title}</span>
+                        <small>
+                          {wf.workflow.shortName || wf.workflow.name} · {stats.done}/{stats.total}
+                        </small>
+                      </span>
+                      <i
+                        className={`status ${
+                          wf.status === "running"
+                            ? "running"
+                            : wf.status === "needs_you"
+                              ? "waiting"
+                              : wf.status === "failed"
+                                ? "failed"
+                                : "idle"
+                        }`}
+                        aria-hidden="true"
+                      />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        <div className="side-title">
               <span>{t("进行中 ·")} {workingSessions.length}</span>
             </div>
             <div className="working-shelf-list">
               {workingSessions.map((session) => renderSidebarRow(session, "working"))}
+            </div>
+          </div>
+        )}
+
+        {!showArchived && listedWorkflows.length > 0 && (
+          <div className="working-shelf wf-sidebar-shelf">
+            <div className="side-title">
+              <span>{t("工作流 ·")} {listedWorkflows.length}</span>
+            </div>
+            <div className="working-shelf-list">
+              {listedWorkflows.map((wf) => {
+                const stats = workflowProgressStats(wf);
+                const isSelectedWf = wf.id === selectedWorkflowId;
+                return (
+                  <div className="sidebar-entry-row" key={wf.id}>
+                    <button
+                      type="button"
+                      title={`${wf.title} · ${wf.workflow.name}`}
+                      className={`side-item working-item ${isSelectedWf ? "selected" : ""}`}
+                      onClick={() => openWorkflowRun(wf)}
+                    >
+                      <GitBranchIcon size={13} className="side-item-icon" />
+                      <span className="working-item-copy">
+                        <span className="side-item-label">{wf.title}</span>
+                        <small>
+                          {wf.workflow.shortName || wf.workflow.name} · {stats.done}/{stats.total}
+                        </small>
+                      </span>
+                      <i
+                        className={`status ${
+                          wf.status === "running"
+                            ? "running"
+                            : wf.status === "needs_you"
+                              ? "waiting"
+                              : wf.status === "failed"
+                                ? "failed"
+                                : "idle"
+                        }`}
+                        aria-hidden="true"
+                      />
+                    </button>
+                  </div>
+                );
+              })}
             </div>
           </div>
         )}
@@ -5709,13 +6203,63 @@ function WorkspaceApp() {
                 </div>
               )}
 
-              {/* Hero 直接聊天态（刚进 App / 添加目录 / 新建会话立即出现输入框） */}
-              {isHero ? (
-                <div className="hero-stage">
+              {/* 工作流运行双栏工作台（Stage 2） */}
+              {activeWorkflow ? (
+                <WorkflowWorkbench
+                  run={activeWorkflow}
+                  selectedStepId={selectedWorkflowStepId}
+                  onSelectStep={(stepId) => {
+                    setSelectedWorkflowStepId(stepId);
+                    const r = latestRoundForStep(activeWorkflow, stepId);
+                    setSelected(r?.sessionId);
+                  }}
+                  stepMessages={
+                    state.selected?.id ===
+                    latestRoundForStep(activeWorkflow, selectedWorkflowStepId)?.sessionId
+                      ? state.selected?.messages ?? []
+                      : []
+                  }
+                  stepSessionStatus={
+                    state.sessions.find(
+                      (s) =>
+                        s.id ===
+                        latestRoundForStep(activeWorkflow, selectedWorkflowStepId)
+                          ?.sessionId,
+                    )?.status
+                  }
+                  agentInfos={state.agents}
+                  timestampFormat={prefs.timestampFormat}
+                  toolCallVisibility={prefs.toolCallVisibility}
+                  renderMark={(id) => <Mark id={id} />}
+                  loadText={loadChatText}
+                  notify={notify}
+                  onCommand={async (cmd) => {
+                    const res = await local(cmd);
+                    refreshState();
+                    return res;
+                  }}
+                  onSendToStepSession={async (sid, text) => {
+                    await local({ method: "send", session: sid, text });
+                    refreshState();
+                  }}
+                  onDeleteRun={async (runId) => {
+                    await local({ method: "workflow.delete", runId });
+                    setSelectedWorkflowId(undefined);
+                    setSelected(undefined);
+                    refreshState();
+                    notify(t("已删除工作流记录"), "info");
+                  }}
+                />
+              ) : isHero ? (
+                <div className={`hero-stage ${heroMode === "workflow" ? "is-workflow-mode" : ""}`}>
                   <div className="hero-stack">
                     <div className="hero-headline">
                       <BrandLogo size={40} className="hero-logo" />
-                      <h2>{t("今天想构建什么？")}</h2>
+                      <h2>
+                        {heroMode === "workflow"
+                          ? t("用工作流编排复杂任务")
+                          : t("今天想构建什么？")}
+                      </h2>
                     </div>
 
                     <div className="hero-workspace-row">
@@ -5727,6 +6271,28 @@ function WorkspaceApp() {
                         }}
                         onAdd={() => void addDirectory()}
                       />
+                      <div className="wf-mode-switch" role="tablist" aria-label={t("对话模式")}>
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={heroMode === "chat"}
+                          className={heroMode === "chat" ? "is-active" : ""}
+                          onClick={() => setHeroMode("chat")}
+                        >
+                          {t("普通对话")}
+                        </button>
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={heroMode === "workflow"}
+                          className={heroMode === "workflow" ? "is-active" : ""}
+                          disabled={!!sshWorkspace}
+                          onClick={() => setHeroMode("workflow")}
+                        >
+                          <GitBranchIcon size={12} />
+                          <span>{t("工作流")}</span>
+                        </button>
+                      </div>
                       <button type="button" className={`workspace-chip ssh-workspace-chip${sshWorkspace ? " is-remote" : ""}`}
                         aria-label={t("连接 SSH 项目")} aria-haspopup="dialog"
                         title={sshWorkspace ? `SSH · ${sshWorkspace.target}` : t("连接 SSH 项目")}
@@ -5742,6 +6308,56 @@ function WorkspaceApp() {
                     </div>
 
                     {composerNode}
+
+                    {heroMode === "workflow" && (
+                      <WorkflowLaunchPanel
+                        templates={workflowTemplates}
+                        selection={workflowSelection}
+                        aiDraft={aiPlanDraft}
+                        aiSummary={aiPlanSummary}
+                        aiProblems={aiPlanProblems}
+                        aiPlanning={aiPlanning}
+                        aiPrefs={aiPrefs}
+                        onChangeAiPrefs={setAiPrefs}
+                        onRunAiPlan={(text) => void runWorkflowAiPlan(text)}
+                        onSaveAiDraft={() => {
+                          if (!aiPlanDraft) return;
+                          void local({
+                            method: "workflow.template.save",
+                            workflow: aiPlanDraft,
+                          }).then(() => {
+                            refreshState();
+                            setWorkflowSelection({
+                              kind: "library",
+                              workflowId: aiPlanDraft.id,
+                            });
+                            notify(t("已保存为自定义工作流模板"), "success");
+                          });
+                        }}
+                        onSelect={(next) => {
+                          setWorkflowSelection(next);
+                          setWorkflowStepPicks({});
+                        }}
+                        defaultPick={{
+                          agent: draftChatAgent,
+                          model: draftSelection.model,
+                          effort: currentEffort,
+                        }}
+                        stepPicks={workflowStepPicks}
+                        onChangeStepPick={(stepId, pick) =>
+                          setWorkflowStepPicks((prev) => {
+                            const next = { ...prev };
+                            if (pick) next[stepId] = pick;
+                            else delete next[stepId];
+                            return next;
+                          })
+                        }
+                        agentInfos={state.agents}
+                        renderMark={(id) => <Mark id={id} />}
+                        onEditTemplate={(tpl) => setEditingWorkflow(tpl)}
+                        onNewTemplate={() => setEditingWorkflow(null)}
+                      />
+                    )}
                   </div>
                 </div>
               ) : (
@@ -5997,6 +6613,24 @@ function WorkspaceApp() {
       {sshDialogOpen && (
         <SshWorkspaceDialog initial={sshWorkspace} listHosts={listSshHosts} connect={connectSshWorkspace}
           onClose={() => setSshDialogOpen(false)} />
+      )}
+      {editingWorkflow !== undefined && (
+        <WorkflowEditorModal
+          initial={editingWorkflow}
+          onClose={() => setEditingWorkflow(undefined)}
+          onSave={async (workflow) => {
+            await local({ method: "workflow.template.save", workflow });
+            refreshState();
+            setWorkflowSelection({ kind: "library", workflowId: workflow.id });
+            notify(t("已保存工作流模板"), "success");
+          }}
+          onDelete={async (workflowId) => {
+            await local({ method: "workflow.template.delete", workflowId });
+            refreshState();
+            setWorkflowSelection(null);
+            notify(t("已删除自定义模板"), "info");
+          }}
+        />
       )}
       {sidebarMenu && (
         <SidebarContextMenu
