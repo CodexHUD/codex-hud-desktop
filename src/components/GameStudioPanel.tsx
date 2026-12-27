@@ -626,15 +626,20 @@ async function compressCoverImageFile(file: File): Promise<{
       if (res.pack) setPackResult(res.pack);
       if (res.coverUrl) setExistingCloudCoverUrl(res.coverUrl);
       if (res.ok) {
+        const isBgSync = Boolean(res.asyncPublish) || res.reviewStatus === "pending";
         setPublishProgress({
           active: false,
           stage: "done",
-          message: `v${res.version} 已完成并发上传并通过云端 AI Hash 自动审核`,
+          message: isBgSync
+            ? `v${res.version} 发布成功！云端后台正在同步至 S3 并执行 AI Hash 自动审核`
+            : `v${res.version} 已完成并发上传并通过云端 AI Hash 自动审核`,
           percent: 100,
           updatedAt: Date.now(),
         });
         onNotify(
-          `发布成功！v${res.version} 已上传 AWS S3 并通过 AI Hash 自动审核`,
+          isBgSync
+            ? `发布成功！v${res.version} 已交由云端后台同步至 S3 并自动审核上架`
+            : `发布成功！v${res.version} 已上传 AWS S3 并通过 AI Hash 自动审核`,
           "success",
         );
         setPubNotes("");
@@ -1293,7 +1298,9 @@ async function compressCoverImageFile(file: File): Promise<{
                         <div className="gs-alert-title">
                           <strong>
                             {publishResult.ok
-                              ? `v${publishResult.version} 发布成功（AI Hash 自动审核通过）`
+                              ? publishResult.asyncPublish || publishResult.reviewStatus === "pending"
+                                ? `v${publishResult.version} 发布成功（云端后台正在同步 S3 并自动审核上架）`
+                                : `v${publishResult.version} 发布成功（AI Hash 自动审核通过）`
                               : `发布未通过：${publishResult.error || publishResult.reviewStatus}`}
                           </strong>
                           {publishResult.storageMode && (
@@ -1355,7 +1362,9 @@ async function compressCoverImageFile(file: File): Promise<{
                                     ? v.autoApproved
                                       ? "AI Hash 自动过审"
                                       : "人工审核通过"
-                                    : v.reviewStatus}
+                                    : v.reviewStatus === "pending"
+                                      ? "后台同步/审核中"
+                                      : v.reviewStatus}
                                 </span>
                                 <span className="gs-label-muted">{formatTime(v.createdAt)}</span>
                               </div>
