@@ -291,6 +291,19 @@ async function compressCoverImageFile(file: File): Promise<{
   } | null>(null);
   const [existingCloudCoverUrl, setExistingCloudCoverUrl] = useState("");
   const [cloudVersions, setCloudVersions] = useState<CloudGameVersion[]>([]);
+  const [localContentHash, setLocalContentHash] = useState("");
+  const [hashingDir, setHashingDir] = useState(false);
+  const [lastPublishedHashByDir, setLastPublishedHashByDir] = useState<Record<string, string>>(
+    () => {
+      try {
+        const raw = window.localStorage?.getItem("codexhud.gameStudio.publishedHashByDir");
+        const parsed = raw ? (JSON.parse(raw) as Record<string, string>) : {};
+        return parsed && typeof parsed === "object" ? parsed : {};
+      } catch {
+        return {};
+      }
+    },
+  );
 
   const selectedGame = useMemo(
     () => games.find((g) => g.dir === selectedDir) || null,
@@ -386,6 +399,7 @@ async function compressCoverImageFile(file: File): Promise<{
     setPublishResult(null);
     setPubCoverDataUrl("");
     setPubCoverMeta(null);
+    setLocalContentHash("");
 
     const matchedCloud = cloudGames.find((c) => c.slug === selectedGame.slug);
     setExistingCloudCoverUrl(matchedCloud?.coverUrl || "");
@@ -396,6 +410,28 @@ async function compressCoverImageFile(file: File): Promise<{
     }
 
     let cancelled = false;
+    const refreshDirHash = () => {
+      if (!selectedGame.hasIndex) return;
+      setHashingDir(true);
+      callLocal<{ contentHash: string; fileCount: number; totalBytes: number }>({
+        method: "games.hash",
+        dir: selectedGame.dir,
+      })
+        .then((res) => {
+          if (!cancelled && res?.contentHash) {
+            setLocalContentHash(res.contentHash);
+          }
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (!cancelled) setHashingDir(false);
+        });
+    };
+    refreshDirHash();
+
+    const onWindowFocus = () => refreshDirHash();
+    window.addEventListener("focus", onWindowFocus);
+
     callLocal<{ versions?: CloudGameVersion[]; coverUrl?: string }>({
       method: "games.cloudDetail",
       slug: selectedGame.slug,
@@ -416,6 +452,7 @@ async function compressCoverImageFile(file: File): Promise<{
       });
     return () => {
       cancelled = true;
+      window.removeEventListener("focus", onWindowFocus);
     };
   }, [selectedGame, cloudGames, callLocal]);
 
@@ -583,8 +620,14 @@ async function compressCoverImageFile(file: File): Promise<{
       onNotify("请填写游戏 Slug 和版本号（例如 1.0.0）", "error");
       return;
     }
-    if (!pubCoverDataUrl) {
-      onNotify("发布前请先上传游戏封面图片（将自动统一为 640×360 并压缩）", "error");
+    if (!pubCoverDataUrl && !existingCloudCoverUrl) {
+      onNotify("首次发布请先上传游戏封面图片（将自动统一为 640×360 并压缩）", "error");
+      return;
+    }
+    const lastPubHash =
+      cloudVersions[0]?.contentHash || lastPublishedHashByDir[selectedGame.dir] || "";
+    if (lastPubHash && localContentHash && lastPubHash === localContentHash) {
+      onNotify("当前游戏目录内容与上次已发布版本完全一致，修改代码后再发布新版本", "info");
       return;
     }
     setPublishing(true);
@@ -620,13 +663,29 @@ async function compressCoverImageFile(file: File): Promise<{
         useAgentAudit,
         agent: auditAgent,
         model: auditModel || undefined,
-        coverDataUrl: pubCoverDataUrl,
+        coverDataUrl: pubCoverDataUrl || undefined,
       });
       setPublishResult(res);
       if (res.scan) setScanResult(res.scan);
       if (res.pack) setPackResult(res.pack);
       if (res.coverUrl) setExistingCloudCoverUrl(res.coverUrl);
       if (res.ok) {
+        const publishedHash = res.pack?.contentHash || localContentHash;
+        if (publishedHash) {
+          setLocalContentHash(publishedHash);
+          setLastPublishedHashByDir((prev) => {
+            const next = { ...prev, [selectedGame.dir]: publishedHash };
+            try {
+              window.localStorage?.setItem(
+                "codexhud.gameStudio.publishedHashByDir",
+                JSON.stringify(next),
+              );
+            } catch {
+              // ignore
+            }
+            return next;
+          });
+        }
         const isBgSync = Boolean(res.asyncPublish) || res.reviewStatus === "pending";
         setPublishProgress({
           active: false,
@@ -1227,37 +1286,64 @@ async function compressCoverImageFile(file: File): Promise<{
                           )}
                           {!pubCoverDataUrl && existingCloudCoverUrl && (
                             <span className="gs-cover-meta">
-                              当前显示云端现有封面，发布本次版本请上传确认或替换封面
+                              当前将沿用云端已有封面，如需更换可点击上方按钮重新选择
                             </span>
                           )}
                         </div>
                       </div>
                     </div>
 
-                    <div className="gs-publish-bar">
-                      <button
-                        type="button"
-                        className="gs-btn gs-btn-secondary"
-                        onClick={() => void handleScan()}
-                        disabled={scanning || !selectedGame.hasIndex}
-                      >
-                        <ShieldAlertIcon size={14} />
-                        <span>{scanning ? "正在查毒..." : "仅执行安全查毒"}</span>
-                      </button>
-                      <button
-                        type="button"
-                        className="gs-btn gs-btn-primary"
-                        onClick={() => void handlePublish()}
-                        disabled={publishing || !selectedGame.hasIndex || !pubCoverDataUrl}
-                        title={!pubCoverDataUrl ? "请先上传游戏封面图片" : undefined}
-                      >
-                        <span>
-                          {publishing
-                            ? `发布中 ${publishProgress?.percent ?? 0}%...`
-                            : "发布"}
-                        </span>
-                      </button>
-                    </div>
+                    {(() => {
+                      const hasCover = Boolean(pubCoverDataUrl || existingCloudCoverUrl);
+                      const lastPubHash =
+                        cloudVersions[0]?.contentHash ||
+                        lastPublishedHashByDir[selectedGame.dir] ||
+                        "";
+                      const isUnchanged = Boolean(
+                        lastPubHash && localContentHash && lastPubHash === localContentHash,
+                      );
+                      const publishDisabled =
+                        publishing ||
+                        hashingDir ||
+                        !selectedGame.hasIndex ||
+                        !hasCover ||
+                        isUnchanged;
+                      const publishTitle = !hasCover
+                        ? "首次发布请先上传游戏封面图片"
+                        : isUnchanged
+                          ? "当前目录内容 Hash 与上次已发布版本一致，修改代码后自动解锁发布新版本"
+                          : undefined;
+                      return (
+                        <div className="gs-publish-bar">
+                          <button
+                            type="button"
+                            className="gs-btn gs-btn-secondary"
+                            onClick={() => void handleScan()}
+                            disabled={scanning || !selectedGame.hasIndex}
+                          >
+                            <ShieldAlertIcon size={14} />
+                            <span>{scanning ? "正在查毒..." : "仅执行安全查毒"}</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="gs-btn gs-btn-primary"
+                            onClick={() => void handlePublish()}
+                            disabled={publishDisabled}
+                            title={publishTitle}
+                          >
+                            <span>
+                              {publishing
+                                ? `发布中 ${publishProgress?.percent ?? 0}%...`
+                                : hashingDir
+                                  ? "检测变更中..."
+                                  : isUnchanged
+                                    ? "已是最新（无改动）"
+                                    : "发布"}
+                            </span>
+                          </button>
+                        </div>
+                      );
+                    })()}
 
                     {publishing && publishProgress && (
                       <div className="gs-progress-card" role="status" aria-live="polite">
