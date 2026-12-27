@@ -2190,7 +2190,7 @@ fn read_attachment_preview(path: String) -> Result<AttachmentPreviewPayload, Str
 
     // 尝试按 UTF-8 文本读取前 256 KB
     use std::io::Read;
-    let mut file = fs::File::open(&canonical).map_err(|e| format!("打开文件失败: {e}"))?;
+    let file = fs::File::open(&canonical).map_err(|e| format!("打开文件失败: {e}"))?;
     let max_text: usize = 256 * 1024;
     let mut buf = Vec::with_capacity((size as usize).min(max_text + 1));
     file.take((max_text + 1) as u64)
