@@ -9,10 +9,13 @@ import {
 } from "react";
 import {
   agentOf,
+  formatCompactTokensZh,
+  formatElapsedZh,
   type AgentId,
   type AgentInfo,
   type Message,
   type QuotaWindow,
+  type SessionUsageMetrics,
 } from "@codexhud/contracts";
 import { BarChartIcon, RefreshIcon } from "../icons";
 import { QuotaBar, quotaLevel } from "./UsageRing";
@@ -164,6 +167,7 @@ export interface ComposerUsageDockProps {
   agentInfo?: AgentInfo;
   modelId?: string;
   messages: Message[];
+  sessionMetrics?: SessionUsageMetrics;
   liveTps?: number;
   lastTps?: number;
   onOpenUsage: () => void;
@@ -182,6 +186,7 @@ export function ComposerUsageDock({
   agentInfo,
   modelId,
   messages,
+  sessionMetrics,
   liveTps,
   lastTps,
   onOpenUsage,
@@ -191,6 +196,7 @@ export function ComposerUsageDock({
   const [openKind, setOpenKind] = useState<PopoverKind>(null);
   const [pinned, setPinned] = useState<PopoverKind>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [quotaView, setQuotaView] = useState<"remaining" | "used">("remaining");
   const rootRef = useRef<HTMLDivElement>(null);
   const closeTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
 
@@ -315,7 +321,35 @@ export function ComposerUsageDock({
     () => estimateCostUsd(tokens, agentId, modelId),
     [tokens, agentId, modelId],
   );
-  const displayTps = liveTps && liveTps > 0 ? liveTps : lastTps;
+  const displayTps =
+    liveTps && liveTps > 0
+      ? liveTps
+      : (sessionMetrics?.live?.tps ??
+        sessionMetrics?.lastRequest?.genTps ??
+        sessionMetrics?.lastRequest?.tps ??
+        sessionMetrics?.avgTps ??
+        lastTps);
+
+  const recentReqs = sessionMetrics?.recentRequests ?? [];
+  const lastReq = sessionMetrics?.lastRequest;
+  const maxReqTps = Math.max(
+    1,
+    sessionMetrics?.avgTps ?? 0,
+    ...recentReqs.map((r) => r.genTps ?? r.tps ?? 0),
+  );
+  const sessionTotalTok = sessionMetrics
+    ? sessionMetrics.totalInput + sessionMetrics.totalOutput
+    : (totalTokens ?? 0);
+  const sessionCacheHit =
+    sessionMetrics && sessionMetrics.totalInput > 0
+      ? Math.min(100, Math.round((sessionMetrics.totalCached / sessionMetrics.totalInput) * 100))
+      : cacheHitRate !== undefined
+        ? Math.round(cacheHitRate)
+        : undefined;
+  const lastReqCacheHit =
+    lastReq && lastReq.inputTokens > 0
+      ? Math.min(100, Math.round((lastReq.cachedTokens / lastReq.inputTokens) * 100))
+      : undefined;
 
   const contextInfo = useMemo(
     () => estimateSessionContext(messages, agentId, modelId),
@@ -473,53 +507,73 @@ export function ComposerUsageDock({
             <>
               <div className="cmp-head">
                 <div>
-                  <strong>{agentMeta?.name ?? agentId} {t("· 额度与余额")}</strong>
+                  <strong>{t("套餐限额")}</strong>
                   <small>
-                    {agentInfo?.detecting
-                      ? t("正在检测账号")
-                      : agentInfo?.auth === "signed-in"
-                        ? agentInfo.authMethod === "api-key"
-                          ? t("API Key 计费模式")
-                          : t("账号已连接")
-                        : agentInfo?.auth === "sign-in-required"
-                          ? t("需要登录授权")
-                          : t("登录状态未知")}
+                    {agentMeta?.name ?? agentId}
+                    {agentInfo?.auth === "signed-in"
+                      ? agentInfo.authMethod === "api-key"
+                        ? ` · ${t("API Key")}`
+                        : ` · ${t("已连接")}`
+                      : ""}
                   </small>
                 </div>
-                <button
-                  type="button"
-                  className={`cmp-icon-btn ${refreshing ? "is-spinning" : ""}`}
-                  title={t("刷新额度快照")}
-                  aria-label={t("刷新额度快照")}
-                  onClick={() => void handleRefresh()}
-                >
-                  <RefreshIcon size={12} />
-                </button>
+                <div className="cmp-quota-head-tools">
+                  <div className="cmp-mode-switch" role="group" aria-label={t("限额显示模式")}>
+                    <button
+                      type="button"
+                      className={quotaView === "remaining" ? "is-active" : ""}
+                      onClick={() => setQuotaView("remaining")}
+                    >
+                      {t("剩余")}
+                    </button>
+                    <button
+                      type="button"
+                      className={quotaView === "used" ? "is-active" : ""}
+                      onClick={() => setQuotaView("used")}
+                    >
+                      {t("已用")}
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    className={`cmp-icon-btn ${refreshing ? "is-spinning" : ""}`}
+                    title={t("刷新额度快照")}
+                    aria-label={t("刷新额度快照")}
+                    onClick={() => void handleRefresh()}
+                  >
+                    <RefreshIcon size={12} />
+                  </button>
+                </div>
               </div>
 
               {windows.length > 0 ? (
-                <div className="cmp-quota-list">
+                <div className="cmp-quota-grid">
                   {windows.map((w, idx) => {
                     const rem = remainingOf(w);
+                    const used = rem === undefined ? undefined : Math.max(0, 100 - rem);
+                    const shown = quotaView === "used" ? used : rem;
                     const lvl = quotaLevel(rem);
                     const reset = formatResetShort(w.resetAt);
                     return (
-                      <div className="cmp-quota-item" key={`${w.label}-${idx}`}>
-                        <div className="cmp-quota-row">
-                          <span>{w.label}</span>
-                          <span className="cmp-quota-right">
-                            {reset && <small>{reset}</small>}
-                            <strong className={`level-${lvl}`}>
-                              {rem === undefined ? "--" : `${rem}%`}
-                            </strong>
-                          </span>
+                      <div
+                        className={`cmp-quota-card level-${lvl}`}
+                        key={`${w.label}-${idx}`}
+                      >
+                        <div className="cmp-quota-card-top">
+                          <span className="cmp-quota-card-label">{w.label}</span>
+                          <strong className={`cmp-quota-card-pct level-${lvl}`}>
+                            {shown === undefined ? "--" : `${shown}%`}
+                          </strong>
                         </div>
                         {rem !== undefined && (
                           <QuotaBar
-                            remaining={rem}
-                            ariaLabel={t("{p0} 剩余额度", { p0: w.label })}
+                            remaining={quotaView === "used" ? used ?? 0 : rem}
+                            ariaLabel={t("{p0} 额度", { p0: w.label })}
                           />
                         )}
+                        <div className="cmp-quota-card-reset">
+                          {reset ? `↻ ${reset}` : t("实时窗口")}
+                        </div>
                       </div>
                     );
                   })}
@@ -566,10 +620,14 @@ export function ComposerUsageDock({
             <>
               <div className="cmp-head">
                 <div>
-                  <strong>{t("Token 消耗与性能")}</strong>
+                  <strong>{t("输出速度")}</strong>
                   <small>
-                    {agentMeta?.name ?? agentId}
-                    {tokens ? ` · ${period}` : ""}
+                    {sessionMetrics && sessionMetrics.requestCount > 0
+                      ? t("本会话 {p0} 次请求 · {p1} tokens", {
+                          p0: sessionMetrics.requestCount,
+                          p1: numFmt.format(sessionTotalTok),
+                        })
+                      : `${agentMeta?.name ?? agentId}${tokens ? ` · ${period}` : ""}`}
                   </small>
                 </div>
                 {costUsd !== undefined && (
@@ -579,82 +637,124 @@ export function ComposerUsageDock({
                 )}
               </div>
 
-              {/* 顶部摘要条（对标 codex-host: CH · tok/s · $） */}
-              <div className="cmp-summary-pill">
-                <span>
-                  CH{" "}
-                  <b>
-                    {cacheHitRate !== undefined
-                      ? `${cacheHitRate.toFixed(1)}%`
-                      : "--"}
-                  </b>
-                </span>
-                <i>·</i>
-                <span>
-                  <b>{displayTps ? `${displayTps.toFixed(1)}` : "--"}</b> tok/s
-                </span>
-                <i>·</i>
-                <span>
-                  <b>
-                    {totalTokens !== undefined
-                      ? formatCompact(totalTokens)
-                      : "--"}
-                  </b>{" "}
-                  Token
-                </span>
+              <div className="cmp-speed-hero">
+                <strong>{displayTps ? Math.round(displayTps) : "--"}</strong>
+                <span>tok/s</span>
               </div>
 
-              <div className="cmp-kv-grid">
-                {tokenFields.map(({ id, label, optional }) => {
-                  const value = tokens?.[id];
-                  if (optional && value === undefined) return null;
-                  return (
-                    <div className="cmp-kv-row" key={id}>
-                      <span>{t(label)} Token</span>
-                      <strong
+              {/* 最近 12 次请求柱状图 + 本轮均速虚线 */}
+              <div className="cmp-speed-chart-wrap">
+                <div className="cmp-speed-bars" aria-label={t("最近 12 次请求速率")}>
+                  {sessionMetrics?.avgTps && sessionMetrics.avgTps > 0 && (
+                    <div
+                      className="cmp-speed-avg-line"
+                      style={{
+                        bottom: `${Math.min(92, Math.max(8, (sessionMetrics.avgTps / maxReqTps) * 100))}%`,
+                      }}
+                    />
+                  )}
+                  {Array.from({ length: 12 }).map((_, idx) => {
+                    const offset = Math.max(0, 12 - recentReqs.length);
+                    const req = idx >= offset ? recentReqs[idx - offset] : undefined;
+                    const val = req ? (req.genTps ?? req.tps ?? 0) : 0;
+                    const pct = req ? Math.max(10, Math.min(100, (val / maxReqTps) * 100)) : 8;
+                    const isLatest = req && idx === 11;
+                    return (
+                      <span
+                        key={idx}
+                        className={`cmp-speed-bar ${req ? "has-data" : ""} ${
+                          isLatest ? "is-latest" : ""
+                        }`}
+                        style={{ height: `${pct}%` }}
                         title={
-                          value === undefined ? undefined : numFmt.format(value)
+                          req
+                            ? `${val} tok/s · ${numFmt.format(req.outputTokens)} tokens`
+                            : undefined
                         }
-                      >
-                        {value === undefined ? "--" : formatCompact(value)}
-                      </strong>
-                    </div>
-                  );
-                })}
-                <div className="cmp-kv-row">
-                  <span>{liveTps ? t("实时生成速率") : t("最近输出速率")}</span>
-                  <strong>
-                    {displayTps
-                      ? `${displayTps.toFixed(1)} tok/s`
-                      : t("待本轮输出")}
-                  </strong>
+                      />
+                    );
+                  })}
+                </div>
+                <div className="cmp-speed-chart-foot">
+                  <span>{t("最近 12 次请求")}</span>
+                  <span>--- {t("本轮均速")}</span>
                 </div>
               </div>
 
-              {cacheHitRate !== undefined && (
-                <div className="cmp-cache-bar-wrap">
+              {/* 最近一次请求：等首 token vs 生成耗时分段条 */}
+              {lastReq && (
+                <div className="cmp-last-req-box">
                   <div className="cmp-quota-row">
-                    <span>{t("提示词缓存命中率")}</span>
-                    <strong>{cacheHitRate.toFixed(1)}%</strong>
+                    <strong>{t("最近一次请求")}</strong>
+                    <small>
+                      {numFmt.format(lastReq.outputTokens)} tokens ·{" "}
+                      {formatElapsedZh(lastReq.totalMs ?? 0)}
+                    </small>
                   </div>
-                  <div className="cmp-progress-track">
-                    <div
-                      className="cmp-progress-fill is-accent"
-                      style={{ width: `${Math.min(100, cacheHitRate)}%` }}
-                    />
+                  {(() => {
+                    const total = Math.max(1, lastReq.totalMs ?? 1);
+                    const ttftPct = Math.min(
+                      88,
+                      Math.max(6, ((lastReq.ttftMs ?? 0) / total) * 100),
+                    );
+                    return (
+                      <div className="cmp-ttft-bar" aria-hidden="true">
+                        <span
+                          className="cmp-ttft-seg is-wait"
+                          style={{ width: `${ttftPct}%` }}
+                        />
+                        <span
+                          className="cmp-ttft-seg is-gen"
+                          style={{ width: `${Math.max(12, 100 - ttftPct)}%` }}
+                        />
+                      </div>
+                    );
+                  })()}
+                  <div className="cmp-ttft-legend">
+                    <span>
+                      <i className="cmp-dot is-wait" />
+                      {t("等首 token")} {formatElapsedZh(lastReq.ttftMs ?? 0)}
+                    </span>
+                    <span>
+                      <i className="cmp-dot is-gen" />
+                      {t("生成")} {formatElapsedZh(lastReq.genMs ?? 0)}
+                    </span>
+                  </div>
+                  <div className="cmp-kv-row">
+                    <span>{t("只算生成")}</span>
+                    <strong>
+                      {lastReq.genTps ? `${lastReq.genTps} tok/s` : "--"}
+                    </strong>
                   </div>
                 </div>
               )}
+
+              <div className="cmp-kv-grid">
+                <div className="cmp-kv-row">
+                  <span>{t("本会话均速")}</span>
+                  <strong>
+                    {sessionMetrics?.avgTps
+                      ? `${sessionMetrics.avgTps} tok/s · ${sessionMetrics.requestCount} ${t("次请求")}`
+                      : displayTps
+                        ? `${Math.round(displayTps)} tok/s`
+                        : "--"}
+                  </strong>
+                </div>
+                <div className="cmp-kv-row">
+                  <span>{t("平均等首 token")}</span>
+                  <strong>
+                    {sessionMetrics?.avgTtftMs !== undefined
+                      ? formatElapsedZh(sessionMetrics.avgTtftMs)
+                      : "--"}
+                  </strong>
+                </div>
+              </div>
 
               <div className="cmp-foot">
                 <span>
                   {tokens
                     ? t("按 {p0} 单价估算", { p0: modelId || t("默认模型") })
-                    : history === undefined
-                      ? t("正在读取用量…")
-                      : history === null
-                        ? t("用量读取失败，正在重试")
-                        : t("此 Agent 暂无用量记录")}
+                    : t("实时采集本会话输出指标")}
                 </span>
                 <button
                   type="button"
@@ -675,22 +775,13 @@ export function ComposerUsageDock({
           {activePopover === "context" && (
             <>
               <div className="cmp-head">
-                <div>
-                  <strong>{t("上下文窗口占用")}</strong>
-                  <small>
-                    {formatCompact(contextInfo.usedTokens)} /{" "}
-                    {contextInfo.contextWindow
-                      ? formatCompact(contextInfo.contextWindow)
-                      : t("未知")}{" "}
-                    tokens
-                  </small>
-                </div>
-                <strong className="cmp-ctx-pct">
-                  {contextInfo.contextWindow ? `${contextInfo.percent}%` : "—"}
-                </strong>
+                <strong>{t("上下文")}</strong>
+                <span className="cmp-model-pill" title={modelId}>
+                  {modelId || agentMeta?.name || agentId}
+                </span>
               </div>
 
-              {/* 三色分段占比条：系统 / 工具输出 / 对话消息 */}
+              {/* 多色分段占比条：系统 / 工具输出 / 对话消息 */}
               <div className="cmp-ctx-bar" aria-hidden="true">
                 {sysPct > 0 && (
                   <span
@@ -712,33 +803,79 @@ export function ComposerUsageDock({
                 )}
               </div>
 
-              <div className="cmp-kv-grid">
-                <div className="cmp-kv-row">
-                  <span className="cmp-legend">
-                    <i className="cmp-dot is-sys" />
-                    {t("系统提示与指令")}
-                  </span>
-                  <strong>{formatCompact(contextInfo.systemTokens)}</strong>
+              <div className="cmp-ctx-headline">
+                <strong>
+                  {contextInfo.contextWindow ? `${contextInfo.percent}%` : "—"}
+                </strong>
+                <span>
+                  · {formatCompactTokensZh(contextInfo.usedTokens)} /{" "}
+                  {contextInfo.contextWindow
+                    ? formatCompactTokensZh(contextInfo.contextWindow)
+                    : t("未知")}
+                </span>
+              </div>
+
+              {/* 本会话与上次请求明细（对照 Kettu 图 3） */}
+              <div className="cmp-session-block">
+                <div className="cmp-session-row-head">
+                  <strong>{t("本会话")}</strong>
+                  <span>{formatCompactTokensZh(sessionTotalTok)} tokens</span>
                 </div>
-                <div className="cmp-kv-row">
-                  <span className="cmp-legend">
-                    <i className="cmp-dot is-tool" />
-                    {t("工具与命令输出")}
+                <div className="cmp-session-row-sub">
+                  <span>
+                    {t("输入")}{" "}
+                    {formatCompactTokensZh(
+                      sessionMetrics?.totalInput ?? tokens?.input ?? 0,
+                    )}
                   </span>
-                  <strong>{formatCompact(contextInfo.toolsTokens)}</strong>
-                </div>
-                <div className="cmp-kv-row">
-                  <span className="cmp-legend">
-                    <i className="cmp-dot is-msg" />
-                    {t("对话消息正文 (")}{messages.length} {t("条)")}
+                  <span>
+                    {t("输出")}{" "}
+                    {formatCompactTokensZh(
+                      sessionMetrics?.totalOutput ?? tokens?.output ?? 0,
+                    )}
                   </span>
-                  <strong>{formatCompact(contextInfo.messageTokens)}</strong>
+                  <span>
+                    {t("缓存命中")}{" "}
+                    {sessionCacheHit !== undefined ? `${sessionCacheHit}%` : "--"}
+                  </span>
                 </div>
               </div>
 
+              {lastReq && (
+                <div className="cmp-session-block">
+                  <div className="cmp-session-row-head">
+                    <strong>{t("上次请求")}</strong>
+                    <span>
+                      {formatCompactTokensZh(
+                        lastReq.inputTokens + lastReq.outputTokens,
+                      )}{" "}
+                      tokens
+                    </span>
+                  </div>
+                  <div className="cmp-session-row-sub">
+                    <span>
+                      {t("输入")} {formatCompactTokensZh(lastReq.inputTokens)}
+                    </span>
+                    <span>
+                      {t("输出")} {formatCompactTokensZh(lastReq.outputTokens)}
+                    </span>
+                    <span>
+                      {t("缓存命中")}{" "}
+                      {lastReqCacheHit !== undefined
+                        ? `${lastReqCacheHit}%`
+                        : "--"}
+                    </span>
+                  </div>
+                </div>
+              )}
+
               <div className="cmp-foot">
-                <span>{t("基于当前对话消息内容实时估算")}</span>
-                <span>{t("剩余")} {Math.max(0, 100 - contextInfo.percent)}%</span>
+                <span>
+                  {t("对话消息")} {messages.length} {t("条")}
+                </span>
+                <span>
+                  {t("剩余")} {Math.max(0, 100 - contextInfo.percent)}%
+                </span>
               </div>
             </>
           )}
