@@ -1047,7 +1047,24 @@ export function GitPanel({
               }
               onClick={() => void runDraftMessage()}
             >
-              <span aria-hidden="true">{drafting ? "…" : "✨"}</span>
+              <svg
+                className="git-draft-sparkle"
+                width="12"
+                height="12"
+                viewBox="0 0 16 16"
+                fill="none"
+                aria-hidden="true"
+              >
+                <path
+                  d="M6.8 1.6L8.05 5.15L11.6 6.4L8.05 7.65L6.8 11.2L5.55 7.65L2 6.4L5.55 5.15L6.8 1.6Z"
+                  fill="currentColor"
+                />
+                <path
+                  d="M12.2 9.4L12.85 11.15L14.6 11.8L12.85 12.45L12.2 14.2L11.55 12.45L9.8 11.8L11.55 11.15L12.2 9.4Z"
+                  fill="currentColor"
+                  opacity="0.78"
+                />
+              </svg>
               <span>{drafting ? t("起草中…") : t("AI 起草")}</span>
             </button>
           </div>
