@@ -15422,11 +15422,138 @@ body.is-island-composer {
   flex: none;
 }
 
-/* 嵌入式主聊天输入框容器（完整复用全局 .compose 与全部控件） */
+/* 嵌入式主聊天输入框容器（完整复用全局 .compose 与全部控件，上方紧贴工作流待处理确认条） */
 .wf-inspector-composer-dock {
   flex: none;
-  padding: 8px 12px 12px;
+  padding: 6px 12px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
   background: transparent;
+}
+
+.wf-need-dock {
+  padding: 10px 12px;
+  border-radius: var(--radius-lg);
+  border: 1px solid color-mix(in srgb, var(--level-warning) 34%, var(--border-l2));
+  background: color-mix(in srgb, var(--level-warning-soft) 50%, var(--surface-panel));
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.wf-need-dock.is-failed {
+  border-color: color-mix(in srgb, var(--level-critical) 38%, var(--border-l2));
+  background: color-mix(in srgb, var(--level-critical-soft) 50%, var(--surface-panel));
+}
+
+.wf-need-dock.is-collab,
+.wf-need-dock.is-input {
+  border-color: color-mix(in srgb, var(--accent) 34%, var(--border-l2));
+  background: color-mix(in srgb, var(--accent-soft) 55%, var(--surface-panel));
+}
+
+.wf-need-dock.is-failed .wf-need-badge {
+  background: var(--level-critical-soft);
+  color: var(--level-critical);
+}
+
+.wf-need-dock.is-collab .wf-need-badge,
+.wf-need-dock.is-input .wf-need-badge {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.wf-need-dock-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.wf-need-dock-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex: 1;
+}
+
+.wf-need-dock-title strong {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wf-need-dock-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.wf-need-dock-prompt {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+/* 人工输入节点在对话流中的提问与历史回复气泡 */
+.wf-input-prompt-bubble {
+  padding: 12px 14px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border-l2);
+  background: var(--surface-panel);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.wf-input-prompt-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-primary);
+  font-size: 12.5px;
+}
+
+.wf-input-prompt-bubble p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.58;
+  color: var(--text-secondary);
+  white-space: pre-wrap;
+}
+
+.wf-input-reply-bubble {
+  align-self: flex-end;
+  max-width: 88%;
+  padding: 10px 13px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border-l2);
+  background: var(--surface-bubble);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.wf-input-reply-choice {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.wf-input-reply-bubble p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--text-primary);
+  white-space: pre-wrap;
 }
 
 .wf-inspector-composer-dock .compose {
@@ -15559,24 +15686,46 @@ body.is-island-composer {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2);
 }
 
-:root[data-theme="glass"] .wf-need-card {
+:root[data-theme="glass"] .wf-need-card,
+:root[data-theme="glass"] .wf-need-dock {
   background: linear-gradient(
     180deg,
     rgba(255, 210, 63, 0.1) 0%,
-    rgba(18, 22, 34, 0.48) 100%
+    rgba(18, 22, 34, 0.5) 100%
   );
   border-color: rgba(255, 210, 63, 0.3);
   backdrop-filter: blur(18px) saturate(160%);
   -webkit-backdrop-filter: blur(18px) saturate(160%);
 }
 
-:root[data-theme="glass"] .wf-need-card.is-failed {
+:root[data-theme="glass"] .wf-need-card.is-failed,
+:root[data-theme="glass"] .wf-need-dock.is-failed {
   background: linear-gradient(
     180deg,
     rgba(255, 90, 82, 0.12) 0%,
-    rgba(18, 22, 34, 0.48) 100%
+    rgba(18, 22, 34, 0.52) 100%
   );
   border-color: rgba(255, 90, 82, 0.34);
+}
+
+:root[data-theme="glass"] .wf-need-dock.is-collab,
+:root[data-theme="glass"] .wf-need-dock.is-input {
+  background: linear-gradient(
+    180deg,
+    rgba(86, 134, 254, 0.14) 0%,
+    rgba(18, 22, 34, 0.5) 100%
+  );
+  border-color: rgba(86, 134, 254, 0.34);
+}
+
+:root[data-theme="glass"] .wf-input-prompt-bubble {
+  background: rgba(16, 20, 32, 0.44);
+  border-color: rgba(255, 255, 255, 0.13);
+}
+
+:root[data-theme="glass"] .wf-input-reply-bubble {
+  background: rgba(86, 134, 254, 0.18);
+  border-color: rgba(130, 170, 255, 0.28);
 }
 
 :root[data-theme="glass"] .wf-need-textarea,

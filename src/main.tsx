@@ -2627,6 +2627,8 @@ function WorkspaceApp() {
     undefined,
   );
   const [selectedWorkflowStepId, setSelectedWorkflowStepId] = useState<string>("");
+  const [workflowNeedChoices, setWorkflowNeedChoices] = useState<Record<string, string>>({});
+  const [workflowNeedOutcomes, setWorkflowNeedOutcomes] = useState<Record<string, string>>({});
   const [optimisticWorkflow, setOptimisticWorkflow] = useState<WorkflowRun | null>(null);
   const [workflowInspectorTab, setWorkflowInspectorTab] =
     useState<WorkflowInspectorTab>("step");
@@ -3344,6 +3346,25 @@ function WorkspaceApp() {
       setSelected(round.sessionId);
     }
   }, [activeWorkflow, selectedWorkflowStepId, selected]);
+
+  const activeWorkflowStep =
+    showWorkflowInspector && activeWorkflow
+      ? activeWorkflow.workflow.steps.find((s) => s.id === selectedWorkflowStepId) ??
+        activeWorkflow.workflow.steps[0]
+      : undefined;
+  const activeWorkflowNeed =
+    activeWorkflow && activeWorkflowStep
+      ? activeWorkflow.needs.find((n) => n.stepId === activeWorkflowStep.id)
+      : undefined;
+  const activeWorkflowNeedKey =
+    activeWorkflow && activeWorkflowStep
+      ? `${activeWorkflow.id}:${activeWorkflowStep.id}`
+      : "";
+  const isWorkflowInputNeed = Boolean(
+    activeWorkflow &&
+      activeWorkflowStep?.mode === "input" &&
+      activeWorkflowNeed?.kind === "input",
+  );
 
   const isHero =
     !activeWorkflow &&
@@ -4278,6 +4299,42 @@ function WorkspaceApp() {
     e.preventDefault();
     if (!canSend) return;
     const rawText = draft.trim();
+    const attachmentCount = pendingAttachments.length;
+    const text =
+      attachmentCount > 0
+        ? formatPromptWithAttachments(rawText, pendingAttachments)
+        : rawText;
+
+    // 人工输入型工作流节点：直接在右侧最下方原聊天输入框回车/点发送，即提交选项与内容并推进工作流
+    if (isWorkflowInputNeed && activeWorkflow && activeWorkflowNeed) {
+      const choice = workflowNeedChoices[activeWorkflowNeedKey] || undefined;
+      const outcome =
+        workflowNeedOutcomes[activeWorkflowNeedKey] ??
+        activeWorkflowNeed.outcome ??
+        activeWorkflowNeed.outcomes?.[0] ??
+        undefined;
+      if (!text && !choice && activeWorkflowStep?.input?.required) {
+        notify(t("请先选择一个选项或输入回复内容"), "error");
+        return;
+      }
+      updateDraft("");
+      setPendingAttachments([]);
+      void task(async () => {
+        await local({
+          method: "workflow.respond",
+          runId: activeWorkflow.id,
+          stepId: activeWorkflowNeed.stepId,
+          action: "submit_input",
+          text,
+          choice,
+          outcome,
+        });
+        refreshState();
+        notify(t("已提交并进入下一步"), "success");
+      });
+      return;
+    }
+
     if (
       pendingAttachments.length === 0 &&
       prefs.slashCommands &&
@@ -4286,11 +4343,6 @@ function WorkspaceApp() {
     ) {
       if (runSlashCommand(rawText.toLowerCase())) return;
     }
-    const attachmentCount = pendingAttachments.length;
-    const text =
-      attachmentCount > 0
-        ? formatPromptWithAttachments(rawText, pendingAttachments)
-        : rawText;
     if (canQueueWhileRunning && stopSession) {
       const sid = stopSession.id;
       const preview =
@@ -5059,9 +5111,17 @@ function WorkspaceApp() {
         : undefined;
   const canQueueWhileRunning = !activeGroup && !!stopSession && !busy;
   const messageSendingLocked = busy || (activeGroup ? groupAllBusy : !!stopSession);
-  const canSend =
-    (!!draft.trim() || pendingAttachments.length > 0) &&
-    (!messageSendingLocked || canQueueWhileRunning);
+  const activeWorkflowSelectedChoice = activeWorkflowNeedKey
+    ? workflowNeedChoices[activeWorkflowNeedKey] ?? ""
+    : "";
+  const canSend = isWorkflowInputNeed
+    ? !busy &&
+      (Boolean(draft.trim()) ||
+        pendingAttachments.length > 0 ||
+        Boolean(activeWorkflowSelectedChoice) ||
+        !activeWorkflowStep?.input?.required)
+    : (!!draft.trim() || pendingAttachments.length > 0) &&
+      (!messageSendingLocked || canQueueWhileRunning);
   const currentQueuedMessages =
     !activeGroup && selected ? (queuedBySession[selected] ?? []) : [];
   const currentQueuePaused =
@@ -5308,15 +5368,37 @@ function WorkspaceApp() {
           rows={2}
           aria-label={t("消息")}
           placeholder={
-            canQueueWhileRunning
-              ? t("模型正在回复，输入内容按 {p0} 加入上方队列，或点击「引导发送」立即插队…", { p0: sendHint })
-              : pendingAttachments.length > 0
-                ? t("输入 @ 可在正文中引用已上传的图片/文件，让模型明确对应位置…（{p0}）", { p0: sendHint })
-                : activeGroup
-                  ? groupPlaceholderHint
-                  : chosenWorkspaceObj
-                    ? t("在 {p0} 中向 {p1} 提问，支持拖拽或粘贴图片/文件…（{p2}）", { p0: chosenWorkspaceObj.name, p1: agentOf(currentAgent).name, p2: sendHint })
-                    : t("输入任务内容，支持拖拽或粘贴图片/文件，发送时提示选择项目目录…（{p0}）", { p0: sendHint })
+            activeWorkflowNeed
+              ? activeWorkflowNeed.kind === "input"
+                ? activeWorkflowSelectedChoice
+                  ? t("已选「{p0}」；可继续输入补充说明，按 {p1} 或点上方「提交并继续」…", {
+                      p0: activeWorkflowSelectedChoice,
+                      p1: sendHint,
+                    })
+                  : t("{p0}（按 {p1} 或点上方「提交并继续」）", {
+                      p0: activeWorkflowNeed.placeholder || t("选择上方选项或在此输入回复"),
+                      p1: sendHint,
+                    })
+                : activeWorkflowNeed.kind === "review"
+                  ? t("输入修改意见点上方「打回重做」，或按 {p0} 继续与本步 Agent 讨论；满意点「通过并继续」…", {
+                      p0: sendHint,
+                    })
+                  : activeWorkflowNeed.kind === "collab"
+                    ? t("与本步 Agent 多轮讨论（支持附件/切模型）；满意后点上方「完成此步并继续」…（{p0}）", {
+                        p0: sendHint,
+                      })
+                    : t("直接发送消息继续让步骤 Agent 处理并自动恢复，或输入说明后点上方「重试」…（{p0}）", {
+                        p0: sendHint,
+                      })
+              : canQueueWhileRunning
+                ? t("模型正在回复，输入内容按 {p0} 加入上方队列，或点击「引导发送」立即插队…", { p0: sendHint })
+                : pendingAttachments.length > 0
+                  ? t("输入 @ 可在正文中引用已上传的图片/文件，让模型明确对应位置…（{p0}）", { p0: sendHint })
+                  : activeGroup
+                    ? groupPlaceholderHint
+                    : chosenWorkspaceObj
+                      ? t("在 {p0} 中向 {p1} 提问，支持拖拽或粘贴图片/文件…（{p2}）", { p0: chosenWorkspaceObj.name, p1: agentOf(currentAgent).name, p2: sendHint })
+                      : t("输入任务内容，支持拖拽或粘贴图片/文件，发送时提示选择项目目录…（{p0}）", { p0: sendHint })
           }
           value={draft}
           onPaste={(e) => {
@@ -6340,6 +6422,7 @@ function WorkspaceApp() {
                     setWorkflowInspectorTab("step");
                     setRightPanel("workflow");
                     if (rightPanelWidth < 460) setRightPanelWidth(480);
+                    setTimeout(() => composerInput.current?.focus(), 40);
                   }}
                   renderMark={(id) => <Mark id={id} />}
                   notify={notify}
@@ -6645,9 +6728,18 @@ function WorkspaceApp() {
                 const isStepSessionActive = Boolean(
                   activeStepSessionId && selected === activeStepSessionId,
                 );
+                const showComposerInInspector =
+                  isStepSessionActive ||
+                  Boolean(activeWorkflowStep?.mode === "input" && activeWorkflowNeed);
                 const stepSession = activeStepSessionId
                   ? state.sessions.find((s) => s.id === activeStepSessionId)
                   : undefined;
+                const currentNeedChoice = activeWorkflowNeedKey
+                  ? workflowNeedChoices[activeWorkflowNeedKey] ?? ""
+                  : "";
+                const currentNeedOutcome = activeWorkflowNeedKey
+                  ? workflowNeedOutcomes[activeWorkflowNeedKey] ?? ""
+                  : "";
                 return (
                   <WorkflowInspectorPanel
                     run={activeWorkflow}
@@ -6686,6 +6778,31 @@ function WorkspaceApp() {
                     }
                     onResendMessage={submitMessage}
                     onQuoteMessage={quoteMessage}
+                    needChoice={currentNeedChoice}
+                    onNeedChoiceChange={(stepId, nextChoice) => {
+                      const key = `${activeWorkflow.id}:${stepId}`;
+                      setWorkflowNeedChoices((prev) => ({ ...prev, [key]: nextChoice }));
+                    }}
+                    needOutcome={currentNeedOutcome}
+                    onNeedOutcomeChange={(stepId, nextOutcome) => {
+                      const key = `${activeWorkflow.id}:${stepId}`;
+                      setWorkflowNeedOutcomes((prev) => ({ ...prev, [key]: nextOutcome }));
+                    }}
+                    onConsumeComposerInput={() => {
+                      const raw = draft.trim();
+                      const combined =
+                        pendingAttachments.length > 0
+                          ? formatPromptWithAttachments(raw, pendingAttachments)
+                          : raw;
+                      if (raw || pendingAttachments.length > 0) {
+                        updateDraft("");
+                        setPendingAttachments([]);
+                      }
+                      return combined;
+                    }}
+                    onFocusComposer={() => {
+                      composerInput.current?.focus();
+                    }}
                     approvalsSlot={
                       isStepSessionActive && requests.length > 0 ? (
                         <>
@@ -6742,7 +6859,7 @@ function WorkspaceApp() {
                           })()
                         : undefined
                     }
-                    composerSlot={isStepSessionActive ? composerNode : undefined}
+                    composerSlot={showComposerInInspector ? composerNode : undefined}
                     onCommand={async (cmd) => {
                       const res = await local(cmd);
                       refreshState();

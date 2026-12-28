@@ -1375,6 +1375,12 @@ export function WorkflowInspectorPanel({
   onPreviewAttachment,
   onResendMessage,
   onQuoteMessage,
+  needChoice,
+  onNeedChoiceChange,
+  needOutcome,
+  onNeedOutcomeChange,
+  onConsumeComposerInput,
+  onFocusComposer,
 }: {
   run: WorkflowRun;
   selectedStepId: string;
@@ -1400,12 +1406,17 @@ export function WorkflowInspectorPanel({
   onPreviewAttachment?: (att: { name: string; path: string; isImage: boolean }) => void;
   onResendMessage?: (text: string) => Promise<boolean>;
   onQuoteMessage?: (text: string) => void;
+  needChoice?: string;
+  onNeedChoiceChange?: (stepId: string, choice: string) => void;
+  needOutcome?: string;
+  onNeedOutcomeChange?: (stepId: string, outcome: string) => void;
+  onConsumeComposerInput?: () => string;
+  onFocusComposer?: () => void;
 }) {
   const [stepPane, setStepPane] = useState<"chat" | "info">("chat");
   const [stepChatDraft, setStepChatDraft] = useState("");
-  const [needTextByStep, setNeedTextByStep] = useState<Record<string, string>>({});
-  const [needChoiceByStep, setNeedChoiceByStep] = useState<Record<string, string>>({});
-  const [needOutcomeByStep, setNeedOutcomeByStep] = useState<Record<string, string>>({});
+  const [localChoiceByStep, setLocalChoiceByStep] = useState<Record<string, string>>({});
+  const [localOutcomeByStep, setLocalOutcomeByStep] = useState<Record<string, string>>({});
   const [busyAction, setBusyAction] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
@@ -1418,6 +1429,13 @@ export function WorkflowInspectorPanel({
   const selectedState = stepStateInRun(run, selectedStep.id);
   const selectedNeed = run.needs.find((n) => n.stepId === selectedStep.id);
   const selectedPick = run.stepPicks[selectedStep.id] ?? run.defaultPick;
+  const inputStepRounds = useMemo(
+    () =>
+      selectedStep.mode === "input"
+        ? run.rounds.filter((r) => r.stepId === selectedStep.id && r.userInput)
+        : [],
+    [run.rounds, selectedStep.id, selectedStep.mode],
+  );
 
   const deliverables = useMemo(
     () =>
@@ -1470,43 +1488,211 @@ export function WorkflowInspectorPanel({
     }
   }
 
-  function renderNeedCard(need: WorkflowNeed) {
-    const noteVal = needTextByStep[need.stepId] ?? "";
-    const choiceVal = needChoiceByStep[need.stepId] ?? "";
-    const outcomeVal =
-      needOutcomeByStep[need.stepId] ?? need.outcome ?? need.outcomes?.[0] ?? "";
+  function getChoiceForStep(stepId: string): string {
+    if (stepId === selectedStep.id && needChoice !== undefined) return needChoice;
+    return localChoiceByStep[stepId] ?? "";
+  }
+
+  function setChoiceForStep(stepId: string, nextChoice: string) {
+    if (onNeedChoiceChange) onNeedChoiceChange(stepId, nextChoice);
+    else setLocalChoiceByStep((prev) => ({ ...prev, [stepId]: nextChoice }));
+  }
+
+  function getOutcomeForStep(need: WorkflowNeed): string {
+    if (need.stepId === selectedStep.id && needOutcome !== undefined && needOutcome !== "") {
+      return needOutcome;
+    }
+    return (
+      localOutcomeByStep[need.stepId] ?? need.outcome ?? need.outcomes?.[0] ?? ""
+    );
+  }
+
+  function setOutcomeForStep(stepId: string, nextOutcome: string) {
+    if (onNeedOutcomeChange) onNeedOutcomeChange(stepId, nextOutcome);
+    else setLocalOutcomeByStep((prev) => ({ ...prev, [stepId]: nextOutcome }));
+  }
+
+  function readInputForNeed(): string {
+    if (onConsumeComposerInput) return onConsumeComposerInput();
+    const fallback = stepChatDraft.trim();
+    if (fallback) setStepChatDraft("");
+    return fallback;
+  }
+
+  function needBadgeText(kind: WorkflowNeed["kind"]): string {
+    if (kind === "review") return "人工审阅";
+    if (kind === "input") return "等待输入";
+    if (kind === "collab") return "人机协作";
+    if (kind === "failed") return "卡住了";
+    return "需要接管";
+  }
+
+  /**
+   * 紧贴右侧最下方原聊天输入框正上方的紧凑确认与选择条：
+   * - 所有选项、出口分支与确认/打回/重试动作集中于底部，直接复用下方原聊天输入框的文本与附件。
+   */
+  function renderNeedDockBar(need: WorkflowNeed) {
+    const choiceVal = getChoiceForStep(need.stepId);
+    const outcomeVal = getOutcomeForStep(need);
 
     return (
-      <div key={need.id} className={`wf-need-card is-${need.kind}`}>
-        <div className="wf-need-head">
-          <span className="wf-need-badge">
-            {need.kind === "review"
-              ? "人工审阅"
-              : need.kind === "input"
-                ? "等待输入"
-                : need.kind === "collab"
-                  ? "人机协作"
-                  : need.kind === "failed"
-                    ? "卡住了"
-                    : "需要接管"}
-          </span>
-          <strong>{need.title}</strong>
-        </div>
-        <p className="wf-need-prompt">{need.prompt}</p>
-
-        {need.note && (
-          <div className="wf-need-summary">
-            <small>步骤回报摘要</small>
-            <p>{need.note}</p>
+      <div key={need.id} className={`wf-need-dock is-${need.kind}`}>
+        <div className="wf-need-dock-top">
+          <div className="wf-need-dock-title">
+            <span className="wf-need-badge">{needBadgeText(need.kind)}</span>
+            <strong>{need.title}</strong>
           </div>
-        )}
+          <div className="wf-need-dock-actions">
+            {need.kind === "input" && (
+              <button
+                type="button"
+                className="primary wf-sm-btn"
+                disabled={busyAction}
+                onClick={() => {
+                  const text = readInputForNeed();
+                  void runAction(
+                    () =>
+                      onCommand({
+                        method: "workflow.respond",
+                        runId: run.id,
+                        stepId: need.stepId,
+                        action: "submit_input",
+                        text,
+                        choice: choiceVal || undefined,
+                        outcome: outcomeVal || undefined,
+                      }),
+                    "已提交并进入下一步",
+                  );
+                }}
+              >
+                提交并继续
+              </button>
+            )}
 
-        {need.document && (
-          <details className="wf-need-doc" open={need.kind === "review"}>
-            <summary>产出文档：{need.document.title}</summary>
-            <pre>{need.document.content}</pre>
-          </details>
-        )}
+            {need.kind === "review" && (
+              <>
+                <button
+                  type="button"
+                  className="ghost wf-sm-btn"
+                  disabled={busyAction}
+                  onClick={() => {
+                    const text = readInputForNeed();
+                    void runAction(
+                      () =>
+                        onCommand({
+                          method: "workflow.respond",
+                          runId: run.id,
+                          stepId: need.stepId,
+                          action: "send_back",
+                          text: text || "请根据需求补充完善本步骤产出。",
+                        }),
+                      "已打回重做",
+                    );
+                  }}
+                >
+                  打回重做
+                </button>
+                <button
+                  type="button"
+                  className="primary wf-sm-btn"
+                  disabled={busyAction}
+                  onClick={() => {
+                    const text = readInputForNeed();
+                    void runAction(
+                      () =>
+                        onCommand({
+                          method: "workflow.respond",
+                          runId: run.id,
+                          stepId: need.stepId,
+                          action: "approve",
+                          text: text || undefined,
+                          outcome: outcomeVal || undefined,
+                        }),
+                      "已批准并进入下一步",
+                    );
+                  }}
+                >
+                  通过并继续
+                </button>
+              </>
+            )}
+
+            {need.kind === "collab" && (
+              <button
+                type="button"
+                className="primary wf-sm-btn"
+                disabled={busyAction}
+                onClick={() => {
+                  const text = readInputForNeed();
+                  void runAction(
+                    () =>
+                      onCommand({
+                        method: "workflow.respond",
+                        runId: run.id,
+                        stepId: need.stepId,
+                        action: "complete_collab",
+                        text: text || undefined,
+                        outcome: outcomeVal || undefined,
+                      }),
+                    "已完成协作并推进下一步",
+                  );
+                }}
+              >
+                完成此步并继续
+              </button>
+            )}
+
+            {(need.kind === "stuck" || need.kind === "failed") && (
+              <>
+                <button
+                  type="button"
+                  className="ghost wf-sm-btn"
+                  disabled={busyAction}
+                  onClick={() => {
+                    const text = readInputForNeed();
+                    void runAction(
+                      () =>
+                        onCommand({
+                          method: "workflow.respond",
+                          runId: run.id,
+                          stepId: need.stepId,
+                          action: need.kind === "stuck" ? "approve" : "skip",
+                          text: text || undefined,
+                          outcome: outcomeVal || undefined,
+                        }),
+                      "已手动推进下一步",
+                    );
+                  }}
+                >
+                  {need.kind === "stuck" ? "采纳推进" : "跳过此步"}
+                </button>
+                <button
+                  type="button"
+                  className="primary wf-sm-btn"
+                  disabled={busyAction}
+                  onClick={() => {
+                    const text = readInputForNeed();
+                    void runAction(
+                      () =>
+                        onCommand({
+                          method: "workflow.respond",
+                          runId: run.id,
+                          stepId: need.stepId,
+                          action: "retry",
+                          text: text || undefined,
+                        }),
+                      "已重开此轮次",
+                    );
+                  }}
+                >
+                  重试
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+
+        {need.prompt && <p className="wf-need-dock-prompt">{need.prompt}</p>}
 
         {need.kind === "input" && need.choices && need.choices.length > 0 && (
           <div className="wf-need-choices">
@@ -1515,12 +1701,10 @@ export function WorkflowInspectorPanel({
                 key={c}
                 type="button"
                 className={`wf-choice-pill ${choiceVal === c ? "is-active" : ""}`}
-                onClick={() =>
-                  setNeedChoiceByStep((prev) => ({
-                    ...prev,
-                    [need.stepId]: prev[need.stepId] === c ? "" : c,
-                  }))
-                }
+                onClick={() => {
+                  setChoiceForStep(need.stepId, choiceVal === c ? "" : c);
+                  onFocusComposer?.();
+                }}
               >
                 {c}
               </button>
@@ -1538,9 +1722,7 @@ export function WorkflowInspectorPanel({
                   key={o}
                   type="button"
                   className={`wf-choice-pill ${outcomeVal === o ? "is-active" : ""}`}
-                  onClick={() =>
-                    setNeedOutcomeByStep((prev) => ({ ...prev, [need.stepId]: o }))
-                  }
+                  onClick={() => setOutcomeForStep(need.stepId, o)}
                 >
                   {o}
                 </button>
@@ -1548,163 +1730,54 @@ export function WorkflowInspectorPanel({
             </div>
           )}
 
-        <textarea
-          rows={2}
-          className="wf-need-textarea"
-          placeholder={
-            need.kind === "input"
-              ? need.placeholder || "填写补充说明或要求…"
-              : need.kind === "review"
-                ? "给这一步智能体的说明（打回重做时将发送修改意见）…"
-                : "给这一步智能体的说明（可选）…"
-          }
-          value={noteVal}
-          onChange={(e) =>
-            setNeedTextByStep((prev) => ({ ...prev, [need.stepId]: e.target.value }))
-          }
-        />
+        {need.document && (
+          <details className="wf-need-doc">
+            <summary>查看产出文档：{need.document.title}</summary>
+            <pre>{need.document.content}</pre>
+          </details>
+        )}
+      </div>
+    );
+  }
 
+  /** 「待处理」总览页签的紧凑条目卡片：点击直接跳回对应步骤在底部原聊天框完成回复与确认。 */
+  function renderNeedOverviewCard(need: WorkflowNeed) {
+    return (
+      <div
+        key={need.id}
+        className={`wf-need-card is-${need.kind}`}
+        onClick={() => {
+          onSelectStep(need.stepId);
+          onTabChange("step");
+          setStepPane("chat");
+          setTimeout(() => onFocusComposer?.(), 30);
+        }}
+      >
+        <div className="wf-need-head">
+          <span className="wf-need-badge">{needBadgeText(need.kind)}</span>
+          <strong>{need.title}</strong>
+        </div>
+        <p className="wf-need-prompt">{need.prompt}</p>
+        {need.note && (
+          <div className="wf-need-summary">
+            <small>步骤回报摘要</small>
+            <p>{need.note}</p>
+          </div>
+        )}
         <div className="wf-need-actions">
-          {need.kind === "input" && (
-            <button
-              type="button"
-              className="primary wf-sm-btn"
-              disabled={busyAction}
-              onClick={() =>
-                void runAction(
-                  () =>
-                    onCommand({
-                      method: "workflow.respond",
-                      runId: run.id,
-                      stepId: need.stepId,
-                      action: "submit_input",
-                      text: noteVal,
-                      choice: choiceVal || undefined,
-                      outcome: outcomeVal || undefined,
-                    }),
-                  "已提交并进入下一步",
-                )
-              }
-            >
-              提交并继续
-            </button>
-          )}
-
-          {need.kind === "review" && (
-            <>
-              <button
-                type="button"
-                className="ghost wf-sm-btn"
-                disabled={busyAction}
-                onClick={() =>
-                  void runAction(
-                    () =>
-                      onCommand({
-                        method: "workflow.respond",
-                        runId: run.id,
-                        stepId: need.stepId,
-                        action: "send_back",
-                        text: noteVal || "请根据需求补充完善本步骤产出。",
-                      }),
-                    "已打回重做",
-                  )
-                }
-              >
-                打回重做
-              </button>
-              <button
-                type="button"
-                className="primary wf-sm-btn"
-                disabled={busyAction}
-                onClick={() =>
-                  void runAction(
-                    () =>
-                      onCommand({
-                        method: "workflow.respond",
-                        runId: run.id,
-                        stepId: need.stepId,
-                        action: "approve",
-                        text: noteVal || undefined,
-                        outcome: outcomeVal || undefined,
-                      }),
-                    "已批准并进入下一步",
-                  )
-                }
-              >
-                通过并继续
-              </button>
-            </>
-          )}
-
-          {need.kind === "collab" && (
-            <button
-              type="button"
-              className="primary wf-sm-btn"
-              disabled={busyAction}
-              onClick={() =>
-                void runAction(
-                  () =>
-                    onCommand({
-                      method: "workflow.respond",
-                      runId: run.id,
-                      stepId: need.stepId,
-                      action: "complete_collab",
-                      text: noteVal || undefined,
-                      outcome: outcomeVal || undefined,
-                    }),
-                  "已完成协作并推进下一步",
-                )
-              }
-            >
-              完成此步并继续
-            </button>
-          )}
-
-          {(need.kind === "stuck" || need.kind === "failed") && (
-            <>
-              <button
-                type="button"
-                className="ghost wf-sm-btn"
-                disabled={busyAction}
-                onClick={() =>
-                  void runAction(
-                    () =>
-                      onCommand({
-                        method: "workflow.respond",
-                        runId: run.id,
-                        stepId: need.stepId,
-                        action: need.kind === "stuck" ? "approve" : "skip",
-                        text: noteVal || undefined,
-                        outcome: outcomeVal || undefined,
-                      }),
-                    "已手动推进下一步",
-                  )
-                }
-              >
-                {need.kind === "stuck" ? "采纳推进" : "跳过此步"}
-              </button>
-              <button
-                type="button"
-                className="primary wf-sm-btn"
-                disabled={busyAction}
-                onClick={() =>
-                  void runAction(
-                    () =>
-                      onCommand({
-                        method: "workflow.respond",
-                        runId: run.id,
-                        stepId: need.stepId,
-                        action: "retry",
-                        text: noteVal || undefined,
-                      }),
-                    "已重开此轮次",
-                  )
-                }
-              >
-                重试
-              </button>
-            </>
-          )}
+          <button
+            type="button"
+            className="primary wf-sm-btn"
+            onClick={(e) => {
+              e.stopPropagation();
+              onSelectStep(need.stepId);
+              onTabChange("step");
+              setStepPane("chat");
+              setTimeout(() => onFocusComposer?.(), 30);
+            }}
+          >
+            在底部回复处理
+          </button>
         </div>
       </div>
     );
@@ -1813,16 +1886,42 @@ export function WorkflowInspectorPanel({
 
           {stepPane === "chat" ? (
             <div className="wf-step-chat-pane">
-              {selectedNeed && (
-                <div className="wf-inline-need-wrap">{renderNeedCard(selectedNeed)}</div>
-              )}
-
               {!selectedRound?.sessionId ? (
-                <div className="wf-empty-box">
-                  {selectedStep.mode === "input"
-                    ? "该步骤为人工输入节点，请在上方卡片提交后进入下一步。"
-                    : "该步骤尚未启动运行，前置步骤完成后会自动创建专属 Agent 对话。"}
-                </div>
+                selectedStep.mode === "input" ? (
+                  <>
+                    <div className="wf-step-messages">
+                      <div className="wf-input-prompt-bubble">
+                        <div className="wf-input-prompt-head">
+                          <HumanStepIcon size={13} />
+                          <strong>{selectedStep.name}</strong>
+                          <span className="wf-need-badge">人工输入</span>
+                        </div>
+                        <p>{selectedStep.prompt}</p>
+                      </div>
+                      {inputStepRounds.map((r) => (
+                        <div key={r.n} className="wf-input-reply-bubble">
+                          {r.userInput?.choice && (
+                            <div className="wf-input-reply-choice">
+                              已选：{r.userInput.choice}
+                            </div>
+                          )}
+                          {r.userInput?.text && <p>{r.userInput.text}</p>}
+                        </div>
+                      ))}
+                      <div ref={messagesEndRef} />
+                    </div>
+                    {(selectedNeed || composerSlot) && (
+                      <div className="wf-inspector-composer-dock">
+                        {selectedNeed && renderNeedDockBar(selectedNeed)}
+                        {composerSlot}
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <div className="wf-empty-box">
+                    该步骤尚未启动运行，前置步骤完成后会自动创建专属 Agent 对话。
+                  </div>
+                )
               ) : (
                 <>
                   <div className="wf-step-messages">
@@ -1877,69 +1976,73 @@ export function WorkflowInspectorPanel({
 
                   {composerSlot ? (
                     <div className="wf-inspector-composer-dock">
+                      {selectedNeed && renderNeedDockBar(selectedNeed)}
                       {composerSlot}
                     </div>
                   ) : (
-                    <form
-                      className="wf-inspector-composer"
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        if (!stepChatDraft.trim() || !selectedRound.sessionId) return;
-                        const txt = stepChatDraft.trim();
-                        setStepChatDraft("");
-                        void onSendToStepSession(selectedRound.sessionId, txt);
-                      }}
-                    >
-                      <textarea
-                        rows={2}
-                        value={stepChatDraft}
-                        disabled={stepSessionStatus === "running"}
-                        placeholder={
-                          selectedStep.mode === "collab"
-                            ? "与当前步骤 Agent 多轮讨论；满意后点上方「完成此步并继续」…"
-                            : "向本步骤专门 Agent 发消息、补充上下文或回答提问…"
-                        }
-                        onChange={(e) => setStepChatDraft(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-                            e.preventDefault();
-                            if (stepChatDraft.trim() && stepSessionStatus !== "running") {
-                              e.currentTarget.form?.requestSubmit();
-                            }
-                          }
+                    <div className="wf-inspector-composer-dock">
+                      {selectedNeed && renderNeedDockBar(selectedNeed)}
+                      <form
+                        className="wf-inspector-composer"
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          if (!stepChatDraft.trim() || !selectedRound.sessionId) return;
+                          const txt = stepChatDraft.trim();
+                          setStepChatDraft("");
+                          void onSendToStepSession(selectedRound.sessionId, txt);
                         }}
-                      />
-                      <div className="wf-inspector-composer-foot">
-                        <span className="wf-inspector-agent-pill">
-                          {selectedRound.agent && renderMark(selectedRound.agent)}
-                          <span>
-                            {selectedRound.agent
-                              ? agentOf(selectedRound.agent).name
-                              : selectedPick
-                                ? agentOf(selectedPick.agent).name
-                                : "Agent"}
-                            {selectedRound.model ? ` · ${selectedRound.model}` : ""}
+                      >
+                        <textarea
+                          rows={2}
+                          value={stepChatDraft}
+                          disabled={stepSessionStatus === "running"}
+                          placeholder={
+                            selectedStep.mode === "collab"
+                              ? "与当前步骤 Agent 多轮讨论；满意后点上方「完成此步并继续」…"
+                              : "向本步骤专门 Agent 发消息、补充上下文或回答提问…"
+                          }
+                          onChange={(e) => setStepChatDraft(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                              e.preventDefault();
+                              if (stepChatDraft.trim() && stepSessionStatus !== "running") {
+                                e.currentTarget.form?.requestSubmit();
+                              }
+                            }
+                          }}
+                        />
+                        <div className="wf-inspector-composer-foot">
+                          <span className="wf-inspector-agent-pill">
+                            {selectedRound.agent && renderMark(selectedRound.agent)}
+                            <span>
+                              {selectedRound.agent
+                                ? agentOf(selectedRound.agent).name
+                                : selectedPick
+                                  ? agentOf(selectedPick.agent).name
+                                  : "Agent"}
+                              {selectedRound.model ? ` · ${selectedRound.model}` : ""}
+                            </span>
                           </span>
-                        </span>
-                        {stepSessionStatus === "running" ? (
-                          <button
-                            type="button"
-                            className="ghost wf-sm-btn"
-                            onClick={() => void onStopStepSession(selectedRound.sessionId!)}
-                          >
-                            停止
-                          </button>
-                        ) : (
-                          <button
-                            type="submit"
-                            className="primary wf-sm-btn"
-                            disabled={!stepChatDraft.trim()}
-                          >
-                            发送
-                          </button>
-                        )}
-                      </div>
-                    </form>
+                          {stepSessionStatus === "running" ? (
+                            <button
+                              type="button"
+                              className="ghost wf-sm-btn"
+                              onClick={() => void onStopStepSession(selectedRound.sessionId!)}
+                            >
+                              停止
+                            </button>
+                          ) : (
+                            <button
+                              type="submit"
+                              className="primary wf-sm-btn"
+                              disabled={!stepChatDraft.trim()}
+                            >
+                              发送
+                            </button>
+                          )}
+                        </div>
+                      </form>
+                    </div>
                   )}
                 </>
               )}
@@ -1996,11 +2099,7 @@ export function WorkflowInspectorPanel({
           {run.needs.length === 0 ? (
             <div className="wf-empty-box">当前没有需要人工处理的节点。</div>
           ) : (
-            run.needs.map((need) => (
-              <div key={need.id} onClick={() => onSelectStep(need.stepId)}>
-                {renderNeedCard(need)}
-              </div>
-            ))
+            run.needs.map((need) => renderNeedOverviewCard(need))
           )}
         </div>
       )}
