@@ -290,6 +290,22 @@ async function compressCoverImageFile(file: File): Promise<{
     origBytes: number;
   } | null>(null);
   const [existingCloudCoverUrl, setExistingCloudCoverUrl] = useState("");
+  const [existingCloudCoverSrc, setExistingCloudCoverSrc] = useState("");
+  useEffect(() => {
+    setExistingCloudCoverSrc("");
+    if (!existingCloudCoverUrl) return;
+    let cancelled = false;
+    callLocal<{ dataUrl: string }>({ method: "games.fetchImage", url: existingCloudCoverUrl })
+      .then((r) => {
+        if (!cancelled && r?.dataUrl) setExistingCloudCoverSrc(r.dataUrl);
+      })
+      .catch(() => {
+        if (!cancelled) setExistingCloudCoverSrc(existingCloudCoverUrl);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [existingCloudCoverUrl, callLocal]);
   const [cloudVersions, setCloudVersions] = useState<CloudGameVersion[]>([]);
   const [localContentHash, setLocalContentHash] = useState("");
   const [hashingDir, setHashingDir] = useState(false);
@@ -1325,7 +1341,7 @@ async function compressCoverImageFile(file: File): Promise<{
                         {pubCoverDataUrl ? (
                           <img src={pubCoverDataUrl} alt="待上传封面预览" />
                         ) : existingCloudCoverUrl ? (
-                          <img src={existingCloudCoverUrl} alt="当前云端封面" />
+                          <img src={existingCloudCoverSrc || existingCloudCoverUrl} alt="当前云端封面" />
                         ) : (
                           <span>未选择封面（必传）</span>
                         )}
