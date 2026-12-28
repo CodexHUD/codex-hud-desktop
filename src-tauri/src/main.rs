@@ -2048,8 +2048,56 @@ fn detect_image_mime(path: &std::path::Path, header: &[u8]) -> Option<&'static s
         Some("bmp") => Some("image/bmp"),
         Some("svg") => Some("image/svg+xml"),
         Some("heic" | "heif") => Some("image/heic"),
+        Some("tif" | "tiff") => Some("image/tiff"),
+        Some("avif") => Some("image/avif"),
         _ => None,
     }
+}
+
+#[cfg(target_os = "macos")]
+fn transcode_image_jpeg_via_sips(
+    path: &std::path::Path,
+    max_dim: u32,
+    quality: u32,
+) -> Option<Vec<u8>> {
+    let tmp_path = std::env::temp_dir().join(format!(
+        "codexhud-thumb-{}.jpg",
+        uuid::Uuid::new_v4()
+    ));
+    let status = Command::new("/usr/bin/sips")
+        .args([
+            "-Z",
+            &max_dim.to_string(),
+            "-s",
+            "format",
+            "jpeg",
+            "-s",
+            "formatOptions",
+            &quality.to_string(),
+        ])
+        .arg(path)
+        .arg("--out")
+        .arg(&tmp_path)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .ok()?;
+    let bytes = if status.success() {
+        fs::read(&tmp_path).ok()
+    } else {
+        None
+    };
+    let _ = fs::remove_file(&tmp_path);
+    bytes.filter(|b| !b.is_empty())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn transcode_image_jpeg_via_sips(
+    _path: &std::path::Path,
+    _max_dim: u32,
+    _quality: u32,
+) -> Option<Vec<u8>> {
+    None
 }
 
 fn build_attachment_payload(path: &std::path::Path) -> Option<AttachmentPayload> {
@@ -2071,9 +2119,29 @@ fn build_attachment_payload(path: &std::path::Path) -> Option<AttachmentPayload>
         .unwrap_or(0);
     let image_mime = detect_image_mime(&canonical, &header[..head_len]);
     let is_image = image_mime.is_some();
-    // ≤ 4 MiB 图片返回 data: 缩略图，兼容现有 CSP（img-src 'self' data:）
+    // 始终生成轻量缩略图 data URL，避免 >4 MiB 截图或 HEIC/TIFF 返回空缩略图导致聊天方格只显示占位符
     let preview_data_url = if let Some(mime) = image_mime {
-        if size > 0 && size <= 4 * 1024 * 1024 && mime != "image/heic" {
+        let web_native = matches!(
+            mime,
+            "image/png" | "image/jpeg" | "image/gif" | "image/webp" | "image/svg+xml"
+        );
+        if size > 0 && size <= 256 * 1024 && web_native {
+            fs::read(&canonical)
+                .ok()
+                .map(|bytes| format!("data:{};base64,{}", mime, encode_base64(&bytes)))
+        } else if mime != "image/svg+xml" {
+            transcode_image_jpeg_via_sips(&canonical, 360, 78)
+                .map(|bytes| format!("data:image/jpeg;base64,{}", encode_base64(&bytes)))
+                .or_else(|| {
+                    if size > 0 && size <= 16 * 1024 * 1024 && web_native {
+                        fs::read(&canonical)
+                            .ok()
+                            .map(|bytes| format!("data:{};base64,{}", mime, encode_base64(&bytes)))
+                    } else {
+                        None
+                    }
+                })
+        } else if size > 0 && size <= 2 * 1024 * 1024 {
             fs::read(&canonical)
                 .ok()
                 .map(|bytes| format!("data:{};base64,{}", mime, encode_base64(&bytes)))
@@ -2117,6 +2185,8 @@ fn detect_attachment_mime(ext: &str) -> (&'static str, Option<&'static str>) {
         "svg" => ("image", Some("image/svg+xml")),
         "ico" => ("image", Some("image/x-icon")),
         "avif" => ("image", Some("image/avif")),
+        "heic" | "heif" => ("image", Some("image/heic")),
+        "tif" | "tiff" => ("image", Some("image/tiff")),
         "mp4" | "m4v" => ("video", Some("video/mp4")),
         "webm" => ("video", Some("video/webm")),
         "mov" => ("video", Some("video/quicktime")),
@@ -2154,6 +2224,26 @@ fn read_attachment_preview(path: String) -> Result<AttachmentPreviewPayload, Str
     let canonical_str = canonical.to_string_lossy().to_string();
 
     if matches!(detected_kind, "image" | "video" | "audio" | "pdf") {
+        // HEIC/TIFF 等非 WebView 原生图片格式，或超大图片，优先经 sips 转码为高清 JPEG 预览
+        if detected_kind == "image"
+            && (matches!(detected_mime, Some("image/heic" | "image/tiff"))
+                || size > 20 * 1024 * 1024)
+        {
+            if let Some(jpeg) = transcode_image_jpeg_via_sips(&canonical, 2048, 86) {
+                let data_url = format!("data:image/jpeg;base64,{}", encode_base64(&jpeg));
+                return Ok(AttachmentPreviewPayload {
+                    kind: "image".to_string(),
+                    name,
+                    path: canonical_str,
+                    size,
+                    mime_type: Some("image/jpeg".to_string()),
+                    data_url: Some(data_url),
+                    content: None,
+                    truncated: false,
+                    too_large: false,
+                });
+            }
+        }
         let max_bytes: u64 = match detected_kind {
             "video" => 32 * 1024 * 1024,
             "image" | "audio" | "pdf" => 20 * 1024 * 1024,

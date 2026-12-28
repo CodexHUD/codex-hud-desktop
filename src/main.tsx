@@ -2830,6 +2830,30 @@ function WorkspaceApp() {
     [notify],
   );
 
+  const makeClientImageThumb = useCallback(async (file: File): Promise<string | undefined> => {
+    if (!file.type.startsWith("image/")) return undefined;
+    try {
+      const bitmap = await createImageBitmap(file);
+      try {
+        const maxDim = 320;
+        const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height, 1));
+        const w = Math.max(1, Math.round(bitmap.width * scale));
+        const h = Math.max(1, Math.round(bitmap.height * scale));
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return undefined;
+        ctx.drawImage(bitmap, 0, 0, w, h);
+        return canvas.toDataURL("image/jpeg", 0.78);
+      } finally {
+        bitmap.close();
+      }
+    } catch {
+      return undefined;
+    }
+  }, []);
+
   const attachFileObjects = useCallback(
     async (files: FileList | File[]) => {
       const list = Array.from(files).slice(0, 12);
@@ -2854,6 +2878,10 @@ function WorkspaceApp() {
               mimeType: file.type || null,
             },
           );
+          if (payload.isImage && !payload.previewDataUrl) {
+            const fallbackThumb = await makeClientImageThumb(file);
+            if (fallbackThumb) payload.previewDataUrl = fallbackThumb;
+          }
           saved.push(payload);
         } catch (err) {
           notify(
@@ -2875,7 +2903,7 @@ function WorkspaceApp() {
         return merged;
       });
     },
-    [notify],
+    [makeClientImageThumb, notify],
   );
 
   const pickAttachments = useCallback(async () => {

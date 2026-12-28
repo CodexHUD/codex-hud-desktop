@@ -59,6 +59,31 @@ export function GameSimulatorPanel({
   const [reloadNonce, setReloadNonce] = useState(0);
   const iframeRef = useRef<HTMLIFrameElement>(null);
 
+  const focusGameIframe = useCallback(() => {
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && active !== iframeRef.current) {
+      active.blur();
+    }
+    const iframe = iframeRef.current;
+    if (!iframe) return;
+    iframe.focus();
+    try {
+      iframe.contentWindow?.focus();
+      iframe.contentWindow?.postMessage({ type: "codexhud-sim-focus" }, "*");
+    } catch {
+      // 跨域安全策略下忽略直接 contentWindow.focus 错误，依赖 postMessage 桥接
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!visible) return;
+    const onResizeEnd = () => {
+      window.setTimeout(() => focusGameIframe(), 40);
+    };
+    window.addEventListener("codexhud:panel-resize-end", onResizeEnd);
+    return () => window.removeEventListener("codexhud:panel-resize-end", onResizeEnd);
+  }, [visible, focusGameIframe]);
+
   useEffect(() => {
     if (!visible) {
       setFullscreen(false);
@@ -445,13 +470,20 @@ export function GameSimulatorPanel({
             </button>
           </div>
         ) : preview ? (
-          <div className={`game-sim-viewport is-${orientation}`}>
+          <div
+            className={`game-sim-viewport is-${orientation}`}
+            onPointerDownCapture={() => focusGameIframe()}
+          >
             <iframe
               ref={iframeRef}
               key={`${game.dir}-${reloadNonce}`}
               src={iframeSrc}
               title={game.name}
               className="game-sim-iframe"
+              tabIndex={0}
+              onLoad={() => {
+                window.setTimeout(() => focusGameIframe(), 80);
+              }}
               allow="fullscreen; autoplay; gamepad; pointer-lock"
             />
           </div>
