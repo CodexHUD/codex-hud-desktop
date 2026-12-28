@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { save } from "@tauri-apps/plugin-dialog";
-import { openUrl } from "@tauri-apps/plugin-opener";
 import { QRCodeSVG } from "qrcode.react";
 import type { Command, LocalGameProject } from "@codexhud/contracts";
 import {
@@ -16,6 +15,37 @@ import {
   ShieldAlertIcon,
   SmartphoneIcon,
 } from "../icons";
+
+async function probeWebGpu(): Promise<string | null> {
+  const nav = navigator as Navigator & {
+    gpu?: { requestAdapter: () => Promise<unknown | null> };
+  };
+  const missing: string[] = [];
+  if (!nav.gpu) missing.push("WebGPU");
+  if (typeof (globalThis as { Float16Array?: unknown }).Float16Array === "undefined") {
+    missing.push("Float16Array");
+  }
+  if (missing.length) return `当前内置浏览器缺少：${missing.join("、")}`;
+  try {
+    const adapter = await nav.gpu!.requestAdapter();
+    if (!adapter) return "WebGPU 无可用显卡适配器（可能被系统或驱动禁用）";
+  } catch {
+    return "WebGPU 初始化失败";
+  }
+  return null;
+}
+
+async function openInChrome(url: string): Promise<void> {
+  for (const app of ["Google Chrome", "chrome", "google-chrome"]) {
+    try {
+      await invoke("open_game_preview", { url, app });
+      return;
+    } catch {
+      // 尝试下一个名称
+    }
+  }
+  await invoke("open_game_preview", { url, app: null });
+}
 
 type CallLocal = <T>(command: Command) => Promise<T>;
 type SimOrientation = "landscape" | "portrait";
@@ -58,6 +88,17 @@ export function GameSimulatorPanel({
   const [savingShot, setSavingShot] = useState(false);
   const [reloadNonce, setReloadNonce] = useState(0);
   const iframeRef = useRef<HTMLIFrameElement>(null);
+  const [gpuIssue, setGpuIssue] = useState<string | null>(null);
+  useEffect(() => {
+    if (!visible) return;
+    let cancelled = false;
+    void probeWebGpu().then((r) => {
+      if (!cancelled) setGpuIssue(r);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [visible]);
 
   const focusGameIframe = useCallback(() => {
     const active = document.activeElement;
@@ -384,7 +425,7 @@ export function GameSimulatorPanel({
               className="icon-btn"
               title="在系统浏览器打开"
               onClick={() => {
-                void openUrl(preview.previewUrl).catch(() =>
+                void invoke("open_game_preview", { url: preview.previewUrl, app: null }).catch(() =>
                   notify("无法调用浏览器打开预览地址", "error"),
                 );
               }}
@@ -424,7 +465,7 @@ export function GameSimulatorPanel({
             type="button"
             className="gs-link-btn"
             onClick={() => {
-              void openUrl(preview.previewUrl).catch(() =>
+              void invoke("open_game_preview", { url: preview.previewUrl, app: null }).catch(() =>
                 notify("无法打开浏览器", "error"),
               );
             }}
@@ -456,6 +497,32 @@ export function GameSimulatorPanel({
               <span>复制链接</span>
             </button>
           </div>
+        </div>
+      )}
+
+      {gpuIssue && preview && (
+        <div className="game-sim-hint" style={{ color: "#fbbf24", flexWrap: "wrap", gap: 8 }}>
+          <span>⚠ {gpuIssue}。部分游戏（如依赖 WebGPU 的）可能无法在此运行。</span>
+          <button
+            type="button"
+            className="gs-link-btn"
+            onClick={() => {
+              void openInChrome(preview.previewUrl).catch(() =>
+                notify("无法打开 Chrome", "error"),
+              );
+            }}
+          >
+            用 Chrome 打开
+          </button>
+          <button
+            type="button"
+            className="gs-link-btn"
+            onClick={() => {
+              void invoke("open_game_preview", { url: preview.previewUrl, app: null }).catch(() => notify("无法打开浏览器", "error"));
+            }}
+          >
+            用系统浏览器打开
+          </button>
         </div>
       )}
 

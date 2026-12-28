@@ -256,6 +256,25 @@ fn reveal_workspace_file(window: WebviewWindow, path: PathBuf) -> Result<(), Str
 }
 
 #[tauri::command]
+fn open_game_preview(
+    window: WebviewWindow,
+    url: tauri::Url,
+    app: Option<String>,
+) -> Result<(), String> {
+    if window.label() != "main"
+        || !matches!(url.scheme(), "http" | "https")
+        || url.host_str().is_none()
+    {
+        return Err("此链接无法打开".into());
+    }
+    let app = app.filter(|name| matches!(name.as_str(), "Google Chrome" | "chrome" | "google-chrome"));
+    window
+        .opener()
+        .open_url(url.as_str(), app.as_deref())
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
 fn open_chat_link(window: WebviewWindow, url: tauri::Url) -> Result<(), String> {
     if window.label() != "main"
         || !matches!(url.scheme(), "http" | "https")
@@ -2511,6 +2530,7 @@ fn main() {
             open_workspace_folder,
             reveal_workspace_file,
             open_chat_link,
+            open_game_preview,
             terminal::terminal_open,
             terminal::terminal_write,
             terminal::terminal_resize,
