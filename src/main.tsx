@@ -5657,6 +5657,65 @@ function WorkspaceApp() {
     </form>
   );
 
+  const renderWorkflowStepModelPicker = (run: WorkflowRun, stepId: string) => {
+    const step = run.workflow.steps.find((s) => s.id === stepId);
+    const effectivePick = run.stepPicks[stepId] ?? run.defaultPick;
+    const pickAgent = effectivePick?.agent ?? draftChatAgent;
+    return (
+      <ModelSelect
+        key={`wf-step-pick:${run.id}:${stepId}:${pickAgent}:${effectivePick?.model ?? ""}:${effectivePick?.effort ?? ""}`}
+        agentId={pickAgent}
+        infos={chatAgents}
+        modelId={effectivePick?.model}
+        effort={effectivePick?.effort}
+        effortDisplay={prefs.effortDisplay}
+        starredModels={state.starredModels ?? []}
+        remembered={chatRemembered}
+        disabled={busy}
+        bound={false}
+        defaultHandoffContext={prefs.autoHandoffContext}
+        renderMark={(id, info) => <Mark id={id} info={info} />}
+        onApply={async (selection) => {
+          const ok = await task(async () => {
+            await local({
+              method: "workflow.pinStep",
+              runId: run.id,
+              stepId,
+              pick: {
+                agent: selection.agent,
+                model: selection.model,
+                effort: selection.effort,
+              },
+            });
+            refreshState();
+            return true;
+          });
+          if (ok) {
+            const label = [
+              selection.model || agentOf(selection.agent).name,
+              selection.effort,
+            ]
+              .filter(Boolean)
+              .join(" · ");
+            notify(
+              t("已将「{p0}」模型设为 {p1}", {
+                p0: step?.name ?? stepId,
+                p1: label,
+              }),
+              "success",
+            );
+          }
+          return Boolean(ok);
+        }}
+        onManageAgents={() => {
+          setSettingsTab("agents");
+          setView("settings");
+        }}
+        onToggleStar={handleToggleStar}
+      />
+    );
+  };
+
   return (
     <div
       className={`frame ${sidebarCollapsed ? "sidebar-collapsed" : ""}${isMac ? " has-native-controls" : ""}`}
@@ -6425,6 +6484,9 @@ function WorkspaceApp() {
                     setTimeout(() => composerInput.current?.focus(), 40);
                   }}
                   renderMark={(id) => <Mark id={id} />}
+                  renderStepModelPicker={(stepId) =>
+                    renderWorkflowStepModelPicker(activeWorkflow, stepId)
+                  }
                   notify={notify}
                   onCommand={async (cmd) => {
                     const res = await local(cmd);
@@ -6767,6 +6829,9 @@ function WorkspaceApp() {
                     timestampFormat={prefs.timestampFormat}
                     toolCallVisibility={prefs.toolCallVisibility}
                     renderMark={(id) => <Mark id={id} />}
+                    renderStepModelPicker={(stepId) =>
+                      renderWorkflowStepModelPicker(activeWorkflow, stepId)
+                    }
                     loadText={loadChatText}
                     notify={notify}
                     onPreviewAttachment={(att) =>

@@ -590,14 +590,32 @@ export function WorkflowDagDiagram({
                         {pick.model && (
                           <span className="wf-node-model-name">· {pick.model}</span>
                         )}
+                        {pick.effort && (
+                          <span className="wf-node-effort-tag">{pick.effort}</span>
+                        )}
                         {stepPicks[step.id] && <span className="wf-pin-tag">固定</span>}
                       </span>
                     ) : (
                       <span className="wf-node-human-hint">跟随默认 Agent</span>
                     )}
                     {run && !isHumanOnly && pick && (
-                      <span className="wf-node-agent-mini">
-                        {agentOf(pick.agent).name}
+                      <span
+                        className="wf-node-agent-mini"
+                        title={[
+                          agentOf(pick.agent).name,
+                          pick.model,
+                          pick.effort ? `思考等级: ${pick.effort}` : undefined,
+                          stepPicks[step.id] ? "（已固定）" : "（跟随默认）",
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      >
+                        <span className="wf-node-agent-mini-text">
+                          {pick.model ? pick.model : agentOf(pick.agent).name}
+                        </span>
+                        {pick.effort && (
+                          <span className="wf-node-effort-tag">{pick.effort}</span>
+                        )}
                       </span>
                     )}
                     {round && round.n > 1 && (
@@ -1035,6 +1053,7 @@ export function WorkflowCanvasView({
   onToggleInspector,
   onFocusNeed,
   renderMark,
+  renderStepModelPicker,
   notify,
   onCommand,
   onDeleteRun,
@@ -1046,6 +1065,7 @@ export function WorkflowCanvasView({
   onToggleInspector: () => void;
   onFocusNeed: (stepId: string) => void;
   renderMark: (agent: AgentId) => ReactNode;
+  renderStepModelPicker?: (stepId: string) => ReactNode;
   notify: (message: string, tone?: "info" | "success" | "error") => void;
   onCommand: (command: Command) => Promise<unknown>;
   onDeleteRun: (runId: string) => Promise<void>;
@@ -1327,11 +1347,41 @@ export function WorkflowCanvasView({
               追加说明
             </button>
           </div>
-          <span className="wf-center-composer-hint">
-            {composerMode === "retrigger"
-              ? `将以这段输入重跑「${selectedStepTag}」并刷新后续链路`
-              : "追加说明不中断当前运行"}
-          </span>
+          {composerMode === "retrigger" &&
+          selectedStep.mode !== "input" &&
+          renderStepModelPicker ? (
+            <div className="wf-center-step-picker">
+              {renderStepModelPicker(selectedStep.id)}
+              {run.stepPicks[selectedStep.id] && (
+                <button
+                  type="button"
+                  className="wf-reset-pick-btn"
+                  title="恢复跟随工作流默认模型与思考等级"
+                  disabled={busy}
+                  onClick={() =>
+                    void runAction(
+                      () =>
+                        onCommand({
+                          method: "workflow.pinStep",
+                          runId: run.id,
+                          stepId: selectedStep.id,
+                          pick: null,
+                        }),
+                      `已恢复「${selectedStep.name}」使用默认模型`,
+                    )
+                  }
+                >
+                  恢复默认
+                </button>
+              )}
+            </div>
+          ) : (
+            <span className="wf-center-composer-hint">
+              {composerMode === "retrigger"
+                ? `将以这段输入重跑「${selectedStepTag}」并刷新后续链路`
+                : "追加说明不中断当前运行"}
+            </span>
+          )}
           <button
             type="submit"
             className="primary wf-sm-btn"
@@ -1381,6 +1431,7 @@ export function WorkflowInspectorPanel({
   onNeedOutcomeChange,
   onConsumeComposerInput,
   onFocusComposer,
+  renderStepModelPicker,
 }: {
   run: WorkflowRun;
   selectedStepId: string;
@@ -1412,6 +1463,7 @@ export function WorkflowInspectorPanel({
   onNeedOutcomeChange?: (stepId: string, outcome: string) => void;
   onConsumeComposerInput?: () => string;
   onFocusComposer?: () => void;
+  renderStepModelPicker?: (stepId: string) => ReactNode;
 }) {
   const [stepPane, setStepPane] = useState<"chat" | "info">("chat");
   const [stepChatDraft, setStepChatDraft] = useState("");
@@ -2138,11 +2190,11 @@ export function WorkflowInspectorPanel({
         </div>
       )}
 
-      {/* 固定/配置页签：集中配置每一步绑定的 Agent 与模型 */}
+      {/* 固定/配置页签：集中配置每一步绑定的 Agent、模型与思考等级 */}
       {tab === "pin" && (
         <div className="wf-step-detail-pane">
           <div className="wf-detail-section">
-            <label>每步固定执行 Agent（下次运行该步时生效）</label>
+            <label>每步固定执行模型与思考等级（立即同步未运行会话，下次运行/重跑该步时生效）</label>
             <div className="wf-pin-list">
               {run.workflow.steps.map((step, idx) => (
                 <div key={step.id} className="wf-pin-row">
@@ -2152,6 +2204,32 @@ export function WorkflowInspectorPanel({
                   </div>
                   {step.mode === "input" ? (
                     <span className="wf-pin-human-tag">人工输入</span>
+                  ) : renderStepModelPicker ? (
+                    <div className="wf-pin-picker-wrap">
+                      {renderStepModelPicker(step.id)}
+                      {run.stepPicks[step.id] && (
+                        <button
+                          type="button"
+                          className="wf-reset-pick-btn"
+                          title="恢复跟随工作流默认模型"
+                          disabled={busyAction}
+                          onClick={() =>
+                            void runAction(
+                              () =>
+                                onCommand({
+                                  method: "workflow.pinStep",
+                                  runId: run.id,
+                                  stepId: step.id,
+                                  pick: null,
+                                }),
+                              `已恢复「${step.name}」使用默认模型`,
+                            )
+                          }
+                        >
+                          还原
+                        </button>
+                      )}
+                    </div>
                   ) : (
                     <select
                       value={run.stepPicks[step.id]?.agent ?? "__default__"}
