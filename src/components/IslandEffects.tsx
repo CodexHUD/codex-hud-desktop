@@ -556,7 +556,7 @@ void main() {
   float aspect = resolution.x / resolution.y;
   vec2 p = vec2(uv.x * aspect, uv.y);
 
-  float boundedFront = clamp(uFrontPosition, 0.0, 0.95);
+  float boundedFront = clamp(uFrontPosition, 0.0, 1.35);
   float front = aspect * boundedFront;
   float frontDist = p.x - front;
 
@@ -826,7 +826,7 @@ export function CompletedOrbBadge({ size = 20 }: { size?: number }) {
 export function TaskProgressEffect({
   effect,
   state,
-  progress = 0.9,
+  progress = 0.99,
   active = true,
   reduceMotion = false,
 }: {

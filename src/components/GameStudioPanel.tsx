@@ -290,6 +290,22 @@ async function compressCoverImageFile(file: File): Promise<{
     origBytes: number;
   } | null>(null);
   const [existingCloudCoverUrl, setExistingCloudCoverUrl] = useState("");
+  const [existingCloudCoverSrc, setExistingCloudCoverSrc] = useState("");
+  useEffect(() => {
+    setExistingCloudCoverSrc("");
+    if (!existingCloudCoverUrl) return;
+    let cancelled = false;
+    callLocal<{ dataUrl: string }>({ method: "games.fetchImage", url: existingCloudCoverUrl })
+      .then((r) => {
+        if (!cancelled && r?.dataUrl) setExistingCloudCoverSrc(r.dataUrl);
+      })
+      .catch(() => {
+        if (!cancelled) setExistingCloudCoverSrc(existingCloudCoverUrl);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [existingCloudCoverUrl, callLocal]);
   const [cloudVersions, setCloudVersions] = useState<CloudGameVersion[]>([]);
   const [localContentHash, setLocalContentHash] = useState("");
   const [hashingDir, setHashingDir] = useState(false);
@@ -483,7 +499,7 @@ async function compressCoverImageFile(file: File): Promise<{
       const picked = await open({
         directory: true,
         multiple: false,
-        title: "添加游戏开发目录到游戏管理",
+        title: "添加项目到游戏管理与发布中心",
       });
       if (typeof picked !== "string") return;
       const res = await callLocal<{
@@ -495,13 +511,16 @@ async function compressCoverImageFile(file: File): Promise<{
       });
       syncManagedState(res.state, res.game.dir);
       onRefreshState();
-      onNotify(
-        `已添加「${res.game.name}」：在聊天页右上角已自动解锁「游戏模拟」按钮与发布管理能力`,
-        "success",
-      );
+      const modeTip =
+        res.game.projectType === "node"
+          ? res.game.hasIndex
+            ? "已识别为 Node 项目，发布时将打包 dist/ 静态文件"
+            : "已识别为 Node 项目（未检测到 dist/index.html，请先构建生成 dist）"
+          : "已识别为纯 HTML 项目，发布时走标准静态打包流程";
+      onNotify(`已添加「${res.game.name}」：${modeTip}`, "success");
     } catch (err) {
       onNotify(
-        `添加游戏目录失败：${err instanceof Error ? err.message : String(err)}`,
+        `添加项目失败：${err instanceof Error ? err.message : String(err)}`,
         "error",
       );
     }
@@ -751,6 +770,14 @@ async function compressCoverImageFile(file: File): Promise<{
         <div className="gs-topbar-actions">
           <button
             type="button"
+            className="gs-btn gs-btn-primary"
+            onClick={() => void handleAddExistingDirectory()}
+          >
+            <PlusIcon size={14} />
+            <span>添加项目</span>
+          </button>
+          <button
+            type="button"
             className="gs-btn gs-btn-ghost"
             onClick={() => void refreshGames()}
             disabled={loading}
@@ -791,7 +818,7 @@ async function compressCoverImageFile(file: File): Promise<{
               onClick={() => void handleAddExistingDirectory()}
             >
               <FolderIcon size={14} />
-              <span>添加游戏目录</span>
+              <span>添加项目</span>
             </button>
             <button
               type="button"
@@ -905,9 +932,13 @@ async function compressCoverImageFile(file: File): Promise<{
                     </div>
                     <div className="gs-project-tags">
                       <span className="gs-tag">
-                        {g.source === "created" ? "工坊新建" : "已添加目录"}
+                        {g.projectType === "node" ? "Node · dist" : "HTML"}
                       </span>
-                      {!g.hasIndex && <span className="gs-tag warn">待生成入口</span>}
+                      {!g.hasIndex && (
+                        <span className="gs-tag warn">
+                          {g.projectType === "node" ? "待构建 dist" : "待生成入口"}
+                        </span>
+                      )}
                       {cloudMatch?.latestVersion && (
                         <span className="gs-tag ok">v{cloudMatch.latestVersion}</span>
                       )}
@@ -940,7 +971,7 @@ async function compressCoverImageFile(file: File): Promise<{
                   onClick={() => void handleAddExistingDirectory()}
                 >
                   <FolderIcon size={15} />
-                  <span>添加已有游戏目录</span>
+                  <span>添加项目</span>
                 </button>
                 <button
                   type="button"
@@ -960,8 +991,17 @@ async function compressCoverImageFile(file: File): Promise<{
                   <div className="gs-project-header-title">
                     <h3>{selectedGame.name}</h3>
                     <span className="gs-pill-slug">{selectedGame.slug}</span>
+                    <span className="gs-tag">
+                      {selectedGame.projectType === "node"
+                        ? "Node 项目（打包 dist）"
+                        : "纯 HTML 项目"}
+                    </span>
                     {!selectedGame.hasIndex && (
-                      <span className="gs-tag warn">缺少 index.html</span>
+                      <span className="gs-tag warn">
+                        {selectedGame.projectType === "node"
+                          ? "缺少 dist/index.html"
+                          : "缺少 index.html"}
+                      </span>
                     )}
                   </div>
                   <div className="gs-project-header-path">
@@ -1084,6 +1124,55 @@ async function compressCoverImageFile(file: File): Promise<{
                         />
                         <span>启用 Agent 深度查毒</span>
                       </label>
+                    </div>
+
+                    <div className={`gs-alert ${selectedGame.hasIndex ? "info" : "danger"}`}>
+                      <div className="gs-alert-title">
+                        <strong>
+                          {selectedGame.projectType === "node"
+                            ? "发布模式：Node 项目 → 打包 dist/ 静态文件"
+                            : "发布模式：纯 HTML 项目 → 打包项目根目录静态文件"}
+                        </strong>
+                        <span>
+                          {selectedGame.hasIndex
+                            ? `就绪（${selectedGame.fileCount} 文件 · ${formatSize(selectedGame.totalBytes)}）`
+                            : selectedGame.projectType === "node"
+                              ? "未找到 dist/index.html"
+                              : "未找到 index.html"}
+                        </span>
+                      </div>
+                      <div className="gs-alert-sub">
+                        {selectedGame.projectType === "node"
+                          ? selectedGame.hasIndex
+                            ? "检测到 package.json，发布与安全查毒将自动仅针对 dist/ 内的构建静态产物执行，不包含源码与 node_modules。"
+                            : "检测到 package.json（Node 项目），但尚未生成 dist/index.html。请先构建项目生成 dist 静态产物后再点击发布。"
+                          : "未检测到 package.json，按纯 HTML 静态游戏走现有打包发布流程。"}
+                      </div>
+                      {selectedGame.projectType === "node" && !selectedGame.hasIndex && (
+                        <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+                          <button
+                            type="button"
+                            className="gs-btn gs-btn-primary"
+                            onClick={() =>
+                              void onOpenAgentFixChat(
+                                selectedGame.dir,
+                                auditAgent,
+                                auditModel || undefined,
+                                `请在当前 Node 游戏项目目录 (${selectedGame.dir}) 执行生产构建（如 pnpm build / npm run build），确保静态产物完整输出到 dist/index.html（并且静态资源路径使用相对路径以便任意子路径托管运行）。`,
+                              )
+                            }
+                          >
+                            一键交给 {resolveAgentMeta(auditAgent).name} 构建 dist
+                          </button>
+                          <button
+                            type="button"
+                            className="gs-btn gs-btn-ghost"
+                            onClick={() => void refreshGames()}
+                          >
+                            刷新检测
+                          </button>
+                        </div>
+                      )}
                     </div>
 
                     {useAgentAudit && (
@@ -1252,7 +1341,7 @@ async function compressCoverImageFile(file: File): Promise<{
                         {pubCoverDataUrl ? (
                           <img src={pubCoverDataUrl} alt="待上传封面预览" />
                         ) : existingCloudCoverUrl ? (
-                          <img src={existingCloudCoverUrl} alt="当前云端封面" />
+                          <img src={existingCloudCoverSrc || existingCloudCoverUrl} alt="当前云端封面" />
                         ) : (
                           <span>未选择封面（必传）</span>
                         )}
@@ -1308,11 +1397,15 @@ async function compressCoverImageFile(file: File): Promise<{
                         !selectedGame.hasIndex ||
                         !hasCover ||
                         isUnchanged;
-                      const publishTitle = !hasCover
-                        ? "首次发布请先上传游戏封面图片"
-                        : isUnchanged
-                          ? "当前目录内容 Hash 与上次已发布版本一致，修改代码后自动解锁发布新版本"
-                          : undefined;
+                      const publishTitle = !selectedGame.hasIndex
+                        ? selectedGame.projectType === "node"
+                          ? "Node 项目需先构建生成 dist/index.html 后再发布"
+                          : "缺少入口文件 index.html"
+                        : !hasCover
+                          ? "首次发布请先上传游戏封面图片"
+                          : isUnchanged
+                            ? "当前待发布静态文件 Hash 与上次已发布版本一致，更新代码（Node 项目需重新构建 dist）后自动解锁发布"
+                            : undefined;
                       return (
                         <div className="gs-publish-bar">
                           <button
@@ -1387,6 +1480,12 @@ async function compressCoverImageFile(file: File): Promise<{
                           </span>
                         </div>
                         <div className="gs-hash-lines">
+                          <code>
+                            打包来源:{" "}
+                            {packResult.projectType === "node"
+                              ? `Node 项目 (dist/ · ${packResult.sourceDir || ""})`
+                              : `纯 HTML 项目 (${packResult.sourceDir || ""})`}
+                          </code>
                           <code>Archive SHA-256: {packResult.archiveSha256}</code>
                           <code>Content Hash:    {packResult.contentHash}</code>
                           <code>输出路径:         {packResult.zipPath}</code>

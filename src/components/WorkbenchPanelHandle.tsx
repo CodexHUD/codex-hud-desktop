@@ -40,6 +40,33 @@ export function WorkbenchPanelHandle({
   const direction = side === "left" ? 1 : -1;
   const resize = (next: number, limit: number) =>
     onWidth(Math.round(Math.max(min, Math.min(next, limit))));
+  const finishDrag = (el: HTMLDivElement | null, pointerId?: number) => {
+    if (!drag.current) return;
+    drag.current = undefined;
+    setDragging(false);
+    document.documentElement.removeAttribute("data-panel-resizing");
+    if (el && pointerId !== undefined) {
+      try {
+        if (el.hasPointerCapture(pointerId)) {
+          el.releasePointerCapture(pointerId);
+        }
+      } catch {
+        // ignore release error
+      }
+    }
+    if (el && document.activeElement === el) {
+      el.blur();
+    }
+    window.dispatchEvent(new CustomEvent("codexhud:panel-resize-end", { detail: { side, controls } }));
+  };
+  useEffect(() => {
+    return () => {
+      if (drag.current) {
+        drag.current = undefined;
+        document.documentElement.removeAttribute("data-panel-resizing");
+      }
+    };
+  }, []);
   return (
     <div
       role="separator"
@@ -53,6 +80,7 @@ export function WorkbenchPanelHandle({
       className={`workbench-panel-handle edge-${side}${dragging ? " is-dragging" : ""}`}
       onPointerDown={(event) => {
         if (event.button !== 0) return;
+        event.preventDefault();
         const panel = event.currentTarget.parentElement;
         if (!panel) return;
         const available =
@@ -64,8 +92,8 @@ export function WorkbenchPanelHandle({
           width: panel.getBoundingClientRect().width,
           limit: Math.max(min, Math.min(max, available)),
         };
+        document.documentElement.setAttribute("data-panel-resizing", "true");
         event.currentTarget.setPointerCapture(event.pointerId);
-        event.currentTarget.focus();
         setDragging(true);
       }}
       onPointerMove={(event) => {
@@ -76,9 +104,14 @@ export function WorkbenchPanelHandle({
             drag.current.limit,
           );
       }}
-      onLostPointerCapture={() => {
-        drag.current = undefined;
-        setDragging(false);
+      onPointerUp={(event) => {
+        finishDrag(event.currentTarget, event.pointerId);
+      }}
+      onPointerCancel={(event) => {
+        finishDrag(event.currentTarget, event.pointerId);
+      }}
+      onLostPointerCapture={(event) => {
+        finishDrag(event.currentTarget);
       }}
       onKeyDown={(event) => {
         if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;

@@ -32,10 +32,117 @@ import {
 } from "../icons";
 import { formatTimeByPreference, type TimeFormatPreset } from "../preferences";
 import { copyChatText } from "./chat-clipboard";
+import {
+  HighlightedCode,
+  displayLanguageLabel,
+  getGitHubAlertMeta,
+  hasCjkText,
+  matchGitHubAlertMarker,
+} from "./markdown-highlight";
 
 const markdownPlugins = [remarkGfm];
 const isWebLink = (href?: string) =>
   Boolean(href && /^https?:\/\//i.test(href));
+
+// 模块级图片附件缩略图缓存（path -> previewDataUrl）
+const attachmentThumbCache = new Map<string, string>();
+const attachmentThumbPending = new Set<string>();
+
+function MessageAttachmentStrip({
+  attachments,
+  onPreviewAttachment,
+}: {
+  attachments: readonly ChatAttachment[];
+  onPreviewAttachment?: (att: ChatAttachment) => void;
+}) {
+  const [thumbTick, setThumbTick] = useState(0);
+
+  useEffect(() => {
+    const missing = attachments
+      .filter(
+        (a) =>
+          a.isImage &&
+          a.path &&
+          !attachmentThumbCache.has(a.path) &&
+          !attachmentThumbPending.has(a.path),
+      )
+      .map((a) => a.path);
+    if (missing.length === 0) return;
+    let alive = true;
+    for (const p of missing) attachmentThumbPending.add(p);
+    void invoke<Array<{ path: string; previewDataUrl?: string }>>(
+      "inspect_attachment_paths",
+      { paths: missing },
+    )
+      .then((items) => {
+        let updated = false;
+        for (const item of items) {
+          if (item.previewDataUrl) {
+            attachmentThumbCache.set(item.path, item.previewDataUrl);
+            updated = true;
+          }
+        }
+        // 也按原始路径建立映射（防止 canonicalize 路径差异）
+        for (let i = 0; i < missing.length && i < items.length; i++) {
+          if (items[i]?.previewDataUrl) {
+            attachmentThumbCache.set(missing[i], items[i].previewDataUrl!);
+            updated = true;
+          }
+        }
+        if (alive && updated) setThumbTick((n) => n + 1);
+      })
+      .catch(() => {})
+      .finally(() => {
+        for (const p of missing) attachmentThumbPending.delete(p);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [attachments]);
+
+  void thumbTick;
+
+  return (
+    <div className="msg-attachments">
+      {attachments.map((att) => {
+        const thumbUrl = att.isImage ? attachmentThumbCache.get(att.path) : undefined;
+        if (att.isImage) {
+          return (
+            <button
+              key={`${att.path}:${att.name}`}
+              type="button"
+              className="msg-attachment-thumb-tile"
+              title={t("点击在右侧预览图片")}
+              aria-label={t("预览图片")}
+              onClick={() => onPreviewAttachment?.(att)}
+            >
+              {thumbUrl ? (
+                <img src={thumbUrl} alt="" />
+              ) : (
+                <span className="msg-attachment-thumb-fallback">
+                  <ImageIcon size={18} />
+                </span>
+              )}
+            </button>
+          );
+        }
+        const extColor = matchFileExtColor(att.name || att.path)?.color;
+        return (
+          <button
+            key={`${att.path}:${att.name}`}
+            type="button"
+            className="msg-attachment-chip is-clickable"
+            title={att.path}
+            onClick={() => onPreviewAttachment?.(att)}
+          >
+            <FileIcon size={12} />
+            <span style={extColor ? { color: extColor } : undefined}>{att.name}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
 type Notify = (message: string, tone: "success" | "error") => void;
 
@@ -51,6 +158,7 @@ async function copyText(value: string | (() => Promise<string>), notify: Notify)
 function renderTextWithAttachmentRefs(
   body: string,
   attachments: readonly ChatAttachment[],
+  onPreviewAttachment?: (att: ChatAttachment) => void,
 ): ReactNode {
   if (attachments.length === 0) return body;
   const byName = new Map<string, ChatAttachment>();
@@ -75,8 +183,13 @@ function renderTextWithAttachmentRefs(
         return (
           <span
             key={`${idx}:${part}`}
-            className={`msg-inline-ref ${att.isImage ? "is-image" : ""}`}
+            className={`msg-inline-ref ${att.isImage ? "is-image" : ""} ${
+              onPreviewAttachment ? "is-clickable" : ""
+            }`}
             title={att.path}
+            onClick={
+              onPreviewAttachment ? () => onPreviewAttachment(att) : undefined
+            }
           >
             {att.isImage ? <ImageIcon size={11} /> : <FileIcon size={11} />}
             <span>@{att.name}</span>
@@ -97,6 +210,7 @@ export default function MessageCard({
   onResend,
   onQuote,
   onReplay,
+  onPreviewAttachment,
   resendDisabled,
   notify,
 }: {
@@ -108,6 +222,7 @@ export default function MessageCard({
   onResend?: (text: string) => Promise<boolean>;
   onQuote?: (text: string) => void;
   onReplay?: () => Promise<boolean>;
+  onPreviewAttachment?: (att: ChatAttachment) => void;
   resendDisabled: boolean;
   notify: Notify;
 }) {
@@ -296,24 +411,18 @@ export default function MessageCard({
             }
             return (
               <>
-                <div className="msg-attachments">
-                  {parsed.attachments.map((att) => (
-                    <span
-                      key={`${att.path}:${att.name}`}
-                      className={`msg-attachment-chip ${att.isImage ? "is-image" : ""}`}
-                      title={att.path}
-                    >
-                      {att.isImage ? (
-                        <ImageIcon size={12} />
-                      ) : (
-                        <FileIcon size={12} />
-                      )}
-                      <span>{att.name}</span>
-                    </span>
-                  ))}
-                </div>
+                <MessageAttachmentStrip
+                  attachments={parsed.attachments}
+                  onPreviewAttachment={onPreviewAttachment}
+                />
                 {parsed.body.trim() && (
-                  <p>{renderTextWithAttachmentRefs(parsed.body, parsed.attachments)}</p>
+                  <p>
+                    {renderTextWithAttachmentRefs(
+                      parsed.body,
+                      parsed.attachments,
+                      onPreviewAttachment,
+                    )}
+                  </p>
                 )}
               </>
             );
@@ -366,6 +475,84 @@ export default function MessageCard({
 }
 
 
+const CodeBlockCard = memo(function CodeBlockCard({
+  source,
+  rawLanguage,
+  className,
+  fallbackChildren,
+  notify,
+}: {
+  source?: string;
+  rawLanguage?: string;
+  className?: string;
+  fallbackChildren: ReactNode;
+  notify: Notify;
+}) {
+  const [copied, setCopied] = useState(false);
+  const timerRef = useRef<number | null>(null);
+  const langLabel = displayLanguageLabel(rawLanguage) ?? t("代码");
+  const lineCount = useMemo(
+    () => (source ? source.split("\n").length : 0),
+    [source],
+  );
+
+  useEffect(
+    () => () => {
+      if (timerRef.current) window.clearTimeout(timerRef.current);
+    },
+    [],
+  );
+
+  const handleCopy = () => {
+    if (source === undefined) return;
+    void copyText(source, notify);
+    setCopied(true);
+    if (timerRef.current) window.clearTimeout(timerRef.current);
+    timerRef.current = window.setTimeout(() => setCopied(false), 1400);
+  };
+
+  return (
+    <div className="msg-code-block" data-lang={rawLanguage?.toLowerCase() ?? ""}>
+      <div className="msg-code-head">
+        <span className="msg-code-lang">
+          {langLabel}
+          {lineCount > 1 && <em className="msg-code-lines">{lineCount} 行</em>}
+        </span>
+        {source !== undefined && (
+          <button
+            type="button"
+            className={`msg-code-copy${copied ? " is-copied" : ""}`}
+            onClick={handleCopy}
+          >
+            <CopyIcon size={12} />
+            {copied ? t("已复制") : t("复制代码")}
+          </button>
+        )}
+      </div>
+      <pre>
+        {source !== undefined ? (
+          <HighlightedCode
+            code={source}
+            language={rawLanguage}
+            className={className}
+          />
+        ) : (
+          fallbackChildren
+        )}
+      </pre>
+    </div>
+  );
+});
+
+function extractPlainText(node: ReactNode): string {
+  if (typeof node === "string" || typeof node === "number") return String(node);
+  if (Array.isArray(node)) return node.map(extractPlainText).join("");
+  if (isValidElement<{ children?: ReactNode }>(node)) {
+    return extractPlainText(node.props.children);
+  }
+  return "";
+}
+
 const AssistantMarkdown = memo(function AssistantMarkdown({
   text,
   notify,
@@ -409,6 +596,49 @@ const AssistantMarkdown = memo(function AssistantMarkdown({
             {children}
           </span>
         );
+      },
+      em: ({ children, ...rest }) => {
+        const raw = extractPlainText(children);
+        return (
+          <em
+            {...rest}
+            data-cjk-emphasis={hasCjkText(raw) ? "" : undefined}
+          >
+            {children}
+          </em>
+        );
+      },
+      blockquote: ({ children, ...rest }) => {
+        const list = Children.toArray(children).filter(
+          (c) => !(typeof c === "string" && !c.trim()),
+        );
+        const first = list[0];
+        if (isValidElement<{ children?: ReactNode }>(first)) {
+          const firstChildren = Children.toArray(first.props.children);
+          if (typeof firstChildren[0] === "string") {
+            const matched = matchGitHubAlertMarker(firstChildren[0]);
+            if (matched) {
+              const meta = getGitHubAlertMeta(matched.type);
+              const nextFirstContent = [
+                matched.rest,
+                ...firstChildren.slice(1),
+              ].filter((x) => x !== "");
+              return (
+                <div className="msg-alert" data-alert={matched.type}>
+                  <div className="msg-alert-title">
+                    <span className="msg-alert-icon" aria-hidden="true">
+                      {meta.icon}
+                    </span>
+                    <span>{meta.label}</span>
+                  </div>
+                  {nextFirstContent.length > 0 && <p>{nextFirstContent}</p>}
+                  {list.slice(1)}
+                </div>
+              );
+            }
+          }
+        }
+        return <blockquote {...rest}>{children}</blockquote>;
       },
       code: ({ className, children, ...rest }) => {
         // 仅对内联 code 做文件后缀着色（代码块带有 language-* className）
@@ -468,27 +698,17 @@ const AssistantMarkdown = memo(function AssistantMarkdown({
           typeof props?.children === "string"
             ? props.children.replace(/\n$/, "")
             : undefined;
+        const rawLanguage = props?.className?.match(
+          /(?:^|\s)language-([^\s]+)/,
+        )?.[1];
         return (
-          <div className="msg-code-block">
-            <div className="msg-code-head">
-              <span>
-                {props?.className?.match(
-                  /(?:^|\s)language-([^\s]+)/,
-                )?.[1] ?? t("代码")}
-              </span>
-              {source !== undefined && (
-                <button
-                  type="button"
-                  className="msg-code-copy"
-                  onClick={() => void copyText(source, notify)}
-                >
-                  <CopyIcon size={12} />
-                  {t("复制代码")}
-                </button>
-              )}
-            </div>
-            <pre>{children}</pre>
-          </div>
+          <CodeBlockCard
+            source={source}
+            rawLanguage={rawLanguage}
+            className={props?.className}
+            fallbackChildren={children}
+            notify={notify}
+          />
         );
       },
     };

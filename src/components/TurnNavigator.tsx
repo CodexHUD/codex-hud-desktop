@@ -111,7 +111,9 @@ export const TurnNavigator = memo(function TurnNavigator({
     const syncActive = () => {
       raf = 0;
       const vpRect = viewport.getBoundingClientRect();
-      const probeY = vpRect.top + Math.min(120, vpRect.height * 0.25);
+      const probeY = vpRect.top + Math.min(240, vpRect.height * 0.4);
+      const atBottom =
+        viewport.scrollTop + viewport.clientHeight >= viewport.scrollHeight - 8;
       let current = 0;
       for (let i = 0; i < items.length; i++) {
         const el = viewport.querySelector<HTMLElement>(
@@ -124,7 +126,8 @@ export const TurnNavigator = memo(function TurnNavigator({
           break;
         }
       }
-      setActiveTurn(current);
+      // 滚动到底部时，最后一轮必然是当前轮（否则末尾内容较短时永远高亮不到最后一个刻度）
+      setActiveTurn(atBottom ? items.length - 1 : current);
     };
     const onScroll = () => {
       if (!raf) raf = requestAnimationFrame(syncActive);

@@ -7,15 +7,33 @@ import {
   type WorkspaceGitCommitResult,
   type WorkspaceGitDraftResult,
   type WorkspaceGitFileEntry,
+  type WorkspaceGitPrStatusResult,
 } from "@codexhud/contracts";
 import {
+  ArrowUpIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
   CloseIcon,
   CopyIcon,
+  ExternalWindowIcon,
+  FolderIcon,
   GitBranchIcon,
   RefreshIcon,
+  SearchIcon,
   SplitColumnsIcon,
+  TrashIcon,
 } from "./icons";
+import { GitHistoryView } from "./components/GitHistoryView";
+import { GitPrView } from "./components/GitPrView";
 import type { DiffLayoutMode } from "./preferences";
+
+type GitMainTab = "changes" | "history" | "pr";
+
+const mainTabs: readonly { id: GitMainTab; label: string }[] = [
+  { id: "changes", label: "更改" },
+  { id: "history", label: "历史" },
+  { id: "pr", label: "PR" },
+];
 
 const sections = [
   { id: "status", label: "文件" },
@@ -160,6 +178,104 @@ function statusBadgeTone(code: string): string {
   return "is-mod";
 }
 
+interface GitTreeDirNode {
+  kind: "dir";
+  id: string;
+  name: string;
+  children: GitTreeNode[];
+  filePaths: string[];
+}
+
+interface GitTreeFileNode {
+  kind: "file";
+  id: string;
+  name: string;
+  file: WorkspaceGitFileEntry;
+}
+
+type GitTreeNode = GitTreeDirNode | GitTreeFileNode;
+
+/** 将平铺改动文件构建为按目录折叠、且自动压缩单子目录链的树（对照 Kettu） */
+function buildGitFileTree(files: readonly WorkspaceGitFileEntry[]): GitTreeNode[] {
+  interface MutableDir {
+    name: string;
+    path: string;
+    dirs: Map<string, MutableDir>;
+    files: WorkspaceGitFileEntry[];
+  }
+  const root: MutableDir = { name: "", path: "", dirs: new Map(), files: [] };
+
+  for (const file of files) {
+    const parts = file.path.split("/").filter(Boolean);
+    if (parts.length <= 1) {
+      root.files.push(file);
+      continue;
+    }
+    let cur = root;
+    for (let i = 0; i < parts.length - 1; i++) {
+      const seg = parts[i];
+      let next = cur.dirs.get(seg);
+      if (!next) {
+        next = {
+          name: seg,
+          path: cur.path ? `${cur.path}/${seg}` : seg,
+          dirs: new Map(),
+          files: [],
+        };
+        cur.dirs.set(seg, next);
+      }
+      cur = next;
+    }
+    cur.files.push(file);
+  }
+
+  const finalize = (dir: MutableDir): GitTreeNode[] => {
+    const dirNodes: GitTreeDirNode[] = [];
+    for (const sub of dir.dirs.values()) {
+      let merged = sub;
+      let label = sub.name;
+      while (merged.dirs.size === 1 && merged.files.length === 0) {
+        const only = [...merged.dirs.values()][0];
+        label = `${label}/${only.name}`;
+        merged = only;
+      }
+      const children = finalize(merged);
+      const filePaths: string[] = [];
+      const collect = (nodes: GitTreeNode[]) => {
+        for (const n of nodes) {
+          if (n.kind === "file") filePaths.push(n.file.path);
+          else collect(n.children);
+        }
+      };
+      collect(children);
+      dirNodes.push({
+        kind: "dir",
+        id: merged.path,
+        name: label,
+        children,
+        filePaths,
+      });
+    }
+    dirNodes.sort((a, b) => a.name.localeCompare(b.name));
+
+    const fileNodes: GitTreeFileNode[] = [...dir.files]
+      .sort((a, b) => a.path.localeCompare(b.path))
+      .map((file) => {
+        const parts = file.path.split("/");
+        return {
+          kind: "file",
+          id: file.path,
+          name: parts[parts.length - 1] || file.path,
+          file,
+        };
+      });
+
+    return [...dirNodes, ...fileNodes];
+  };
+
+  return finalize(root);
+}
+
 export function GitPanel({
   workspace,
   visible,
@@ -194,6 +310,12 @@ export function GitPanel({
   onGitMutated?: () => void;
 }) {
   useLocale();
+  const [mainTab, setMainTab] = useState<GitMainTab>("changes");
+  const [historyScope, setHistoryScope] = useState<"branch" | "all">("branch");
+  const [historySearchOpen, setHistorySearchOpen] = useState(false);
+  const [prSnapshot, setPrSnapshot] = useState<WorkspaceGitPrStatusResult | null>(
+    null,
+  );
   const [section, setSection] =
     useState<(typeof sections)[number]["id"]>("status");
   const [activeRepo, setActiveRepo] = useState<string>(controlledRepo || ".");
@@ -204,8 +326,8 @@ export function GitPanel({
 
   // 提交框与文件勾选状态
   const [excludedPaths, setExcludedPaths] = useState<Set<string>>(new Set());
-  const [commitSubject, setCommitSubject] = useState("");
-  const [commitBody, setCommitBody] = useState("");
+  const [collapsedTreeDirs, setCollapsedTreeDirs] = useState<Set<string>>(new Set());
+  const [commitMessage, setCommitMessage] = useState("");
   const [commitAction, setCommitAction] = useState<CommitAction>("commit");
   const [actionMenuOpen, setActionMenuOpen] = useState(false);
   const [committing, setCommitting] = useState(false);
@@ -213,7 +335,7 @@ export function GitPanel({
   const [drafting, setDrafting] = useState(false);
   const [commitError, setCommitError] = useState("");
 
-  const subjectInputRef = useRef<HTMLInputElement>(null);
+  const subjectInputRef = useRef<HTMLTextAreaElement>(null);
   const actionMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -226,6 +348,7 @@ export function GitPanel({
 
   useEffect(() => {
     if (visible && focusCommitSignal && focusCommitSignal > 0) {
+      setMainTab("changes");
       requestAnimationFrame(() => subjectInputRef.current?.focus());
     }
   }, [visible, focusCommitSignal]);
@@ -359,12 +482,141 @@ export function GitPanel({
     }
   };
 
-  const fullCommitMessage = useMemo(() => {
-    const sub = commitSubject.trim();
-    const body = commitBody.trim();
-    if (!sub) return "";
-    return body ? `${sub}\n\n${body}` : sub;
-  }, [commitSubject, commitBody]);
+  const fileTree = useMemo(() => buildGitFileTree(files), [files]);
+
+  const toggleDirChecked = (paths: string[]) => {
+    const allChecked = paths.every((p) => !excludedPaths.has(p));
+    setExcludedPaths((prev) => {
+      const next = new Set(prev);
+      for (const p of paths) {
+        if (allChecked) next.add(p);
+        else next.delete(p);
+      }
+      return next;
+    });
+  };
+
+  const toggleDirCollapsed = (dirId: string) => {
+    setCollapsedTreeDirs((prev) => {
+      const next = new Set(prev);
+      if (next.has(dirId)) next.delete(dirId);
+      else next.add(dirId);
+      return next;
+    });
+  };
+
+  const renderTreeNodes = (nodes: GitTreeNode[], depth: number): React.ReactNode =>
+    nodes.map((node) => {
+      if (node.kind === "dir") {
+        const collapsed = collapsedTreeDirs.has(node.id);
+        const checkedCount = node.filePaths.filter((p) => !excludedPaths.has(p)).length;
+        const dirAllChecked = checkedCount === node.filePaths.length && node.filePaths.length > 0;
+        const dirPartial = checkedCount > 0 && checkedCount < node.filePaths.length;
+        return (
+          <div key={node.id} className="git-tree-branch">
+            <div
+              className="git-tree-dir"
+              style={{ paddingLeft: `${6 + depth * 14}px` }}
+            >
+              <button
+                type="button"
+                className="git-tree-chevron"
+                aria-label={collapsed ? t("展开目录") : t("折叠目录")}
+                onClick={() => toggleDirCollapsed(node.id)}
+              >
+                {collapsed ? <ChevronRightIcon size={11} /> : <ChevronDownIcon size={11} />}
+              </button>
+              <input
+                type="checkbox"
+                checked={dirAllChecked}
+                ref={(el) => {
+                  if (el) el.indeterminate = dirPartial;
+                }}
+                aria-label={node.name}
+                onChange={() => toggleDirChecked(node.filePaths)}
+              />
+              <button
+                type="button"
+                className="git-tree-dir-btn"
+                title={node.id}
+                onClick={() => toggleDirCollapsed(node.id)}
+              >
+                <FolderIcon size={13} className="git-tree-folder-icon" />
+                <span>{node.name}</span>
+              </button>
+            </div>
+            {!collapsed && renderTreeNodes(node.children, depth + 1)}
+          </div>
+        );
+      }
+
+      const { file } = node;
+      const checked = !excludedPaths.has(file.path);
+      const extVisual = matchFileExtColor(file.path);
+      const isNew = file.untracked || file.code.includes("?") || file.code.includes("A");
+      const isDel = file.code.includes("D");
+      return (
+        <div
+          key={file.path}
+          role="listitem"
+          className={`git-file-row ${checked ? "is-checked" : ""}`}
+          style={{ paddingLeft: `${20 + depth * 14}px` }}
+        >
+          <input
+            type="checkbox"
+            checked={checked}
+            aria-label={file.path}
+            onChange={() => toggleFile(file.path)}
+          />
+          <span
+            className="git-ext-dot"
+            style={{
+              color: extVisual?.color ?? "var(--text-tertiary)",
+              borderColor: extVisual ? `${extVisual.color}44` : "var(--border-l1)",
+            }}
+            aria-hidden="true"
+          >
+            {(extVisual?.label || file.code).slice(0, 2).toUpperCase()}
+          </span>
+          <button
+            type="button"
+            className={`git-file-name ${isDel ? "is-deleted" : ""}`}
+            title={file.path}
+            onClick={() =>
+              setSection(file.staged && !file.unstaged ? "staged" : "unstaged")
+            }
+          >
+            {node.name}
+          </button>
+          {isNew && <span className="git-new-tag">{t("新")}</span>}
+          {(file.added > 0 || file.removed > 0) && (
+            <span className="git-file-counts">
+              {file.added > 0 && (
+                <span className="git-stat-add">+{file.added}</span>
+              )}
+              {file.removed > 0 && (
+                <span className="git-stat-del">-{file.removed}</span>
+              )}
+            </span>
+          )}
+          <button
+            type="button"
+            className="git-file-discard"
+            title={t("撤销此文件更改")}
+            aria-label={t("撤销此文件更改")}
+            disabled={committing || discarding}
+            onClick={() => void runDiscard([file.path])}
+          >
+            <TrashIcon size={12} />
+          </button>
+        </div>
+      );
+    });
+
+  const fullCommitMessage = useMemo(
+    () => commitMessage.trim(),
+    [commitMessage],
+  );
 
   const canPushOnly = Boolean(data?.hasRemote && ((data?.ahead ?? 0) > 0 || !data?.hasUpstream));
   const canExecute = useMemo(() => {
@@ -398,14 +650,7 @@ export function GitPanel({
         paths,
       });
       const normalized = res.message.replace(/\r\n/g, "\n").trim();
-      const nl = normalized.indexOf("\n");
-      if (nl < 0) {
-        setCommitSubject(normalized);
-        setCommitBody("");
-      } else {
-        setCommitSubject(normalized.slice(0, nl).trim());
-        setCommitBody(normalized.slice(nl + 1).replace(/^\n+/, ""));
-      }
+      setCommitMessage(normalized);
       onNotify?.(t("已由 {p0} 起草提交信息", { p0: res.agent }), "success");
       requestAnimationFrame(() => subjectInputRef.current?.focus());
     } catch (failure) {
@@ -459,10 +704,10 @@ export function GitPanel({
         });
         setData(res.changes);
         if (action !== "push") {
-          setCommitSubject("");
-          setCommitBody("");
+          setCommitMessage("");
           setExcludedPaths(new Set());
         }
+        setRefresh((n) => n + 1);
         onNotify?.(res.summary, "success");
         onGitMutated?.();
       } catch (failure) {
@@ -542,6 +787,9 @@ export function GitPanel({
 
   const repos = data?.repos ?? [];
   const hasMultiRepos = repos.length > 1;
+  const aheadCount = data?.ahead ?? 0;
+  const behindCount = data?.behind ?? 0;
+  const showQuickPush = Boolean(data?.hasRemote && aheadCount > 0);
   const actionLabel =
     commitAction === "commit_and_push"
       ? t("提交并推送")
@@ -551,146 +799,264 @@ export function GitPanel({
 
   return (
     <aside
-      className={`git-panel ${layout === "split" && isDiffSection ? "is-split" : ""} ${
-        wordWrap ? "is-wrap" : ""
-      }`}
+      className={`git-panel ${
+        mainTab === "changes" && layout === "split" && isDiffSection
+          ? "is-split"
+          : ""
+      } ${wordWrap ? "is-wrap" : ""}`}
       aria-label={t("Git 变更")}
     >
-      <header>
-        <div className="git-heading">
-          <GitBranchIcon size={14} />
-          <strong>{t("Git")}</strong>
-          {!hasMultiRepos && (
-            <small title={workspaceName}>{workspaceName}</small>
-          )}
-        </div>
-        <div className="actions">
-          {isDiffSection && (
-            <>
+      {/* Kettu 风格两行头部：第一行 仓库/分支融合胶囊 + 推送按钮 + 操作；第二行 更改/历史/PR 分段标签 + 上下文工具 */}
+      <div className="git-kettu-head">
+        <div className="git-repo-bar">
+          <div className="git-place-group">
+            <div className="git-place-repo">
+              {hasMultiRepos ? (
+                <select
+                  className="git-repo-select"
+                  aria-label={t("选择 Git 仓库")}
+                  value={activeRepo}
+                  onChange={(e) => {
+                    const nextRepo = e.target.value;
+                    setActiveRepo(nextRepo);
+                    setExcludedPaths(new Set());
+                    setCommitError("");
+                    setPrSnapshot(null);
+                    onRepoChange?.(nextRepo);
+                  }}
+                >
+                  {repos.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.name}
+                      {r.changedCount > 0 ? ` (${r.changedCount})` : ""}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <span className="git-repo-chip" title={workspaceName}>
+                  {repos[0]?.name || workspaceName}
+                </span>
+              )}
+              {files.length > 0 && (
+                <span
+                  className="git-dirty-dot"
+                  title={t("{p0} 个未提交更改", { p0: files.length })}
+                />
+              )}
+            </div>
+            <span className="git-branch-pill" title={data?.branch || "HEAD"}>
+              <GitBranchIcon size={12} />
+              <span>{data?.branch || "—"}</span>
+              {behindCount > 0 && (
+                <em
+                  className="git-sync-badge is-behind"
+                  title={t("落后远程提交数")}
+                >
+                  ↓{behindCount}
+                </em>
+              )}
+            </span>
+          </div>
+
+          <div className="git-head-actions">
+            {showQuickPush && (
               <button
                 type="button"
-                className={`icon-btn ${layout === "split" ? "is-active" : ""}`}
-                title={
-                  layout === "split"
-                    ? t("切换为统一单栏 Diff")
-                    : t("切换为双栏对比 Diff")
-                }
-                aria-label={t("切换 Diff 布局")}
-                onClick={onToggleLayout}
+                className="git-quick-push-btn"
+                disabled={committing || discarding || pending}
+                title={t("推送 {p0} 个本地提交到远程", { p0: aheadCount })}
+                onClick={() => void runCommit("push")}
               >
-                <SplitColumnsIcon size={14} />
+                <ArrowUpIcon size={12} />
+                <span>
+                  {committing ? t("推送中…") : `${t("推送")} ${aheadCount}`}
+                </span>
               </button>
-              <button
-                type="button"
-                className={`git-mini-toggle ${wordWrap ? "is-active" : ""}`}
-                title={t("切换长行自动折行")}
-                onClick={onToggleWrap}
-              >
-                {t("折行")}
-              </button>
-            </>
-          )}
-          {content && (
+            )}
             <button
               type="button"
               className="icon-btn"
-              title={t("复制当前变更文本")}
-              aria-label={t("复制变更内容")}
-              onClick={() => void copyContent()}
+              title={t("刷新")}
+              aria-label={t("刷新 Git")}
+              disabled={pending}
+              onClick={() => setRefresh((n) => n + 1)}
             >
-              <CopyIcon size={13} />
+              <RefreshIcon size={14} />
             </button>
-          )}
-          <button
-            type="button"
-            className="icon-btn"
-            title={t("刷新")}
-            aria-label={t("刷新 Git 变更")}
-            disabled={pending}
-            onClick={() => setRefresh((n) => n + 1)}
-          >
-            <RefreshIcon size={14} />
-          </button>
-          <button
-            type="button"
-            className="icon-btn"
-            title={t("关闭")}
-            aria-label={t("关闭 Git 变更面板")}
-            onClick={close}
-          >
-            <CloseIcon size={14} />
-          </button>
-        </div>
-      </header>
-
-      {/* 仓库与分支栏（对照 Kettu 右侧 Git 面板头部） */}
-      <div className="git-repo-bar">
-        {hasMultiRepos ? (
-          <select
-            className="git-repo-select"
-            aria-label={t("选择 Git 仓库")}
-            value={activeRepo}
-            onChange={(e) => {
-              const nextRepo = e.target.value;
-              setActiveRepo(nextRepo);
-              setExcludedPaths(new Set());
-              setCommitError("");
-              onRepoChange?.(nextRepo);
-            }}
-          >
-            {repos.map((r) => (
-              <option key={r.id} value={r.id}>
-                {r.name}
-                {r.changedCount > 0 ? ` (${r.changedCount})` : ""}
-              </option>
-            ))}
-          </select>
-        ) : (
-          <span className="git-repo-chip" title={workspaceName}>
-            {repos[0]?.name || workspaceName}
-          </span>
-        )}
-        <span className="git-branch-pill" title={data?.branch || "HEAD"}>
-          <GitBranchIcon size={12} />
-          <span>{data?.branch || "—"}</span>
-          {(data?.ahead ?? 0) > 0 && (
-            <em className="git-sync-badge" title={t("领先远程提交数")}>
-              ↑{data?.ahead}
-            </em>
-          )}
-          {(data?.behind ?? 0) > 0 && (
-            <em className="git-sync-badge is-behind" title={t("落后远程提交数")}>
-              ↓{data?.behind}
-            </em>
-          )}
-        </span>
-      </div>
-
-      <div className="git-subbar">
-        <nav className="segmented-group" aria-label={t("变更类型")}>
-          {sections.map((tab) => (
             <button
               type="button"
-              key={tab.id}
-              aria-pressed={section === tab.id}
-              className={`segmented-btn ${section === tab.id ? "chosen" : ""}`}
-              onClick={() => setSection(tab.id)}
+              className="icon-btn"
+              title={t("关闭")}
+              aria-label={t("关闭 Git 面板")}
+              onClick={close}
             >
-              {t(tab.label)}
-              {tab.id === "status" && files.length > 0 ? ` (${files.length})` : ""}
+              <CloseIcon size={14} />
             </button>
-          ))}
-        </nav>
-        {diffStats && (
-          <div className="git-stats" aria-label={t("增删行数统计")}>
-            <span className="git-stat-add">+{diffStats.added}</span>
-            <span className="git-stat-del">-{diffStats.removed}</span>
           </div>
-        )}
+        </div>
+
+        <div className="git-views-bar">
+          <nav className="segmented-group git-main-tabs" aria-label={t("Git 视图")}>
+            {mainTabs.map((tab) => (
+              <button
+                type="button"
+                key={tab.id}
+                aria-pressed={mainTab === tab.id}
+                className={`segmented-btn ${mainTab === tab.id ? "chosen" : ""}`}
+                onClick={() => setMainTab(tab.id)}
+              >
+                {t(tab.label)}
+                {tab.id === "changes" && files.length > 0 && (
+                  <span className="git-tab-count">{files.length}</span>
+                )}
+                {tab.id === "pr" && prSnapshot?.currentPr && (
+                  <span
+                    className={`git-tab-dot is-${prSnapshot.currentPr.state}`}
+                    aria-hidden="true"
+                  />
+                )}
+              </button>
+            ))}
+          </nav>
+
+          <div className="git-views-tools">
+            {mainTab === "history" && (
+              <>
+                <select
+                  className="git-scope-select"
+                  aria-label={t("历史范围")}
+                  value={historyScope}
+                  onChange={(e) =>
+                    setHistoryScope(e.target.value as "branch" | "all")
+                  }
+                >
+                  <option value="branch">{t("此分支")}</option>
+                  <option value="all">{t("所有分支")}</option>
+                </select>
+                <button
+                  type="button"
+                  className={`icon-btn ${historySearchOpen ? "is-active" : ""}`}
+                  title={t("搜索提交历史")}
+                  aria-label={t("搜索提交历史")}
+                  onClick={() => setHistorySearchOpen((v) => !v)}
+                >
+                  <SearchIcon size={14} />
+                </button>
+              </>
+            )}
+
+            {mainTab === "pr" && prSnapshot?.currentPr?.url && (
+              <button
+                type="button"
+                className="icon-btn"
+                title={t("在 GitHub 中打开")}
+                aria-label={t("在 GitHub 中打开")}
+                onClick={() =>
+                  window.open(
+                    prSnapshot.currentPr!.url,
+                    "_blank",
+                    "noopener,noreferrer",
+                  )
+                }
+              >
+                <ExternalWindowIcon size={14} />
+              </button>
+            )}
+
+            {mainTab === "changes" && diffStats && (
+              <div className="git-stats" aria-label={t("增删行数统计")}>
+                <span className="git-stat-add">+{diffStats.added}</span>
+                <span className="git-stat-del">-{diffStats.removed}</span>
+              </div>
+            )}
+          </div>
+        </div>
       </div>
 
+      {/* 「更改」页签二级切换条（文件 / 未暂存 / 已暂存 + Diff 工具） */}
+      {mainTab === "changes" && (
+        <div className="git-subbar">
+          <nav className="segmented-group is-compact" aria-label={t("变更类型")}>
+            {sections.map((tab) => (
+              <button
+                type="button"
+                key={tab.id}
+                aria-pressed={section === tab.id}
+                className={`segmented-btn ${section === tab.id ? "chosen" : ""}`}
+                onClick={() => setSection(tab.id)}
+              >
+                {t(tab.label)}
+              </button>
+            ))}
+          </nav>
+          <div className="git-subbar-actions">
+            {isDiffSection && (
+              <>
+                <button
+                  type="button"
+                  className={`icon-btn ${layout === "split" ? "is-active" : ""}`}
+                  title={
+                    layout === "split"
+                      ? t("切换为统一单栏 Diff")
+                      : t("切换为双栏对比 Diff")
+                  }
+                  aria-label={t("切换 Diff 布局")}
+                  onClick={onToggleLayout}
+                >
+                  <SplitColumnsIcon size={13} />
+                </button>
+                <button
+                  type="button"
+                  className={`git-mini-toggle ${wordWrap ? "is-active" : ""}`}
+                  title={t("切换长行自动折行")}
+                  onClick={onToggleWrap}
+                >
+                  {t("折行")}
+                </button>
+              </>
+            )}
+            {content && (
+              <button
+                type="button"
+                className="icon-btn"
+                title={t("复制当前变更文本")}
+                aria-label={t("复制变更内容")}
+                onClick={() => void copyContent()}
+              >
+                <CopyIcon size={12} />
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       <div className="git-panel-body">
-        {pending ? (
+        {mainTab === "history" ? (
+          <GitHistoryView
+            workspace={workspace}
+            repo={activeRepo || "."}
+            scope={historyScope}
+            searchOpen={historySearchOpen}
+            refreshSignal={refresh}
+            uncommittedCount={files.length}
+            load={load}
+            onOpenChanges={() => setMainTab("changes")}
+            onCopied={onCopied}
+          />
+        ) : mainTab === "pr" ? (
+          <GitPrView
+            workspace={workspace}
+            repo={activeRepo || "."}
+            refreshSignal={refresh}
+            load={load}
+            onNotify={onNotify}
+            onPrLoaded={setPrSnapshot}
+            onGitMutated={() => {
+              setRefresh((n) => n + 1);
+              onGitMutated?.();
+            }}
+          />
+        ) : pending ? (
           <p className="muted git-empty-state" role="status">
             {t("正在读取 Git 变更…")}
           </p>
@@ -701,60 +1067,7 @@ export function GitPanel({
         ) : section === "status" ? (
           files.length > 0 ? (
             <div className="git-file-list" role="list" aria-label={t("改动文件列表")}>
-              {files.map((file) => {
-                const checked = !excludedPaths.has(file.path);
-                return (
-                  <div
-                    key={file.path}
-                    role="listitem"
-                    className={`git-file-row ${checked ? "is-checked" : ""}`}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      aria-label={file.path}
-                      onChange={() => toggleFile(file.path)}
-                    />
-                    <span className={`git-file-code ${statusBadgeTone(file.code)}`}>
-                      {file.code}
-                    </span>
-                    <button
-                      type="button"
-                      className="git-file-name"
-                      style={
-                        matchFileExtColor(file.path)
-                          ? { color: matchFileExtColor(file.path)!.color }
-                          : undefined
-                      }
-                      title={file.path}
-                      onClick={() =>
-                        setSection(file.staged && !file.unstaged ? "staged" : "unstaged")
-                      }
-                    >
-                      {file.path}
-                    </button>
-                    {(file.added > 0 || file.removed > 0) && (
-                      <span className="git-file-counts">
-                        {file.added > 0 && (
-                          <span className="git-stat-add">+{file.added}</span>
-                        )}
-                        {file.removed > 0 && (
-                          <span className="git-stat-del">-{file.removed}</span>
-                        )}
-                      </span>
-                    )}
-                    <button
-                      type="button"
-                      className="git-file-discard"
-                      title={t("撤销此文件更改")}
-                      disabled={committing || discarding}
-                      onClick={() => void runDiscard([file.path])}
-                    >
-                      ↺
-                    </button>
-                  </div>
-                );
-              })}
+              {renderTreeNodes(fileTree, 0)}
             </div>
           ) : (
             <p className="muted git-empty-state">{t("没有更改")}</p>
@@ -842,55 +1155,61 @@ export function GitPanel({
         )}
       </div>
 
-      {/* 底部提交栏（对照 Kettu CommitBox） */}
-      {!error && (
+      {/* 底部提交栏（仅在「更改」页签显示） */}
+      {mainTab === "changes" && !error && (
         <div className="git-commit-box">
           <div className="git-commit-well">
-            <div className="git-commit-subject-row">
-              <input
-                ref={subjectInputRef}
-                type="text"
-                className="git-commit-subject"
-                placeholder={
-                  drafting
-                    ? t("正在起草提交信息...")
-                    : t("提交说明（必填，⌘↵ 提交）")
-                }
-                value={drafting ? "" : commitSubject}
-                readOnly={drafting}
-                disabled={committing || discarding}
-                onChange={(e) => {
-                  setCommitSubject(e.target.value);
-                  if (commitError) setCommitError("");
-                }}
-                onKeyDown={handleCommitKeyDown}
-              />
-              <button
-                type="button"
-                className={`git-commit-draft-btn ${drafting ? "is-drafting" : ""}`}
-                title={t("使用 AI 自动起草提交信息（可在 设置 → 代码变更 Diff 指定 Agent）")}
-                aria-label={t("AI 自动起草提交信息")}
-                disabled={
-                  drafting ||
-                  committing ||
-                  discarding ||
-                  selectedFiles.length === 0
-                }
-                onClick={() => void runDraftMessage()}
-              >
-                {drafting ? "…" : "✨"}
-              </button>
-            </div>
             <textarea
-              className="git-commit-body"
-              rows={2}
-              placeholder={drafting ? undefined : t("详细描述（可选）")}
-              value={drafting ? "" : commitBody}
+              ref={subjectInputRef}
+              className="git-commit-input"
+              rows={3}
+              placeholder={
+                drafting
+                  ? t("正在起草提交信息…")
+                  : t("提交信息（⌘↵ 提交）")
+              }
+              value={drafting ? "" : commitMessage}
               readOnly={drafting}
               disabled={committing || discarding}
-              onChange={(e) => setCommitBody(e.target.value)}
+              onChange={(e) => {
+                setCommitMessage(e.target.value);
+                if (commitError) setCommitError("");
+              }}
               onKeyDown={handleCommitKeyDown}
             />
+            <button
+              type="button"
+              className={`git-commit-draft-btn ${drafting ? "is-drafting" : ""}`}
+              title={t("使用 AI 自动起草提交信息（可在 设置 → 代码变更 Diff 指定 Agent）")}
+              aria-label={t("AI 起草")}
+              disabled={
+                drafting ||
+                committing ||
+                discarding ||
+                selectedFiles.length === 0
+              }
+              onClick={() => void runDraftMessage()}
+            >
+              <svg
+                className="git-draft-sparkle"
+                width="12"
+                height="12"
+                viewBox="0 0 16 16"
+                fill="none"
+                aria-hidden="true"
+              >
+                <path
+                  d="M6.8 1.6L8.05 5.15L11.6 6.4L8.05 7.65L6.8 11.2L5.55 7.65L2 6.4L5.55 5.15L6.8 1.6Z"
+                  fill="currentColor"
+                />
+                <path
+                  d="M12.2 9.4L12.85 11.15L14.6 11.8L12.85 12.45L12.2 14.2L11.55 12.45L9.8 11.8L11.55 11.15L12.2 9.4Z"
+                  fill="currentColor"
+                  opacity="0.78"
+                />
+              </svg>
+              <span>{drafting ? t("起草中…") : t("AI 起草")}</span>
+            </button>
           </div>
 
           {commitError && (

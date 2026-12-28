@@ -434,6 +434,7 @@ const DEFAULT_PRICING_BY_AGENT: Partial<Record<AgentId, ModelPricing>> = {
   pi: { inputPerM: 3.0, cachedPerM: 0.3, outputPerM: 15, contextWindow: 200_000 },
   omp: { inputPerM: 2.5, cachedPerM: 0.25, outputPerM: 10, contextWindow: 200_000 },
   hermes: { inputPerM: 3.0, cachedPerM: 0.3, outputPerM: 15, contextWindow: 200_000 },
+  antigravity: { inputPerM: 1.25, cachedPerM: 0.31, outputPerM: 10, contextWindow: 512_000 },
   gemini: { inputPerM: 1.25, cachedPerM: 0.31, outputPerM: 10, contextWindow: 1_000_000 },
   qoder: { inputPerM: 2.0, cachedPerM: 0.2, outputPerM: 8, contextWindow: 200_000 },
   kimi: { inputPerM: 0.6, cachedPerM: 0.15, outputPerM: 2.5, contextWindow: 256_000 },
@@ -467,7 +468,27 @@ export function resolveModelPricing(
   if (m.includes("gpt-5")) {
     return { inputPerM: 2.5, cachedPerM: 0.25, outputPerM: 10, contextWindow: 272_000 };
   }
-  return DEFAULT_PRICING_BY_AGENT[agent];
+  if (
+    m.includes("neon") ||
+    m.includes("helium") ||
+    m.includes("carbon") ||
+    m.includes("hydrogen") ||
+    m.includes("argon") ||
+    m.includes("orchestrator")
+  ) {
+    return { inputPerM: 1.25, cachedPerM: 0.31, outputPerM: 10, contextWindow: 512_000 };
+  }
+  if (m.includes("gemini")) {
+    return { inputPerM: 1.25, cachedPerM: 0.31, outputPerM: 10, contextWindow: 1_000_000 };
+  }
+  return (
+    DEFAULT_PRICING_BY_AGENT[agent] ?? {
+      inputPerM: 2.5,
+      cachedPerM: 0.25,
+      outputPerM: 10,
+      contextWindow: 200_000,
+    }
+  );
 }
 
 export function estimateCostUsd(
