@@ -42,7 +42,9 @@ import {
   reasoningEffort,
   agentsFor,
   isCustomAgent,
+  stepStateInRun,
   workflowProgressStats,
+  workflowStepPrefix,
   type AgentId,
   type AgentInfo,
   type Approval,
@@ -76,10 +78,14 @@ import {
 } from "@codexhud/contracts";
 import "./style.css";
 import {
+  HumanStepIcon,
+  WorkflowCanvasView,
   WorkflowComposerCap,
   WorkflowEditorModal,
+  WorkflowInspectorPanel,
   WorkflowLaunchPanel,
-  WorkflowWorkbench,
+  WorkflowProgressRing,
+  type WorkflowInspectorTab,
   type WorkflowLaunchSelection,
 } from "./components/WorkflowPanels";
 import { GitPanel } from "./git-panel";
@@ -2531,7 +2537,9 @@ function WorkspaceApp() {
   const [collapsedDirs, setCollapsedDirs] = useState<Record<string, boolean>>(
     {},
   );
-  const [rightPanel, setRightPanel] = useState<"files" | "git" | "game" | "preview">();
+  const [rightPanel, setRightPanel] = useState<
+    "files" | "git" | "game" | "preview" | "workflow"
+  >();
   const [previewAttachment, setPreviewAttachment] = useState<PreviewAttachmentInput>();
   const [gitSelectedRepo, setGitSelectedRepo] = useState<string>(".");
   const [gitFocusCommitSignal, setGitFocusCommitSignal] = useState(0);
@@ -2542,6 +2550,7 @@ function WorkspaceApp() {
   const showFiles = rightPanel === "files";
   const showGameSim = rightPanel === "game";
   const showPreview = rightPanel === "preview";
+  const showWorkflowInspector = rightPanel === "workflow";
   const openAttachmentPreview = useCallback(
     (att: PreviewAttachmentInput) => {
       setPreviewAttachment(att);
@@ -2618,6 +2627,10 @@ function WorkspaceApp() {
     undefined,
   );
   const [selectedWorkflowStepId, setSelectedWorkflowStepId] = useState<string>("");
+  const [optimisticWorkflow, setOptimisticWorkflow] = useState<WorkflowRun | null>(null);
+  const [workflowInspectorTab, setWorkflowInspectorTab] =
+    useState<WorkflowInspectorTab>("step");
+  const [expandedWorkflows, setExpandedWorkflows] = useState<Record<string, boolean>>({});
   const [editingWorkflow, setEditingWorkflow] = useState<
     WorkflowDefinition | null | undefined
   >(undefined);
@@ -3293,11 +3306,23 @@ function WorkspaceApp() {
     }
   }, [active?.id, active?.status, lastAssistantMsg?.id, lastAssistantMsg?.text]);
 
-  const activeWorkflow = useMemo(
-    () => (state.workflows ?? []).find((w) => w.id === selectedWorkflowId),
-    [state.workflows, selectedWorkflowId],
-  );
+  const activeWorkflow = useMemo(() => {
+    if (!selectedWorkflowId) return undefined;
+    const fromState = (state.workflows ?? []).find((w) => w.id === selectedWorkflowId);
+    if (fromState) return fromState;
+    if (optimisticWorkflow?.id === selectedWorkflowId) return optimisticWorkflow;
+    return undefined;
+  }, [state.workflows, selectedWorkflowId, optimisticWorkflow]);
   const workflowTemplates = state.workflowTemplates ?? [];
+
+  useEffect(() => {
+    if (
+      optimisticWorkflow &&
+      (state.workflows ?? []).some((w) => w.id === optimisticWorkflow.id)
+    ) {
+      setOptimisticWorkflow(null);
+    }
+  }, [state.workflows, optimisticWorkflow]);
 
   // 当查看工作流某个步骤时，自动把 selected 同步到该步的 sessionId 以便复用宿主 state 实时拉取该步对话流
   useEffect(() => {
@@ -3331,6 +3356,7 @@ function WorkspaceApp() {
 
   const display = useCallback((id: string, g?: Group) => {
     setSelectedWorkflowId(undefined);
+    setRightPanel((cur) => (cur === "workflow" ? undefined : cur));
     setSelected(id);
     setGroup(g);
     setStreamScope("room");
@@ -3340,28 +3366,38 @@ function WorkspaceApp() {
     setError("");
   }, []);
 
-  const openWorkflowRun = useCallback((run: WorkflowRun) => {
-    setWorkspace(run.workspace);
-    setSelectedWorkflowId(run.id);
-    const focusStep =
-      run.needs[0]?.stepId ??
-      run.activeStepIds[0] ??
-      run.workflow.steps[0]?.id ??
-      "";
-    setSelectedWorkflowStepId(focusStep);
-    const round = focusStep ? latestRoundForStep(run, focusStep) : undefined;
-    setSelected(round?.sessionId);
-    setGroup(undefined);
-    setView("chat");
-    setNewGroup(false);
-    setHistory(undefined);
-    setError("");
-  }, []);
+  const openWorkflowRun = useCallback(
+    (run: WorkflowRun, focusStepId?: string, openTab: WorkflowInspectorTab = "step") => {
+      setWorkspace(run.workspace);
+      setCollapsedDirs((prev) => ({ ...prev, [run.workspace]: false }));
+      setExpandedWorkflows((prev) => ({ ...prev, [run.id]: true }));
+      setSelectedWorkflowId(run.id);
+      const focusStep =
+        focusStepId ??
+        run.needs[0]?.stepId ??
+        run.activeStepIds[0] ??
+        run.workflow.steps[0]?.id ??
+        "";
+      setSelectedWorkflowStepId(focusStep);
+      const round = focusStep ? latestRoundForStep(run, focusStep) : undefined;
+      setSelected(round?.sessionId);
+      setGroup(undefined);
+      setView("chat");
+      setNewGroup(false);
+      setHistory(undefined);
+      setWorkflowInspectorTab(openTab);
+      setRightPanel("workflow");
+      if (rightPanelWidth < 400) setRightPanelWidth(440);
+      setError("");
+    },
+    [rightPanelWidth, setRightPanelWidth],
+  );
 
   /** 进入全新聊天窗口（Hero 态），无需先落盘空会话即可直接开聊 */
   const startFreshChat = useCallback((targetWorkspace?: string, mode?: "chat" | "workflow") => {
     if (targetWorkspace) setWorkspace(targetWorkspace);
     setSelectedWorkflowId(undefined);
+    setRightPanel((cur) => (cur === "workflow" ? undefined : cur));
     setSelected(undefined);
     setGroup(undefined);
     setStreamScope("room");
@@ -4381,6 +4417,7 @@ function WorkspaceApp() {
             updateDraft("");
             setPendingAttachments([]);
           }
+          setOptimisticWorkflow(started.run);
           openWorkflowRun(started.run);
           refreshState();
           return true;
@@ -4667,6 +4704,128 @@ function WorkspaceApp() {
       !s.archived &&
       (s.status === "running" || s.status === "waiting"),
   );
+
+  function renderSidebarWorkflowRow(wf: WorkflowRun, layout: "tree" | "flat") {
+    const stats = workflowProgressStats(wf);
+    const isSelectedWf = wf.id === selectedWorkflowId;
+    const isExpanded = Boolean(expandedWorkflows[wf.id]);
+    const workspaceName =
+      layout === "flat"
+        ? state.workspaces.find((w) => w.id === wf.workspace)?.name
+        : undefined;
+    // 展示已执行/已激活/待处理的步骤子会话（对照 Kettu 左侧项目树展开子步骤）
+    const startedSteps = wf.workflow.steps
+      .map((step, index) => ({
+        step,
+        index,
+        round: latestRoundForStep(wf, step.id),
+        state: stepStateInRun(wf, step.id),
+      }))
+      .filter((item) => item.round || item.state !== "pending");
+
+    return (
+      <div className="wf-sidebar-group" key={`wf:${wf.id}`}>
+        <div className="sidebar-entry-row wf-sidebar-parent-row">
+          <button
+            type="button"
+            className="wf-sidebar-chevron-btn"
+            aria-label={isExpanded ? t("折叠工作流步骤") : t("展开工作流步骤")}
+            aria-expanded={isExpanded}
+            onClick={(e) => {
+              e.stopPropagation();
+              setExpandedWorkflows((prev) => ({ ...prev, [wf.id]: !prev[wf.id] }));
+            }}
+          >
+            <ChevronRightIcon
+              size={11}
+              className={`ws-chevron ${isExpanded ? "is-open" : ""}`}
+            />
+          </button>
+          <button
+            type="button"
+            title={`${wf.title} · ${wf.workflow.name}`}
+            className={`side-item wf-sidebar-parent-btn ${layout === "tree" ? "tree-item" : ""} ${isSelectedWf ? "selected" : ""}`}
+            onClick={() => openWorkflowRun(wf)}
+          >
+            <WorkflowProgressRing run={wf} size={14} />
+            <span className="working-item-copy">
+              <span className="side-item-label">{wf.title}</span>
+              {workspaceName && <small>{workspaceName}</small>}
+            </span>
+            <span className="wf-sidebar-count">
+              {stats.done}/{stats.total}
+            </span>
+            {(wf.status === "needs_you" || wf.status === "failed") && (
+              <span className={`wf-sidebar-alert is-${wf.status}`} aria-hidden="true">
+                △
+              </span>
+            )}
+            {wf.status === "running" && (
+              <i className="status running" aria-hidden="true" />
+            )}
+          </button>
+        </div>
+
+        {isExpanded && (
+          <div className="wf-sidebar-steps">
+            {startedSteps.length === 0 ? (
+              <span className="wf-sidebar-steps-empty">{t("等待首个步骤启动…")}</span>
+            ) : (
+              startedSteps.map(({ step, index, round, state: st }) => {
+                const isStepSelected =
+                  isSelectedWf && selectedWorkflowStepId === step.id;
+                const pick = round?.agent
+                  ? { agent: round.agent }
+                  : wf.stepPicks[step.id] ?? wf.defaultPick;
+                const stepSession = round?.sessionId
+                  ? state.sessions.find((s) => s.id === round.sessionId)
+                  : undefined;
+                const subtitle =
+                  stepSession?.lastReply ||
+                  round?.note ||
+                  (st === "running" ? t("进行中…") : "");
+                return (
+                  <button
+                    key={`${wf.id}:${step.id}`}
+                    type="button"
+                    title={`${workflowStepPrefix(step, index)} ${step.name}`}
+                    className={`side-item wf-sidebar-step-item ${isStepSelected ? "selected" : ""}`}
+                    onClick={() => openWorkflowRun(wf, step.id, "step")}
+                  >
+                    <span className="wf-sidebar-step-icon">
+                      {step.mode === "input" ? (
+                        <HumanStepIcon size={12} />
+                      ) : pick ? (
+                        <Mark id={pick.agent} />
+                      ) : (
+                        <GitBranchIcon size={12} />
+                      )}
+                    </span>
+                    <span className="wf-sidebar-step-copy">
+                      <span className="wf-sidebar-step-title">
+                        {workflowStepPrefix(step, index)} {step.name}
+                      </span>
+                      {subtitle ? (
+                        <small className="wf-sidebar-step-sub">{subtitle}</small>
+                      ) : null}
+                    </span>
+                    {(st === "needs_you" || st === "failed") && (
+                      <span className={`wf-sidebar-alert is-${st}`} aria-hidden="true">
+                        △
+                      </span>
+                    )}
+                    {st === "running" && (
+                      <i className="status running" aria-hidden="true" />
+                    )}
+                  </button>
+                );
+              })
+            )}
+          </div>
+        )}
+      </div>
+    );
+  }
 
   function renderSidebarRow(
     item: Session | Group,
@@ -5638,99 +5797,11 @@ function WorkspaceApp() {
 
         {!showArchived && prefs.sidebarWorkingShelf && workingSessions.length > 0 && (
           <div className="working-shelf">
-            {!showArchived && listedWorkflows.length > 0 && (
-          <div className="working-shelf wf-sidebar-shelf">
             <div className="side-title">
-              <span>{t("工作流 ·")} {listedWorkflows.length}</span>
-            </div>
-            <div className="working-shelf-list">
-              {listedWorkflows.map((wf) => {
-                const stats = workflowProgressStats(wf);
-                const isSelectedWf = wf.id === selectedWorkflowId;
-                return (
-                  <div className="sidebar-entry-row" key={wf.id}>
-                    <button
-                      type="button"
-                      title={`${wf.title} · ${wf.workflow.name}`}
-                      className={`side-item working-item ${isSelectedWf ? "selected" : ""}`}
-                      onClick={() => openWorkflowRun(wf)}
-                    >
-                      <GitBranchIcon size={13} className="side-item-icon" />
-                      <span className="working-item-copy">
-                        <span className="side-item-label">{wf.title}</span>
-                        <small>
-                          {wf.workflow.shortName || wf.workflow.name} · {stats.done}/{stats.total}
-                        </small>
-                      </span>
-                      <i
-                        className={`status ${
-                          wf.status === "running"
-                            ? "running"
-                            : wf.status === "needs_you"
-                              ? "waiting"
-                              : wf.status === "failed"
-                                ? "failed"
-                                : "idle"
-                        }`}
-                        aria-hidden="true"
-                      />
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        )}
-
-        <div className="side-title">
               <span>{t("进行中 ·")} {workingSessions.length}</span>
             </div>
             <div className="working-shelf-list">
               {workingSessions.map((session) => renderSidebarRow(session, "working"))}
-            </div>
-          </div>
-        )}
-
-        {!showArchived && listedWorkflows.length > 0 && (
-          <div className="working-shelf wf-sidebar-shelf">
-            <div className="side-title">
-              <span>{t("工作流 ·")} {listedWorkflows.length}</span>
-            </div>
-            <div className="working-shelf-list">
-              {listedWorkflows.map((wf) => {
-                const stats = workflowProgressStats(wf);
-                const isSelectedWf = wf.id === selectedWorkflowId;
-                return (
-                  <div className="sidebar-entry-row" key={wf.id}>
-                    <button
-                      type="button"
-                      title={`${wf.title} · ${wf.workflow.name}`}
-                      className={`side-item working-item ${isSelectedWf ? "selected" : ""}`}
-                      onClick={() => openWorkflowRun(wf)}
-                    >
-                      <GitBranchIcon size={13} className="side-item-icon" />
-                      <span className="working-item-copy">
-                        <span className="side-item-label">{wf.title}</span>
-                        <small>
-                          {wf.workflow.shortName || wf.workflow.name} · {stats.done}/{stats.total}
-                        </small>
-                      </span>
-                      <i
-                        className={`status ${
-                          wf.status === "running"
-                            ? "running"
-                            : wf.status === "needs_you"
-                              ? "waiting"
-                              : wf.status === "failed"
-                                ? "failed"
-                                : "idle"
-                        }`}
-                        aria-hidden="true"
-                      />
-                    </button>
-                  </div>
-                );
-              })}
             </div>
           </div>
         )}
@@ -5776,15 +5847,22 @@ function WorkspaceApp() {
               <span>{t("添加第一个项目目录")}</span>
             </button>
           )}
-          {(showArchived || search) && listedEntries.length === 0 && (
+          {(showArchived || search) && listedEntries.length === 0 && listedWorkflows.length === 0 && (
             <span className="ws-branch-none">{search ? t("没有匹配的会话") : t("暂无归档会话")}</span>
           )}
 
           {showArchived || prefs.sidebarGrouping === "flat"
-            ? flatEntries.map((entry) => renderSidebarRow(entry, "flat"))
+            ? (
+                <>
+                  {listedWorkflows.map((wf) => renderSidebarWorkflowRow(wf, "flat"))}
+                  {flatEntries.map((entry) => renderSidebarRow(entry, "flat"))}
+                </>
+              )
             : sortedWorkspaces.map((w) => {
                 const rows = listedEntries.filter((entry) => entry.workspace === w.id);
-                if (search && !rows.length) return null;
+                const wsWorkflows = listedWorkflows.filter((wf) => wf.workspace === w.id);
+                const totalItems = rows.length + wsWorkflows.length;
+                if (search && totalItems === 0) return null;
                 const isCollapsed = Boolean(collapsedDirs[w.id]) && !search;
                 const isSelectedWs = w.id === chosenWorkspace;
                 const entry: SidebarEntry = {
@@ -5820,7 +5898,7 @@ function WorkspaceApp() {
                           : <FolderIcon size={13} className="ws-folder-icon" />}
                         <span className="ws-name">{w.name}</span>
                         {w.pinned && <PinIcon className="sidebar-pin" size={12} />}
-                        {rows.length > 0 && <span className="ws-count">{rows.length}</span>}
+                        {totalItems > 0 && <span className="ws-count">{totalItems}</span>}
                       </button>
                       <button
                         type="button"
@@ -5836,8 +5914,9 @@ function WorkspaceApp() {
 
                     {!isCollapsed && (
                       <div className="ws-branch-children">
+                        {wsWorkflows.map((wf) => renderSidebarWorkflowRow(wf, "tree"))}
                         {rows.map((item) => renderSidebarRow(item, "tree"))}
-                        {!rows.length && <span className="ws-branch-none">{t("暂无会话")}</span>}
+                        {totalItems === 0 && <span className="ws-branch-none">{t("暂无会话")}</span>}
                       </div>
                     )}
                   </div>
@@ -6231,48 +6310,49 @@ function WorkspaceApp() {
                 </div>
               )}
 
-              {/* 工作流运行双栏工作台（Stage 2） */}
+              {/* 中央主区：纯粹展示工作流过程（流程图 / 时间线 + 底部重触发框）；专门步骤 Agent 对话在右侧独立面板 */}
               {activeWorkflow ? (
-                <WorkflowWorkbench
+                <WorkflowCanvasView
                   run={activeWorkflow}
                   selectedStepId={selectedWorkflowStepId}
-                  onSelectStep={(stepId) => {
+                  onSelectStep={(stepId, openInspector) => {
                     setSelectedWorkflowStepId(stepId);
                     const r = latestRoundForStep(activeWorkflow, stepId);
                     setSelected(r?.sessionId);
+                    if (openInspector) {
+                      setWorkflowInspectorTab("step");
+                      setRightPanel("workflow");
+                      if (rightPanelWidth < 400) setRightPanelWidth(440);
+                    }
                   }}
-                  stepMessages={
-                    state.selected?.id ===
-                    latestRoundForStep(activeWorkflow, selectedWorkflowStepId)?.sessionId
-                      ? state.selected?.messages ?? []
-                      : []
-                  }
-                  stepSessionStatus={
-                    state.sessions.find(
-                      (s) =>
-                        s.id ===
-                        latestRoundForStep(activeWorkflow, selectedWorkflowStepId)
-                          ?.sessionId,
-                    )?.status
-                  }
-                  agentInfos={state.agents}
-                  timestampFormat={prefs.timestampFormat}
-                  toolCallVisibility={prefs.toolCallVisibility}
+                  inspectorOpen={showWorkflowInspector}
+                  onToggleInspector={() => {
+                    setRightPanel((cur) => {
+                      if (cur === "workflow") return undefined;
+                      if (rightPanelWidth < 400) setRightPanelWidth(440);
+                      return "workflow";
+                    });
+                  }}
+                  onFocusNeed={(stepId) => {
+                    setSelectedWorkflowStepId(stepId);
+                    const r = latestRoundForStep(activeWorkflow, stepId);
+                    setSelected(r?.sessionId);
+                    setWorkflowInspectorTab("step");
+                    setRightPanel("workflow");
+                    if (rightPanelWidth < 400) setRightPanelWidth(440);
+                  }}
                   renderMark={(id) => <Mark id={id} />}
-                  loadText={loadChatText}
                   notify={notify}
                   onCommand={async (cmd) => {
                     const res = await local(cmd);
                     refreshState();
                     return res;
                   }}
-                  onSendToStepSession={async (sid, text) => {
-                    await local({ method: "send", session: sid, text });
-                    refreshState();
-                  }}
                   onDeleteRun={async (runId) => {
                     await local({ method: "workflow.delete", runId });
                     setSelectedWorkflowId(undefined);
+                    setOptimisticWorkflow(null);
+                    setRightPanel((cur) => (cur === "workflow" ? undefined : cur));
                     setSelected(undefined);
                     refreshState();
                     notify(t("已删除工作流记录"), "info");
@@ -6535,16 +6615,18 @@ function WorkspaceApp() {
 
             <aside
               id="workbench-right-panel"
-              className={`workbench-right ${showGameSim ? "is-game-sim" : ""}`}
+              className={`workbench-right ${showGameSim ? "is-game-sim" : ""} ${showWorkflowInspector && activeWorkflow ? "is-workflow-inspector" : ""}`}
               aria-label={t("右侧栏")}
               hidden={
-                showPreview
-                  ? !previewAttachment
-                  : showGameSim
-                    ? !activeManagedGame
-                    : showFiles
-                      ? !terminalWorkspace
-                      : !showChanges || !gitWorkspace
+                showWorkflowInspector
+                  ? !activeWorkflow
+                  : showPreview
+                    ? !previewAttachment
+                    : showGameSim
+                      ? !activeManagedGame
+                      : showFiles
+                        ? !terminalWorkspace
+                        : !showChanges || !gitWorkspace
               }
             >
               <WorkbenchPanelHandle
@@ -6555,6 +6637,56 @@ function WorkspaceApp() {
                 max={1400}
                 onWidth={setRightPanelWidth}
               />
+              {showWorkflowInspector && activeWorkflow && (
+                <WorkflowInspectorPanel
+                  run={activeWorkflow}
+                  selectedStepId={selectedWorkflowStepId}
+                  tab={workflowInspectorTab}
+                  onTabChange={setWorkflowInspectorTab}
+                  onSelectStep={(stepId) => {
+                    setSelectedWorkflowStepId(stepId);
+                    const r = latestRoundForStep(activeWorkflow, stepId);
+                    setSelected(r?.sessionId);
+                  }}
+                  onClose={() => setRightPanel(undefined)}
+                  onOpenStandaloneSession={(sessionId) => {
+                    display(sessionId);
+                  }}
+                  stepMessages={
+                    state.selected?.id ===
+                    latestRoundForStep(activeWorkflow, selectedWorkflowStepId)?.sessionId
+                      ? state.selected?.messages ?? []
+                      : []
+                  }
+                  stepSessionStatus={
+                    state.sessions.find(
+                      (s) =>
+                        s.id ===
+                        latestRoundForStep(activeWorkflow, selectedWorkflowStepId)
+                          ?.sessionId,
+                    )?.status
+                  }
+                  agentInfos={state.agents}
+                  timestampFormat={prefs.timestampFormat}
+                  toolCallVisibility={prefs.toolCallVisibility}
+                  renderMark={(id) => <Mark id={id} />}
+                  loadText={loadChatText}
+                  notify={notify}
+                  onCommand={async (cmd) => {
+                    const res = await local(cmd);
+                    refreshState();
+                    return res;
+                  }}
+                  onSendToStepSession={async (sid, text) => {
+                    await local({ method: "send", session: sid, text });
+                    refreshState();
+                  }}
+                  onStopStepSession={async (sid) => {
+                    await local({ method: "stop", session: sid });
+                    refreshState();
+                  }}
+                />
+              )}
               {showPreview && previewAttachment && (
                 <AttachmentPreviewPanel
                   key={previewAttachment.path}

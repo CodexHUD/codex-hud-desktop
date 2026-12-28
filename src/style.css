@@ -14792,3 +14792,644 @@ body.is-island-composer {
   align-items: center;
   gap: 8px;
 }
+
+/* ==================== Kettu 三栏工作流架构升级（左树折叠步骤 / 中央纯过程 / 右侧独立 Agent 对话栏） ==================== */
+
+.wf-progress-ring {
+  flex: none;
+  display: inline-block;
+}
+
+.wf-sidebar-group {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.wf-sidebar-parent-row {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+}
+
+.wf-sidebar-chevron-btn {
+  width: 18px;
+  height: 26px;
+  padding: 0;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-tertiary, #8b949e);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex: none;
+}
+
+.wf-sidebar-chevron-btn:hover {
+  background: var(--bg-hover, rgba(128, 128, 140, 0.14));
+  color: var(--text-primary, inherit);
+}
+
+.wf-sidebar-parent-btn {
+  flex: 1;
+  min-width: 0;
+}
+
+.wf-sidebar-count {
+  font-size: 11px;
+  color: var(--text-tertiary, #8b949e);
+  font-variant-numeric: tabular-nums;
+  flex: none;
+}
+
+.wf-sidebar-alert {
+  font-size: 11px;
+  font-weight: 700;
+  flex: none;
+}
+
+.wf-sidebar-alert.is-needs_you {
+  color: #f59e0b;
+}
+
+.wf-sidebar-alert.is-failed {
+  color: #f87171;
+}
+
+.wf-sidebar-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin-left: 14px;
+  padding-left: 9px;
+  border-left: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.2));
+  margin-bottom: 4px;
+}
+
+.wf-sidebar-steps-empty {
+  padding: 4px 8px;
+  font-size: 11px;
+  color: var(--text-tertiary, #8b949e);
+}
+
+.wf-sidebar-step-item {
+  min-height: 28px;
+  padding: 4px 8px !important;
+  gap: 7px !important;
+  font-size: 12px;
+}
+
+.wf-sidebar-step-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--text-secondary, #9ca3af);
+}
+
+.wf-sidebar-step-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+}
+
+.wf-sidebar-step-title {
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wf-sidebar-step-sub {
+  font-size: 10.5px;
+  color: var(--text-tertiary, #8b949e);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 修复 DAG 宽于容器时左侧裁切：改为 block 滚动 + 内部 margin:0 auto */
+.wf-dag-host {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.wf-dag-host.is-full {
+  flex: 1;
+}
+
+.wf-dag-scroll {
+  display: block !important;
+  overflow: auto;
+  max-height: 440px;
+  padding: 14px;
+  background-image: radial-gradient(rgba(148, 163, 184, 0.16) 0.8px, transparent 0.8px);
+  background-size: 14px 14px;
+}
+
+.wf-dag-scroll.is-full {
+  flex: 1;
+  max-height: none;
+  border-radius: 0;
+}
+
+.wf-dag-scaled-frame {
+  position: relative;
+  margin: 0 auto;
+}
+
+.wf-edge-done {
+  color: #38bdf8;
+}
+
+.wf-node-lead-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--text-secondary, #9ca3af);
+}
+
+.wf-node-status-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.wf-node-status-chip.is-done {
+  background: rgba(52, 211, 153, 0.14);
+  color: #34d399;
+}
+
+.wf-node-status-chip.is-running {
+  background: rgba(56, 189, 248, 0.14);
+  color: #38bdf8;
+}
+
+.wf-node-status-chip.is-needs_you {
+  background: rgba(245, 158, 11, 0.16);
+  color: #fbbf24;
+}
+
+.wf-node-status-chip.is-failed {
+  background: rgba(248, 113, 113, 0.16);
+  color: #f87171;
+}
+
+.wf-node-status-chip.is-pending,
+.wf-node-status-chip.is-skipped {
+  background: rgba(148, 163, 184, 0.12);
+  color: var(--text-tertiary, #8b949e);
+}
+
+.wf-node-agent-mini {
+  margin-left: auto;
+  font-size: 10.5px;
+  color: var(--text-tertiary, #8b949e);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wf-zoom-controls {
+  position: absolute;
+  left: 14px;
+  bottom: 14px;
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.24));
+  background: color-mix(in srgb, var(--bg-elevated, #1c1f28) 88%, transparent);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.22);
+}
+
+.wf-zoom-controls button {
+  height: 24px;
+  min-width: 26px;
+  padding: 0 6px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-secondary, #cbd5e1);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.wf-zoom-controls button:hover {
+  background: var(--bg-hover, rgba(128, 128, 140, 0.16));
+  color: var(--text-primary, inherit);
+}
+
+/* ==================== 中央纯过程画布（Kettu 中间红框） ==================== */
+
+.wf-center-stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.wf-center-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 46px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.16));
+}
+
+.wf-center-topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.wf-center-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wf-center-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--text-tertiary, #8b949e);
+  flex: none;
+}
+
+.wf-center-topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.wf-pinned-need-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 18px 0;
+  padding: 9px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(245, 158, 11, 0.34);
+  background: rgba(245, 158, 11, 0.1);
+  color: #fbbf24;
+  font-size: 12.5px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.wf-pinned-need-icon {
+  font-weight: 700;
+  flex: none;
+}
+
+.wf-pinned-need-text {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wf-pinned-need-cta {
+  font-weight: 600;
+  flex: none;
+}
+
+.wf-center-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.wf-center-started-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: center;
+  margin-top: 10px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.18));
+  background: color-mix(in srgb, var(--bg-elevated, #1c1f28) 72%, transparent);
+  font-size: 11.5px;
+  color: var(--text-tertiary, #8b949e);
+}
+
+.wf-timeline-scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 14px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 760px;
+  width: 100%;
+  margin: 0 auto;
+  box-sizing: border-box;
+}
+
+.wf-timeline-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.2));
+  background: color-mix(in srgb, var(--bg-elevated, #1c1f28) 80%, transparent);
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.wf-timeline-card.is-selected {
+  border-color: #38bdf8;
+}
+
+.wf-timeline-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.wf-timeline-card-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.wf-timeline-card-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--text-tertiary, #8b949e);
+}
+
+.wf-timeline-card-meta em {
+  font-style: normal;
+  color: #38bdf8;
+}
+
+.wf-timeline-card p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--text-secondary, #cbd5e1);
+  white-space: pre-wrap;
+}
+
+.wf-timeline-sentback {
+  padding: 6px 9px;
+  border-radius: 7px;
+  background: rgba(245, 158, 11, 0.12);
+  color: #fbbf24;
+  font-size: 12px;
+}
+
+.wf-timeline-doc-chip {
+  align-self: flex-start;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: rgba(56, 189, 248, 0.14);
+  color: #38bdf8;
+  font-size: 11.5px;
+}
+
+.wf-center-composer {
+  margin: 10px 18px 14px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.24));
+  background: color-mix(in srgb, var(--bg-elevated, #1a1d26) 86%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.wf-center-composer textarea {
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: var(--text-primary, inherit);
+  font-size: 13px;
+  line-height: 1.5;
+  resize: none;
+  outline: none;
+}
+
+.wf-center-composer-foot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.wf-center-composer-hint {
+  flex: 1;
+  min-width: 0;
+  font-size: 11.5px;
+  color: var(--text-tertiary, #8b949e);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ==================== 右侧独立专门工作流 Agent 侧边栏（Kettu 右边红框） ==================== */
+
+.workbench-right.is-workflow-inspector {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.wf-inspector-panel {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--bg-app, var(--bg, #13151a));
+}
+
+.wf-tab-count {
+  font-size: 11px;
+  color: var(--text-tertiary, #8b949e);
+}
+
+.wf-inspector-step-wrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.wf-inspector-subbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.14));
+  background: color-mix(in srgb, var(--bg-subtle, rgba(128, 128, 140, 0.08)) 65%, transparent);
+}
+
+.wf-inspector-subbar-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.wf-inspector-subbar-left strong {
+  font-size: 12.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wf-subbar-status {
+  font-size: 11px;
+  color: var(--text-tertiary, #8b949e);
+  flex: none;
+}
+
+.wf-subbar-status.is-running {
+  color: #38bdf8;
+}
+.wf-subbar-status.is-needs_you {
+  color: #fbbf24;
+}
+.wf-subbar-status.is-failed {
+  color: #f87171;
+}
+.wf-subbar-status.is-done {
+  color: #34d399;
+}
+
+.wf-inspector-subbar-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.wf-inspector-composer {
+  margin: 8px 12px 12px;
+  padding: 9px 11px;
+  border-radius: 12px;
+  border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.24));
+  background: color-mix(in srgb, var(--bg-elevated, #1a1d26) 86%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.wf-inspector-composer textarea {
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: var(--text-primary, inherit);
+  font-size: 12.5px;
+  line-height: 1.48;
+  resize: none;
+  outline: none;
+}
+
+.wf-inspector-composer-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.wf-inspector-agent-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--text-secondary, #9ca3af);
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wf-deliverable-card {
+  padding: 12px;
+  border-radius: 11px;
+  border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.2));
+  background: color-mix(in srgb, var(--bg-elevated, #1c1f28) 76%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.wf-deliverable-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.wf-pin-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.wf-pin-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.16));
+}
+
+.wf-pin-row-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12.5px;
+}
+
+.wf-pin-human-tag {
+  font-size: 11.5px;
+  color: var(--text-tertiary, #8b949e);
+}
