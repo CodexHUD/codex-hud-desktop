@@ -191,10 +191,21 @@ export function buildIslandTasks(params: {
     if (dismissed && !isActive && nt.updatedAt <= dismissed) continue;
     if (items.some((item) => item.id === nt.id)) continue;
     const ntCwd = normPath(nt.cwd);
-    // 若工作台已有同 Agent 的托管会话（ID / 截断前缀标题 / 同工作目录活跃匹配），跳过外部原生任务避免重复计数
-    const duplicateOfManaged = items.some((item) => {
+    const ntNativeId = (
+      nt.nativeSessionId?.trim() || nt.id.split(":").slice(2).join(":").trim()
+    ).toLowerCase();
+    // 若工作台已有同 Agent 的托管会话（nativeId 精确匹配 / ID / 标题 / 同工作目录活跃匹配），
+    // 将原生任务的实时工具步骤与子 Agent 信息并入该托管会话卡片，不再额外创建重复任务避免重复计数
+    const matchedManaged = items.find((item) => {
       if (item.isNativeExternal) return false;
-      if (nt.nativeSessionId && item.id === nt.nativeSessionId) return true;
+      if (ntNativeId && item.id.toLowerCase() === ntNativeId) return true;
+      if (
+        ntNativeId &&
+        item.session.nativeId &&
+        item.session.nativeId.toLowerCase() === ntNativeId
+      ) {
+        return true;
+      }
       if (item.session.agent !== nt.agent) return false;
       if (titlesOverlap(item.session.title, nt.title)) return true;
       const wsPath = wsPathMap.get(item.session.workspace);
@@ -206,9 +217,26 @@ export function buildIslandTasks(params: {
         if (managedActive) return true;
         if (nt.updatedAt <= item.session.updatedAt + 30_000) return true;
       }
+      if (
+        !item.session.nativeId &&
+        (item.visualState === "working" ||
+          item.visualState === "thinking" ||
+          item.visualState === "awaitingConfirmation") &&
+        Math.abs(nt.updatedAt - item.session.updatedAt) <= 120_000
+      ) {
+        return true;
+      }
       return false;
     });
-    if (duplicateOfManaged) continue;
+    if (matchedManaged) {
+      if (nt.subagents?.length && !matchedManaged.subagents?.length) {
+        matchedManaged.subagents = nt.subagents;
+      }
+      if (isActive && nt.detail && nt.detail !== agentOf(nt.agent).name) {
+        matchedManaged.detailText = nt.detail;
+      }
+      continue;
+    }
 
     const visualState: ActivityVisualState =
       nt.status === "thinking"
