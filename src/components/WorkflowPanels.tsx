@@ -1071,8 +1071,6 @@ export function WorkflowCanvasView({
   onDeleteRun: (runId: string) => Promise<void>;
 }) {
   const [canvasView, setCanvasView] = useState<"flow" | "timeline">("flow");
-  const [composerMode, setComposerMode] = useState<"retrigger" | "note">("retrigger");
-  const [bottomInput, setBottomInput] = useState("");
   const [busy, setBusy] = useState(false);
 
   const stats = useMemo(() => workflowProgressStats(run), [run]);
@@ -1286,111 +1284,39 @@ export function WorkflowCanvasView({
         )}
       </div>
 
-      {/* 底部过程重触发 / 追加说明输入框（对照 Kettu StepActionComposer） */}
-      <form
-        className="wf-center-composer"
-        onSubmit={(e) => {
-          e.preventDefault();
-          const text = bottomInput.trim();
-          if (!text || busy) return;
-          setBottomInput("");
-          if (composerMode === "note") {
-            void runAction(
-              () => onCommand({ method: "workflow.note", runId: run.id, text }),
-              "已追加工作流全局说明",
-            );
-          } else {
-            void runAction(
-              () =>
-                onCommand({
-                  method: "workflow.respond",
-                  runId: run.id,
-                  stepId: selectedStep.id,
-                  action: "retrigger",
-                  text,
-                }),
-              `已携带新指令重新触发「${selectedStep.name}」`,
-            );
-          }
-        }}
-      >
-        <textarea
-          rows={2}
-          value={bottomInput}
-          placeholder={
-            composerMode === "retrigger"
-              ? `输入新指令或补充材料，重新触发「${selectedStepTag}」…`
-              : "输入全局补充说明（将自动注入后续所有步骤上下文）…"
-          }
-          onChange={(e) => setBottomInput(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-              e.preventDefault();
-              if (bottomInput.trim() && !busy) e.currentTarget.form?.requestSubmit();
-            }
-          }}
-        />
-        <div className="wf-center-composer-foot">
-          <div className="wf-seg">
-            <button
-              type="button"
-              className={composerMode === "retrigger" ? "is-active" : ""}
-              onClick={() => setComposerMode("retrigger")}
-            >
-              重跑此步
-            </button>
-            <button
-              type="button"
-              className={composerMode === "note" ? "is-active" : ""}
-              onClick={() => setComposerMode("note")}
-            >
-              追加说明
-            </button>
+      {/* 左侧画布底部轻量步骤模型修改条（不占用输入框空间，点击任意节点即可直接修改该步默认模型与思考等级） */}
+      {selectedStep.mode !== "input" && renderStepModelPicker && (
+        <div className="wf-canvas-step-model-bar" aria-label="修改当前步骤模型与思考等级">
+          <span className="wf-canvas-step-model-label" title={selectedStepTag}>
+            {selectedStepTag}
+          </span>
+          <div className="wf-canvas-step-model-controls">
+            {renderStepModelPicker(selectedStep.id)}
+            {run.stepPicks[selectedStep.id] && (
+              <button
+                type="button"
+                className="wf-reset-pick-btn"
+                title="恢复跟随工作流默认模型与思考等级"
+                disabled={busy}
+                onClick={() =>
+                  void runAction(
+                    () =>
+                      onCommand({
+                        method: "workflow.pinStep",
+                        runId: run.id,
+                        stepId: selectedStep.id,
+                        pick: null,
+                      }),
+                    `已恢复「${selectedStep.name}」使用默认模型`,
+                  )
+                }
+              >
+                恢复默认
+              </button>
+            )}
           </div>
-          {composerMode === "retrigger" &&
-          selectedStep.mode !== "input" &&
-          renderStepModelPicker ? (
-            <div className="wf-center-step-picker">
-              {renderStepModelPicker(selectedStep.id)}
-              {run.stepPicks[selectedStep.id] && (
-                <button
-                  type="button"
-                  className="wf-reset-pick-btn"
-                  title="恢复跟随工作流默认模型与思考等级"
-                  disabled={busy}
-                  onClick={() =>
-                    void runAction(
-                      () =>
-                        onCommand({
-                          method: "workflow.pinStep",
-                          runId: run.id,
-                          stepId: selectedStep.id,
-                          pick: null,
-                        }),
-                      `已恢复「${selectedStep.name}」使用默认模型`,
-                    )
-                  }
-                >
-                  恢复默认
-                </button>
-              )}
-            </div>
-          ) : (
-            <span className="wf-center-composer-hint">
-              {composerMode === "retrigger"
-                ? `将以这段输入重跑「${selectedStepTag}」并刷新后续链路`
-                : "追加说明不中断当前运行"}
-            </span>
-          )}
-          <button
-            type="submit"
-            className="primary wf-sm-btn"
-            disabled={!bottomInput.trim() || busy}
-          >
-            {composerMode === "retrigger" ? "重跑" : "追加"}
-          </button>
         </div>
-      </form>
+      )}
     </div>
   );
 }
@@ -1432,6 +1358,8 @@ export function WorkflowInspectorPanel({
   onConsumeComposerInput,
   onFocusComposer,
   renderStepModelPicker,
+  composerMode = "chat",
+  onComposerModeChange,
 }: {
   run: WorkflowRun;
   selectedStepId: string;
@@ -1464,6 +1392,8 @@ export function WorkflowInspectorPanel({
   onConsumeComposerInput?: () => string;
   onFocusComposer?: () => void;
   renderStepModelPicker?: (stepId: string) => ReactNode;
+  composerMode?: "chat" | "retrigger" | "note";
+  onComposerModeChange?: (mode: "chat" | "retrigger" | "note") => void;
 }) {
   const [stepPane, setStepPane] = useState<"chat" | "info">("chat");
   const [stepChatDraft, setStepChatDraft] = useState("");
@@ -1835,6 +1765,56 @@ export function WorkflowInspectorPanel({
     );
   }
 
+  function renderComposerModeBar() {
+    if (!onComposerModeChange) return null;
+    const canChatStep = Boolean(selectedRound?.sessionId || selectedStep.mode === "input");
+    const chatLabel = selectedStep.mode === "input" ? "提交输入" : "步骤对话";
+    return (
+      <div className="wf-composer-mode-bar">
+        <div className="wf-seg" role="tablist" aria-label="发送模式">
+          {canChatStep && (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={composerMode === "chat"}
+              className={composerMode === "chat" ? "is-active" : ""}
+              onClick={() => onComposerModeChange("chat")}
+            >
+              {chatLabel}
+            </button>
+          )}
+          <button
+            type="button"
+            role="tab"
+            aria-selected={composerMode === "retrigger"}
+            className={composerMode === "retrigger" ? "is-active" : ""}
+            onClick={() => onComposerModeChange("retrigger")}
+          >
+            重跑此步
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={composerMode === "note"}
+            className={composerMode === "note" ? "is-active" : ""}
+            onClick={() => onComposerModeChange("note")}
+          >
+            追加说明
+          </button>
+        </div>
+        <span className="wf-composer-mode-hint">
+          {composerMode === "retrigger"
+            ? "回车将以新指令重跑此步并刷新后续链路"
+            : composerMode === "note"
+              ? "注入全局说明，不中断当前运行"
+              : selectedStep.mode === "input"
+                ? "选择上方选项或输入后回车提交"
+                : "与当前步骤 Agent 实时对话"}
+        </span>
+      </div>
+    );
+  }
+
   return (
     <section className="wf-inspector-panel" aria-label="工作流步骤侧边栏">
       {/* 顶栏 4 页签（完全对齐 Kettu TaskInspector） */}
@@ -1965,14 +1945,25 @@ export function WorkflowInspectorPanel({
                     {(selectedNeed || composerSlot) && (
                       <div className="wf-inspector-composer-dock">
                         {selectedNeed && renderNeedDockBar(selectedNeed)}
+                        {renderComposerModeBar()}
                         {composerSlot}
                       </div>
                     )}
                   </>
                 ) : (
-                  <div className="wf-empty-box">
-                    该步骤尚未启动运行，前置步骤完成后会自动创建专属 Agent 对话。
-                  </div>
+                  <>
+                    <div className="wf-step-messages">
+                      <div className="wf-empty-box">
+                        该步骤尚未启动运行；前置步骤完成后会自动创建专属 Agent 对话，也可直接在下方切换「重跑此步」手动触发或提前在左侧修改本步模型。
+                      </div>
+                    </div>
+                    {composerSlot && (
+                      <div className="wf-inspector-composer-dock">
+                        {renderComposerModeBar()}
+                        {composerSlot}
+                      </div>
+                    )}
+                  </>
                 )
               ) : (
                 <>
@@ -2029,6 +2020,7 @@ export function WorkflowInspectorPanel({
                   {composerSlot ? (
                     <div className="wf-inspector-composer-dock">
                       {selectedNeed && renderNeedDockBar(selectedNeed)}
+                      {renderComposerModeBar()}
                       {composerSlot}
                     </div>
                   ) : (

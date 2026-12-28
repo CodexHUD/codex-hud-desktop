@@ -2627,6 +2627,9 @@ function WorkspaceApp() {
     undefined,
   );
   const [selectedWorkflowStepId, setSelectedWorkflowStepId] = useState<string>("");
+  const [workflowComposerMode, setWorkflowComposerMode] = useState<
+    "chat" | "retrigger" | "note"
+  >("chat");
   const [workflowNeedChoices, setWorkflowNeedChoices] = useState<Record<string, string>>({});
   const [workflowNeedOutcomes, setWorkflowNeedOutcomes] = useState<Record<string, string>>({});
   const [optimisticWorkflow, setOptimisticWorkflow] = useState<WorkflowRun | null>(null);
@@ -3365,6 +3368,24 @@ function WorkspaceApp() {
       activeWorkflowStep?.mode === "input" &&
       activeWorkflowNeed?.kind === "input",
   );
+  const activeWorkflowRound =
+    activeWorkflow && activeWorkflowStep
+      ? latestRoundForStep(activeWorkflow, activeWorkflowStep.id)
+      : undefined;
+  const activeWorkflowCanChatStep = Boolean(
+    activeWorkflowRound?.sessionId || activeWorkflowStep?.mode === "input",
+  );
+  const effectiveWorkflowComposerMode: "chat" | "retrigger" | "note" =
+    showWorkflowInspector && activeWorkflow
+      ? workflowComposerMode === "chat" && !activeWorkflowCanChatStep
+        ? "retrigger"
+        : workflowComposerMode
+      : "chat";
+
+  useEffect(() => {
+    if (!activeWorkflow || !activeWorkflowStep) return;
+    setWorkflowComposerMode(activeWorkflowCanChatStep ? "chat" : "retrigger");
+  }, [activeWorkflow?.id, activeWorkflowStep?.id, activeWorkflowCanChatStep]);
 
   const isHero =
     !activeWorkflow &&
@@ -4305,6 +4326,46 @@ function WorkspaceApp() {
         ? formatPromptWithAttachments(rawText, pendingAttachments)
         : rawText;
 
+    // 右侧唯一工作流输入框：「重跑此步」或「追加说明」模式直接触发工作流指令
+    if (
+      showWorkflowInspector &&
+      activeWorkflow &&
+      activeWorkflowStep &&
+      (effectiveWorkflowComposerMode === "retrigger" ||
+        effectiveWorkflowComposerMode === "note")
+    ) {
+      if (!text) return;
+      updateDraft("");
+      setPendingAttachments([]);
+      const mode = effectiveWorkflowComposerMode;
+      void task(async () => {
+        if (mode === "note") {
+          await local({
+            method: "workflow.note",
+            runId: activeWorkflow.id,
+            text,
+          });
+          refreshState();
+          notify(t("已追加工作流全局说明"), "success");
+        } else {
+          await local({
+            method: "workflow.respond",
+            runId: activeWorkflow.id,
+            stepId: activeWorkflowStep.id,
+            action: "retrigger",
+            text,
+          });
+          setWorkflowComposerMode("chat");
+          refreshState();
+          notify(
+            t("已携带新指令重新触发「{p0}」", { p0: activeWorkflowStep.name }),
+            "success",
+          );
+        }
+      });
+      return;
+    }
+
     // 人工输入型工作流节点：直接在右侧最下方原聊天输入框回车/点发送，即提交选项与内容并推进工作流
     if (isWorkflowInputNeed && activeWorkflow && activeWorkflowNeed) {
       const choice = workflowNeedChoices[activeWorkflowNeedKey] || undefined;
@@ -5114,14 +5175,20 @@ function WorkspaceApp() {
   const activeWorkflowSelectedChoice = activeWorkflowNeedKey
     ? workflowNeedChoices[activeWorkflowNeedKey] ?? ""
     : "";
-  const canSend = isWorkflowInputNeed
-    ? !busy &&
-      (Boolean(draft.trim()) ||
-        pendingAttachments.length > 0 ||
-        Boolean(activeWorkflowSelectedChoice) ||
-        !activeWorkflowStep?.input?.required)
-    : (!!draft.trim() || pendingAttachments.length > 0) &&
-      (!messageSendingLocked || canQueueWhileRunning);
+  const canSend =
+    showWorkflowInspector &&
+    activeWorkflow &&
+    (effectiveWorkflowComposerMode === "retrigger" ||
+      effectiveWorkflowComposerMode === "note")
+      ? !busy && (Boolean(draft.trim()) || pendingAttachments.length > 0)
+      : isWorkflowInputNeed
+        ? !busy &&
+          (Boolean(draft.trim()) ||
+            pendingAttachments.length > 0 ||
+            Boolean(activeWorkflowSelectedChoice) ||
+            !activeWorkflowStep?.input?.required)
+        : (!!draft.trim() || pendingAttachments.length > 0) &&
+          (!messageSendingLocked || canQueueWhileRunning);
   const currentQueuedMessages =
     !activeGroup && selected ? (queuedBySession[selected] ?? []) : [];
   const currentQueuePaused =
@@ -5368,7 +5435,21 @@ function WorkspaceApp() {
           rows={2}
           aria-label={t("消息")}
           placeholder={
-            activeWorkflowNeed
+            showWorkflowInspector &&
+            activeWorkflow &&
+            activeWorkflowStep &&
+            effectiveWorkflowComposerMode === "retrigger"
+              ? t("输入新指令或补充材料（支持附件），按 {p0} 重跑「{p1}」并刷新后续链路…", {
+                  p0: sendHint,
+                  p1: activeWorkflowStep.name,
+                })
+              : showWorkflowInspector &&
+                  activeWorkflow &&
+                  effectiveWorkflowComposerMode === "note"
+                ? t("输入全局补充说明（自动注入后续所有步骤上下文，不中断当前运行）…（{p0}）", {
+                    p0: sendHint,
+                  })
+                : activeWorkflowNeed
               ? activeWorkflowNeed.kind === "input"
                 ? activeWorkflowSelectedChoice
                   ? t("已选「{p0}」；可继续输入补充说明，按 {p1} 或点上方「提交并继续」…", {
@@ -6790,9 +6871,11 @@ function WorkspaceApp() {
                 const isStepSessionActive = Boolean(
                   activeStepSessionId && selected === activeStepSessionId,
                 );
-                const showComposerInInspector =
+                const showComposerInInspector = Boolean(
                   isStepSessionActive ||
-                  Boolean(activeWorkflowStep?.mode === "input" && activeWorkflowNeed);
+                    activeWorkflowStep?.mode === "input" ||
+                    activeWorkflowStep,
+                );
                 const stepSession = activeStepSessionId
                   ? state.sessions.find((s) => s.id === activeStepSessionId)
                   : undefined;
@@ -6867,6 +6950,11 @@ function WorkspaceApp() {
                     }}
                     onFocusComposer={() => {
                       composerInput.current?.focus();
+                    }}
+                    composerMode={effectiveWorkflowComposerMode}
+                    onComposerModeChange={(nextMode) => {
+                      setWorkflowComposerMode(nextMode);
+                      setTimeout(() => composerInput.current?.focus(), 20);
                     }}
                     approvalsSlot={
                       isStepSessionActive && requests.length > 0 ? (

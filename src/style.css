@@ -15108,6 +15108,7 @@ body.is-island-composer {
 /* ==================== 中央纯过程画布（Kettu 中间红框） ==================== */
 
 .wf-center-stage {
+  position: relative;
   flex: 1;
   min-height: 0;
   display: flex;
@@ -15315,6 +15316,75 @@ body.is-island-composer {
   line-height: 1.5;
   resize: none;
   outline: none;
+}
+
+/* 左侧画布底部悬浮步骤模型修改条（取代原双输入框，仅保留轻量模型/思考等级修改入口） */
+.wf-canvas-step-model-bar {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  z-index: 12;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - 150px);
+  padding: 5px 8px 5px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border-l2);
+  background: color-mix(in srgb, var(--surface-panel) 88%, transparent);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.22);
+}
+
+.wf-canvas-step-model-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 170px;
+}
+
+.wf-canvas-step-model-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+/* 右侧唯一输入框正上方的发送模式切换条（步骤对话 / 重跑此步 / 追加说明） */
+.wf-composer-mode-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 2px;
+  flex-wrap: wrap;
+}
+
+.wf-composer-mode-hint {
+  font-size: 11px;
+  color: var(--text-tertiary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  flex: 1;
+  text-align: right;
+}
+
+:root[data-theme="glass"] .wf-canvas-step-model-bar {
+  background: linear-gradient(
+    180deg,
+    rgba(24, 28, 42, 0.56) 0%,
+    rgba(14, 17, 28, 0.5) 100%
+  );
+  border-color: rgba(255, 255, 255, 0.18);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    0 10px 28px rgba(0, 0, 0, 0.28);
 }
 
 .wf-center-composer-foot {
