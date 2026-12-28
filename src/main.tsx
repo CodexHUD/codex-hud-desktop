@@ -6322,14 +6322,14 @@ function WorkspaceApp() {
                     if (openInspector) {
                       setWorkflowInspectorTab("step");
                       setRightPanel("workflow");
-                      if (rightPanelWidth < 400) setRightPanelWidth(440);
+                      if (rightPanelWidth < 460) setRightPanelWidth(480);
                     }
                   }}
                   inspectorOpen={showWorkflowInspector}
                   onToggleInspector={() => {
                     setRightPanel((cur) => {
                       if (cur === "workflow") return undefined;
-                      if (rightPanelWidth < 400) setRightPanelWidth(440);
+                      if (rightPanelWidth < 460) setRightPanelWidth(480);
                       return "workflow";
                     });
                   }}
@@ -6339,7 +6339,7 @@ function WorkspaceApp() {
                     setSelected(r?.sessionId);
                     setWorkflowInspectorTab("step");
                     setRightPanel("workflow");
-                    if (rightPanelWidth < 400) setRightPanelWidth(440);
+                    if (rightPanelWidth < 460) setRightPanelWidth(480);
                   }}
                   renderMark={(id) => <Mark id={id} />}
                   notify={notify}
@@ -6637,56 +6637,128 @@ function WorkspaceApp() {
                 max={1400}
                 onWidth={setRightPanelWidth}
               />
-              {showWorkflowInspector && activeWorkflow && (
-                <WorkflowInspectorPanel
-                  run={activeWorkflow}
-                  selectedStepId={selectedWorkflowStepId}
-                  tab={workflowInspectorTab}
-                  onTabChange={setWorkflowInspectorTab}
-                  onSelectStep={(stepId) => {
-                    setSelectedWorkflowStepId(stepId);
-                    const r = latestRoundForStep(activeWorkflow, stepId);
-                    setSelected(r?.sessionId);
-                  }}
-                  onClose={() => setRightPanel(undefined)}
-                  onOpenStandaloneSession={(sessionId) => {
-                    display(sessionId);
-                  }}
-                  stepMessages={
-                    state.selected?.id ===
-                    latestRoundForStep(activeWorkflow, selectedWorkflowStepId)?.sessionId
-                      ? state.selected?.messages ?? []
-                      : []
-                  }
-                  stepSessionStatus={
-                    state.sessions.find(
-                      (s) =>
-                        s.id ===
-                        latestRoundForStep(activeWorkflow, selectedWorkflowStepId)
-                          ?.sessionId,
-                    )?.status
-                  }
-                  agentInfos={state.agents}
-                  timestampFormat={prefs.timestampFormat}
-                  toolCallVisibility={prefs.toolCallVisibility}
-                  renderMark={(id) => <Mark id={id} />}
-                  loadText={loadChatText}
-                  notify={notify}
-                  onCommand={async (cmd) => {
-                    const res = await local(cmd);
-                    refreshState();
-                    return res;
-                  }}
-                  onSendToStepSession={async (sid, text) => {
-                    await local({ method: "send", session: sid, text });
-                    refreshState();
-                  }}
-                  onStopStepSession={async (sid) => {
-                    await local({ method: "stop", session: sid });
-                    refreshState();
-                  }}
-                />
-              )}
+              {showWorkflowInspector && activeWorkflow && (() => {
+                const activeStepSessionId = latestRoundForStep(
+                  activeWorkflow,
+                  selectedWorkflowStepId,
+                )?.sessionId;
+                const isStepSessionActive = Boolean(
+                  activeStepSessionId && selected === activeStepSessionId,
+                );
+                const stepSession = activeStepSessionId
+                  ? state.sessions.find((s) => s.id === activeStepSessionId)
+                  : undefined;
+                return (
+                  <WorkflowInspectorPanel
+                    run={activeWorkflow}
+                    selectedStepId={selectedWorkflowStepId}
+                    tab={workflowInspectorTab}
+                    onTabChange={setWorkflowInspectorTab}
+                    onSelectStep={(stepId) => {
+                      setSelectedWorkflowStepId(stepId);
+                      const r = latestRoundForStep(activeWorkflow, stepId);
+                      setSelected(r?.sessionId);
+                    }}
+                    onClose={() => setRightPanel(undefined)}
+                    onOpenStandaloneSession={(sessionId) => {
+                      display(sessionId);
+                    }}
+                    stepMessages={
+                      isStepSessionActive
+                        ? messages
+                        : state.selected?.id === activeStepSessionId
+                          ? state.selected?.messages ?? []
+                          : []
+                    }
+                    stepSessionStatus={stepSession?.status}
+                    agentInfos={state.agents}
+                    timestampFormat={prefs.timestampFormat}
+                    toolCallVisibility={prefs.toolCallVisibility}
+                    renderMark={(id) => <Mark id={id} />}
+                    loadText={loadChatText}
+                    notify={notify}
+                    onPreviewAttachment={(att) =>
+                      openAttachmentPreview({
+                        name: att.name,
+                        path: att.path,
+                        isImage: att.isImage,
+                      })
+                    }
+                    onResendMessage={submitMessage}
+                    onQuoteMessage={quoteMessage}
+                    approvalsSlot={
+                      isStepSessionActive && requests.length > 0 ? (
+                        <>
+                          {requests.map((request) => (
+                            <ApprovalCard
+                              key={request.id}
+                              request={request}
+                              decide={async (decision) => {
+                                await local({
+                                  method: "decide",
+                                  approval: request.id,
+                                  decision,
+                                });
+                              }}
+                            />
+                          ))}
+                        </>
+                      ) : undefined
+                    }
+                    turnProgressSlot={
+                      isStepSessionActive && (turnProgress || stepSession?.status === "running")
+                        ? (() => {
+                            const liveMetrics = state.selected?.metrics?.live;
+                            const since =
+                              turnProgress?.since ??
+                              liveMetrics?.startedAt ??
+                              stepSession?.updatedAt ??
+                              Date.now();
+                            const elapsedText = formatElapsedZh(
+                              Math.max(0, Date.now() - since),
+                            );
+                            const liveTokens =
+                              liveMetrics?.tokens ??
+                              ((state.selected?.metrics?.totalInput ?? 0) +
+                                (state.selected?.metrics?.totalOutput ?? 0));
+                            return (
+                              <div className="turn-progress is-kettu-live">
+                                <span className="turn-matrix-dots" aria-hidden="true">
+                                  <i /><i /><i />
+                                  <i /><i /><i />
+                                  <i /><i /><i />
+                                </span>
+                                <span className="turn-elapsed">{elapsedText}</span>
+                                {liveTokens > 0 && (
+                                  <span className="turn-token-pill">
+                                    {formatCompactTokensZh(liveTokens)} token
+                                  </span>
+                                )}
+                                <span role="status" className="turn-status-text">
+                                  {turnProgress?.message || t("处理中")}
+                                </span>
+                              </div>
+                            );
+                          })()
+                        : undefined
+                    }
+                    composerSlot={isStepSessionActive ? composerNode : undefined}
+                    onCommand={async (cmd) => {
+                      const res = await local(cmd);
+                      refreshState();
+                      return res;
+                    }}
+                    onSendToStepSession={async (sid, text) => {
+                      await local({ method: "send", session: sid, text });
+                      refreshState();
+                    }}
+                    onStopStepSession={async (sid) => {
+                      await local({ method: "stop", session: sid });
+                      refreshState();
+                    }}
+                  />
+                );
+              })()}
               {showPreview && previewAttachment && (
                 <AttachmentPreviewPanel
                   key={previewAttachment.path}

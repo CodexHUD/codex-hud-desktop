@@ -1369,6 +1369,12 @@ export function WorkflowInspectorPanel({
   onCommand,
   onSendToStepSession,
   onStopStepSession,
+  composerSlot,
+  approvalsSlot,
+  turnProgressSlot,
+  onPreviewAttachment,
+  onResendMessage,
+  onQuoteMessage,
 }: {
   run: WorkflowRun;
   selectedStepId: string;
@@ -1388,6 +1394,12 @@ export function WorkflowInspectorPanel({
   onCommand: (command: Command) => Promise<unknown>;
   onSendToStepSession: (sessionId: string, text: string) => Promise<void>;
   onStopStepSession: (sessionId: string) => Promise<void>;
+  composerSlot?: ReactNode;
+  approvalsSlot?: ReactNode;
+  turnProgressSlot?: ReactNode;
+  onPreviewAttachment?: (att: { name: string; path: string; isImage: boolean }) => void;
+  onResendMessage?: (text: string) => Promise<boolean>;
+  onQuoteMessage?: (text: string) => void;
 }) {
   const [stepPane, setStepPane] = useState<"chat" | "info">("chat");
   const [stepChatDraft, setStepChatDraft] = useState("");
@@ -1830,18 +1842,27 @@ export function WorkflowInspectorPanel({
                           message={row.message}
                           agent={selectedRound.agent}
                           timestampFormat={timestampFormat}
+                          onPreviewAttachment={onPreviewAttachment}
                           mark={
                             row.message.role === "assistant" && selectedRound.agent
                               ? renderMark(selectedRound.agent)
                               : undefined
                           }
                           loadText={loadText}
+                          onResend={row.message.role === "user" ? onResendMessage : undefined}
+                          onQuote={
+                            (row.message.role === "user" || row.message.role === "assistant") &&
+                            row.message.text.trim()
+                              ? onQuoteMessage
+                              : undefined
+                          }
                           resendDisabled={stepSessionStatus === "running"}
                           notify={notify}
                         />
                       ),
                     )}
-                    {stepSessionStatus === "running" && (
+                    {approvalsSlot}
+                    {turnProgressSlot ?? (stepSessionStatus === "running" && (
                       <div className="turn-progress is-kettu-live">
                         <span className="turn-matrix-dots" aria-hidden="true">
                           <i /><i /><i />
@@ -1850,70 +1871,76 @@ export function WorkflowInspectorPanel({
                         </span>
                         <span className="turn-text">步骤智能体正在执行…</span>
                       </div>
-                    )}
+                    ))}
                     <div ref={messagesEndRef} />
                   </div>
 
-                  <form
-                    className="wf-inspector-composer"
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      if (!stepChatDraft.trim() || !selectedRound.sessionId) return;
-                      const txt = stepChatDraft.trim();
-                      setStepChatDraft("");
-                      void onSendToStepSession(selectedRound.sessionId, txt);
-                    }}
-                  >
-                    <textarea
-                      rows={2}
-                      value={stepChatDraft}
-                      disabled={stepSessionStatus === "running"}
-                      placeholder={
-                        selectedStep.mode === "collab"
-                          ? "与当前步骤 Agent 多轮讨论；满意后点上方「完成此步并继续」…"
-                          : "向本步骤专门 Agent 发消息、补充上下文或回答提问…"
-                      }
-                      onChange={(e) => setStepChatDraft(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-                          e.preventDefault();
-                          if (stepChatDraft.trim() && stepSessionStatus !== "running") {
-                            e.currentTarget.form?.requestSubmit();
-                          }
-                        }
-                      }}
-                    />
-                    <div className="wf-inspector-composer-foot">
-                      <span className="wf-inspector-agent-pill">
-                        {selectedRound.agent && renderMark(selectedRound.agent)}
-                        <span>
-                          {selectedRound.agent
-                            ? agentOf(selectedRound.agent).name
-                            : selectedPick
-                              ? agentOf(selectedPick.agent).name
-                              : "Agent"}
-                          {selectedRound.model ? ` · ${selectedRound.model}` : ""}
-                        </span>
-                      </span>
-                      {stepSessionStatus === "running" ? (
-                        <button
-                          type="button"
-                          className="ghost wf-sm-btn"
-                          onClick={() => void onStopStepSession(selectedRound.sessionId!)}
-                        >
-                          停止
-                        </button>
-                      ) : (
-                        <button
-                          type="submit"
-                          className="primary wf-sm-btn"
-                          disabled={!stepChatDraft.trim()}
-                        >
-                          发送
-                        </button>
-                      )}
+                  {composerSlot ? (
+                    <div className="wf-inspector-composer-dock">
+                      {composerSlot}
                     </div>
-                  </form>
+                  ) : (
+                    <form
+                      className="wf-inspector-composer"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        if (!stepChatDraft.trim() || !selectedRound.sessionId) return;
+                        const txt = stepChatDraft.trim();
+                        setStepChatDraft("");
+                        void onSendToStepSession(selectedRound.sessionId, txt);
+                      }}
+                    >
+                      <textarea
+                        rows={2}
+                        value={stepChatDraft}
+                        disabled={stepSessionStatus === "running"}
+                        placeholder={
+                          selectedStep.mode === "collab"
+                            ? "与当前步骤 Agent 多轮讨论；满意后点上方「完成此步并继续」…"
+                            : "向本步骤专门 Agent 发消息、补充上下文或回答提问…"
+                        }
+                        onChange={(e) => setStepChatDraft(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                            e.preventDefault();
+                            if (stepChatDraft.trim() && stepSessionStatus !== "running") {
+                              e.currentTarget.form?.requestSubmit();
+                            }
+                          }
+                        }}
+                      />
+                      <div className="wf-inspector-composer-foot">
+                        <span className="wf-inspector-agent-pill">
+                          {selectedRound.agent && renderMark(selectedRound.agent)}
+                          <span>
+                            {selectedRound.agent
+                              ? agentOf(selectedRound.agent).name
+                              : selectedPick
+                                ? agentOf(selectedPick.agent).name
+                                : "Agent"}
+                            {selectedRound.model ? ` · ${selectedRound.model}` : ""}
+                          </span>
+                        </span>
+                        {stepSessionStatus === "running" ? (
+                          <button
+                            type="button"
+                            className="ghost wf-sm-btn"
+                            onClick={() => void onStopStepSession(selectedRound.sessionId!)}
+                          >
+                            停止
+                          </button>
+                        ) : (
+                          <button
+                            type="submit"
+                            className="primary wf-sm-btn"
+                            disabled={!stepChatDraft.trim()}
+                          >
+                            发送
+                          </button>
+                        )}
+                      </div>
+                    </form>
+                  )}
                 </>
               )}
             </div>

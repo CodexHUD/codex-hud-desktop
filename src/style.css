@@ -14407,14 +14407,19 @@ body.is-island-composer {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 10px 14px;
-  border-bottom: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.16));
+  gap: 8px;
+  min-height: 46px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border-l2);
+  background: transparent;
 }
 
 .wf-inspector-tabs {
   display: inline-flex;
-  gap: 4px;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  overflow-x: auto;
 }
 
 .wf-inspector-tabs button {
@@ -14422,19 +14427,27 @@ body.is-island-composer {
   align-items: center;
   gap: 5px;
   height: 28px;
-  padding: 0 11px;
-  border: none;
-  border-radius: 7px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
   background: transparent;
-  color: var(--text-secondary, #9ca3af);
+  color: var(--text-secondary);
   font-size: 12.5px;
   font-weight: 500;
+  white-space: nowrap;
   cursor: pointer;
+  transition: background 140ms var(--ease-standard), color 140ms var(--ease-standard), border-color 140ms var(--ease-standard);
+}
+
+.wf-inspector-tabs button:hover {
+  background: var(--interactive-hover);
+  color: var(--text-primary);
 }
 
 .wf-inspector-tabs button.is-active {
-  background: var(--bg-subtle, rgba(128, 128, 140, 0.18));
-  color: var(--text-primary, inherit);
+  background: var(--surface-segment-active);
+  color: var(--text-primary);
+  border-color: var(--border-l2);
 }
 
 .wf-tab-badge {
@@ -14442,8 +14455,8 @@ body.is-island-composer {
   height: 16px;
   padding: 0 5px;
   border-radius: 999px;
-  background: #f59e0b;
-  color: #111827;
+  background: var(--level-warning-soft);
+  color: var(--level-warning);
   font-size: 10.5px;
   font-weight: 700;
   display: inline-flex;
@@ -14453,7 +14466,7 @@ body.is-island-composer {
 
 .wf-inspector-step-label {
   font-size: 12px;
-  color: var(--text-tertiary, #8b949e);
+  color: var(--text-tertiary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -14472,10 +14485,16 @@ body.is-island-composer {
   min-height: 0;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
 }
 
 .wf-inline-need-wrap {
-  padding: 10px 14px 0;
+  flex: none;
+  max-height: 44%;
+  overflow-y: auto;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border-l2);
+  background: transparent;
 }
 
 .wf-step-messages {
@@ -14491,6 +14510,7 @@ body.is-island-composer {
 .wf-needs-list,
 .wf-step-detail-pane {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
   padding: 14px;
   display: flex;
@@ -14499,18 +14519,18 @@ body.is-island-composer {
 }
 
 .wf-need-card {
-  padding: 13px 14px;
-  border-radius: 12px;
-  border: 1px solid rgba(245, 158, 11, 0.34);
-  background: color-mix(in srgb, rgba(245, 158, 11, 0.08) 70%, var(--bg-elevated, #1a1d24));
+  padding: 12px 14px;
+  border-radius: var(--radius-lg);
+  border: 1px solid color-mix(in srgb, var(--level-warning) 34%, var(--border-l2));
+  background: color-mix(in srgb, var(--level-warning-soft) 55%, var(--surface-panel));
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  gap: 10px;
 }
 
 .wf-need-card.is-failed {
-  border-color: rgba(248, 113, 113, 0.38);
-  background: color-mix(in srgb, rgba(248, 113, 113, 0.08) 70%, var(--bg-elevated, #1a1d24));
+  border-color: color-mix(in srgb, var(--level-critical) 38%, var(--border-l2));
+  background: color-mix(in srgb, var(--level-critical-soft) 55%, var(--surface-panel));
 }
 
 .wf-need-head {
@@ -14519,54 +14539,70 @@ body.is-island-composer {
   gap: 8px;
 }
 
+.wf-need-head strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
 .wf-need-badge {
   padding: 2px 7px;
-  border-radius: 5px;
-  background: rgba(245, 158, 11, 0.22);
-  color: #fbbf24;
+  border-radius: 999px;
+  background: var(--level-warning-soft);
+  color: var(--level-warning);
   font-size: 11px;
   font-weight: 600;
+  flex: none;
+}
+
+.wf-need-card.is-failed .wf-need-badge {
+  background: var(--level-critical-soft);
+  color: var(--level-critical);
 }
 
 .wf-need-prompt {
   margin: 0;
   font-size: 12.5px;
-  line-height: 1.5;
-  color: var(--text-secondary, #cbd5e1);
+  line-height: 1.55;
+  color: var(--text-secondary);
 }
 
 .wf-need-summary {
   padding: 9px 11px;
-  border-radius: 8px;
-  background: rgba(0, 0, 0, 0.16);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-l1);
+  background: var(--surface-recessed);
   font-size: 12px;
 }
 
 .wf-need-summary small {
   display: block;
   margin-bottom: 4px;
-  color: var(--text-tertiary, #8b949e);
+  color: var(--text-tertiary);
 }
 
 .wf-need-summary p {
   margin: 0;
   white-space: pre-wrap;
   line-height: 1.5;
+  color: var(--text-primary);
 }
 
 .wf-need-doc summary {
   cursor: pointer;
   font-size: 12px;
   font-weight: 600;
-  color: #38bdf8;
+  color: var(--accent);
 }
 
 .wf-need-doc pre,
 .wf-detail-doc {
   margin: 8px 0 0;
   padding: 10px;
-  border-radius: 8px;
-  background: rgba(0, 0, 0, 0.22);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-l1);
+  background: var(--surface-recessed);
+  color: var(--text-primary);
   max-height: 240px;
   overflow: auto;
   font-size: 12px;
@@ -14581,38 +14617,62 @@ body.is-island-composer {
   align-items: center;
   gap: 6px;
   font-size: 12px;
+  color: var(--text-secondary);
 }
 
 .wf-choice-pill {
-  padding: 4px 10px;
+  padding: 5px 11px;
   border-radius: 999px;
-  border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.28));
-  background: transparent;
-  color: inherit;
+  border: 1px solid var(--border-l2);
+  background: var(--surface-segment);
+  color: var(--text-secondary);
   font-size: 12px;
   cursor: pointer;
+  transition: background 140ms var(--ease-standard), border-color 140ms var(--ease-standard), color 140ms var(--ease-standard);
+}
+
+.wf-choice-pill:hover {
+  background: var(--interactive-hover);
+  color: var(--text-primary);
+  border-color: var(--border-l3);
 }
 
 .wf-choice-pill.is-active {
-  border-color: #38bdf8;
-  background: rgba(56, 189, 248, 0.16);
-  color: #38bdf8;
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 500;
 }
 
 .wf-need-textarea {
   width: 100%;
   box-sizing: border-box;
-  border-radius: 8px;
-  border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.25));
-  background: rgba(0, 0, 0, 0.16);
-  color: var(--text-primary, inherit);
-  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-l2);
+  background: var(--surface-composer);
+  color: var(--text-primary);
+  padding: 9px 11px;
+  font-family: var(--font-sans);
   font-size: 12.5px;
+  line-height: 1.5;
   resize: vertical;
+  outline: none;
+  transition: border-color 140ms var(--ease-standard), box-shadow 140ms var(--ease-standard);
+}
+
+.wf-need-textarea::placeholder {
+  color: var(--text-tertiary);
+}
+
+.wf-need-textarea:focus {
+  border-color: var(--accent-border);
+  box-shadow: 0 0 0 1.5px var(--accent-soft);
 }
 
 .wf-need-actions {
   display: flex;
+  align-items: center;
+  justify-content: flex-end;
   gap: 8px;
   flex-wrap: wrap;
 }
@@ -14621,7 +14681,7 @@ body.is-island-composer {
   padding: 28px 16px;
   text-align: center;
   font-size: 12.5px;
-  color: var(--text-tertiary, #8b949e);
+  color: var(--text-tertiary);
 }
 
 .wf-detail-section {
@@ -14633,22 +14693,25 @@ body.is-island-composer {
 .wf-detail-section label {
   font-size: 11.5px;
   font-weight: 600;
-  color: var(--text-tertiary, #8b949e);
+  color: var(--text-tertiary);
 }
 
 .wf-detail-section p {
   margin: 0;
   font-size: 12.5px;
   line-height: 1.55;
+  color: var(--text-primary);
 }
 
 .wf-detail-section select {
   height: 32px;
-  border-radius: 8px;
-  border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.25));
-  background: var(--bg-elevated, #1c1f28);
-  color: var(--text-primary, inherit);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-l2);
+  background: var(--surface-composer);
+  color: var(--text-primary);
   padding: 0 10px;
+  font-size: 12.5px;
+  outline: none;
 }
 
 .wf-detail-notes {
@@ -14656,12 +14719,15 @@ body.is-island-composer {
   padding-left: 18px;
   font-size: 12.5px;
   line-height: 1.5;
+  color: var(--text-secondary);
 }
 
 .wf-sm-btn {
-  height: 28px;
-  padding: 0 10px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: var(--radius-sm);
   font-size: 12px;
+  font-weight: 500;
 }
 
 /* ==================== 工作流模板编辑器弹窗 ==================== */
@@ -15281,12 +15347,20 @@ body.is-island-composer {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  background: var(--bg-app, var(--bg, #13151a));
+  background: transparent;
 }
 
 .wf-tab-count {
-  font-size: 11px;
-  color: var(--text-tertiary, #8b949e);
+  min-width: 16px;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--surface-segment);
+  font-size: 10.5px;
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .wf-inspector-step-wrap {
@@ -15303,8 +15377,8 @@ body.is-island-composer {
   justify-content: space-between;
   gap: 8px;
   padding: 8px 12px;
-  border-bottom: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.14));
-  background: color-mix(in srgb, var(--bg-subtle, rgba(128, 128, 140, 0.08)) 65%, transparent);
+  border-bottom: 1px solid var(--border-l2);
+  background: transparent;
 }
 
 .wf-inspector-subbar-left {
@@ -15316,6 +15390,7 @@ body.is-island-composer {
 
 .wf-inspector-subbar-left strong {
   font-size: 12.5px;
+  color: var(--text-primary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -15323,21 +15398,21 @@ body.is-island-composer {
 
 .wf-subbar-status {
   font-size: 11px;
-  color: var(--text-tertiary, #8b949e);
+  color: var(--text-tertiary);
   flex: none;
 }
 
 .wf-subbar-status.is-running {
-  color: #38bdf8;
+  color: var(--level-running);
 }
 .wf-subbar-status.is-needs_you {
-  color: #fbbf24;
+  color: var(--level-warning);
 }
 .wf-subbar-status.is-failed {
-  color: #f87171;
+  color: var(--level-critical);
 }
 .wf-subbar-status.is-done {
-  color: #34d399;
+  color: var(--level-ok);
 }
 
 .wf-inspector-subbar-right {
@@ -15347,12 +15422,41 @@ body.is-island-composer {
   flex: none;
 }
 
+/* 嵌入式主聊天输入框容器（完整复用全局 .compose 与全部控件） */
+.wf-inspector-composer-dock {
+  flex: none;
+  padding: 8px 12px 12px;
+  background: transparent;
+}
+
+.wf-inspector-composer-dock .compose {
+  width: 100%;
+  margin: 0;
+  padding: 10px 11px 9px;
+  border-radius: var(--radius-xl);
+}
+
+.wf-inspector-composer-dock .compose-actions {
+  flex-wrap: wrap;
+  row-gap: 6px;
+  column-gap: 6px;
+}
+
+.wf-inspector-composer-dock .compose-meta {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+
+.wf-inspector-composer-dock .compose-right-tools {
+  margin-left: auto;
+}
+
 .wf-inspector-composer {
   margin: 8px 12px 12px;
-  padding: 9px 11px;
-  border-radius: 12px;
-  border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.24));
-  background: color-mix(in srgb, var(--bg-elevated, #1a1d26) 86%, transparent);
+  padding: 10px 12px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border-l2);
+  background: var(--surface-composer);
   display: flex;
   flex-direction: column;
   gap: 7px;
@@ -15362,7 +15466,7 @@ body.is-island-composer {
   width: 100%;
   border: none;
   background: transparent;
-  color: var(--text-primary, inherit);
+  color: var(--text-primary);
   font-size: 12.5px;
   line-height: 1.48;
   resize: none;
@@ -15381,7 +15485,7 @@ body.is-island-composer {
   align-items: center;
   gap: 6px;
   font-size: 11.5px;
-  color: var(--text-secondary, #9ca3af);
+  color: var(--text-secondary);
   min-width: 0;
   white-space: nowrap;
   overflow: hidden;
@@ -15390,9 +15494,9 @@ body.is-island-composer {
 
 .wf-deliverable-card {
   padding: 12px;
-  border-radius: 11px;
-  border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.2));
-  background: color-mix(in srgb, var(--bg-elevated, #1c1f28) 76%, transparent);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-l2);
+  background: var(--surface-panel);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -15417,8 +15521,9 @@ body.is-island-composer {
   justify-content: space-between;
   gap: 8px;
   padding: 8px 10px;
-  border-radius: 9px;
-  border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.16));
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-l2);
+  background: var(--surface-panel);
 }
 
 .wf-pin-row-title {
@@ -15427,6 +15532,86 @@ body.is-island-composer {
   gap: 6px;
   min-width: 0;
   font-size: 12.5px;
+  color: var(--text-primary);
+}
+
+/* ==================== 玻璃主题下工作流侧边栏与卡片全局统一 ==================== */
+
+:root[data-theme="glass"] .wf-inspector-head,
+:root[data-theme="glass"] .wf-inspector-subbar,
+:root[data-theme="glass"] .wf-inline-need-wrap {
+  border-bottom-color: rgba(255, 255, 255, 0.1);
+}
+
+:root[data-theme="glass"] .wf-inspector-tabs button {
+  background: transparent;
+  border: 1px solid transparent;
+  box-shadow: none;
+}
+
+:root[data-theme="glass"] .wf-inspector-tabs button:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+:root[data-theme="glass"] .wf-inspector-tabs button.is-active {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.18);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2);
+}
+
+:root[data-theme="glass"] .wf-need-card {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 210, 63, 0.1) 0%,
+    rgba(18, 22, 34, 0.48) 100%
+  );
+  border-color: rgba(255, 210, 63, 0.3);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+}
+
+:root[data-theme="glass"] .wf-need-card.is-failed {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 90, 82, 0.12) 0%,
+    rgba(18, 22, 34, 0.48) 100%
+  );
+  border-color: rgba(255, 90, 82, 0.34);
+}
+
+:root[data-theme="glass"] .wf-need-textarea,
+:root[data-theme="glass"] .wf-detail-section select {
+  background: rgba(10, 13, 22, 0.42);
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+:root[data-theme="glass"] .wf-need-textarea:focus {
+  border-color: color-mix(in srgb, var(--accent) 55%, rgba(255, 255, 255, 0.35));
+  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--accent) 36%, transparent);
+}
+
+:root[data-theme="glass"] .wf-deliverable-card,
+:root[data-theme="glass"] .wf-pin-row,
+:root[data-theme="glass"] .wf-need-summary,
+:root[data-theme="glass"] .wf-need-doc pre,
+:root[data-theme="glass"] .wf-detail-doc {
+  background: rgba(16, 20, 32, 0.42);
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+:root[data-theme="glass"] .wf-choice-pill {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+:root[data-theme="glass"] .wf-choice-pill.is-active {
+  background: color-mix(in srgb, var(--accent) 22%, rgba(16, 20, 32, 0.4));
+  border-color: color-mix(in srgb, var(--accent) 60%, rgba(255, 255, 255, 0.25));
+  color: #9cc0ff;
+}
+
+:root[data-theme="glass"] .wf-inspector-composer-dock .compose {
+  border-radius: 20px;
 }
 
 .wf-pin-human-tag {
