@@ -1383,7 +1383,7 @@ export function WorkflowInspectorPanel({
   approvalsSlot?: ReactNode;
   turnProgressSlot?: ReactNode;
   onPreviewAttachment?: (att: { name: string; path: string; isImage: boolean }) => void;
-  onResendMessage?: (text: string) => Promise<boolean>;
+  onResendMessage?: (text: string, replaceMessageId?: string) => Promise<boolean>;
   onQuoteMessage?: (text: string) => void;
   needChoice?: string;
   onNeedChoiceChange?: (stepId: string, choice: string) => void;
@@ -1991,7 +1991,11 @@ export function WorkflowInspectorPanel({
                               : undefined
                           }
                           loadText={loadText}
-                          onResend={row.message.role === "user" ? onResendMessage : undefined}
+                          onResend={
+                            row.message.role === "user" && onResendMessage
+                              ? (editedText) => onResendMessage(editedText, row.message.id)
+                              : undefined
+                          }
                           onQuote={
                             (row.message.role === "user" || row.message.role === "assistant") &&
                             row.message.text.trim()

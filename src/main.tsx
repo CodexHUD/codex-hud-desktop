@@ -3260,7 +3260,7 @@ function WorkspaceApp() {
 
   async function replayPrompt(message: GroupMessage) {
     const text = message.truncated ? (await loadChatText(message.id)).text : message.text;
-    return submitMessage(text.trim());
+    return submitMessage(text.trim(), false, undefined, message.id);
   }
 
   // 实时监测当前会话流式 assistant 输出速率 (tok/s)
@@ -4434,8 +4434,13 @@ function WorkspaceApp() {
     text: string,
     clearDraft = false,
     targetSessionId?: string,
+    replaceMessageId?: string,
   ): Promise<boolean> {
     if (!text || (!targetSessionId && messageSendingLocked) || sendingMessage.current) return false;
+    const validReplaceId =
+      replaceMessageId && !replaceMessageId.startsWith("optimistic-")
+        ? replaceMessageId
+        : undefined;
     sendingMessage.current = true;
     setBusy(true);
     let optimisticId: string | undefined;
@@ -4466,12 +4471,19 @@ function WorkspaceApp() {
     try {
       const accepted = await task(async () => {
         if (!targetSessionId && activeGroup) {
-          addOptimistic(`group:${activeGroup.id}`);
+          if (!validReplaceId) {
+            addOptimistic(`group:${activeGroup.id}`);
+          }
           try {
             const result = await local<{
               accepted: number;
               failed: { agent: AgentId; error: string }[];
-            }>({ method: "group.send", group: activeGroup.id, text });
+            }>({
+              method: "group.send",
+              group: activeGroup.id,
+              text,
+              ...(validReplaceId ? { replaceMessageId: validReplaceId } : {}),
+            });
             if (result.accepted && clearDraft) {
               updateDraft("");
               setPendingAttachments([]);
@@ -4554,9 +4566,16 @@ function WorkspaceApp() {
           setGroup(undefined);
         }
 
-        addOptimistic(`session:${sessionId}`);
+        if (!validReplaceId) {
+          addOptimistic(`session:${sessionId}`);
+        }
         try {
-          await local({ method: "send", session: sessionId, text });
+          await local({
+            method: "send",
+            session: sessionId,
+            text,
+            ...(validReplaceId ? { replaceMessageId: validReplaceId } : {}),
+          });
           if (clearDraft) {
             updateDraft("");
             setPendingAttachments([]);
@@ -6743,7 +6762,11 @@ function WorkspaceApp() {
                                   (m.agent ? <Mark id={m.agent} /> : active && <Mark id={active.agent} />)
                                 }
                                 loadText={loadChatText}
-                                onResend={m.role === "user" ? submitMessage : undefined}
+                                onResend={
+                                  m.role === "user"
+                                    ? (editedText) => submitMessage(editedText, false, undefined, m.id)
+                                    : undefined
+                                }
                                 onQuote={(m.role === "user" || m.role === "assistant") && m.text.trim() ? quoteMessage : undefined}
                                 onReplay={prompt ? () => replayPrompt(prompt) : undefined}
                                 resendDisabled={messageSendingLocked}
@@ -6924,7 +6947,9 @@ function WorkspaceApp() {
                         isImage: att.isImage,
                       })
                     }
-                    onResendMessage={submitMessage}
+                    onResendMessage={(editedText, replaceMessageId) =>
+                      submitMessage(editedText, false, undefined, replaceMessageId)
+                    }
                     onQuoteMessage={quoteMessage}
                     needChoice={currentNeedChoice}
                     onNeedChoiceChange={(stepId, nextChoice) => {
