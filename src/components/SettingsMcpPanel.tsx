@@ -93,6 +93,51 @@ function replaceTemplate(
   return raw.replace(/\$\{([A-Za-z0-9_]+)\}/g, (_, k: string) => vars[k] ?? "");
 }
 
+const MARKET_CACHE_KEY = "codexhud.mcp.marketplace.cache.v1";
+
+type CachedMarketplace = {
+  servers: McpMarketplaceEntry[];
+  lastUpdated: number;
+};
+
+function readCachedMarketplace(): CachedMarketplace | null {
+  try {
+    const raw = localStorage.getItem(MARKET_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<CachedMarketplace>;
+    if (!Array.isArray(parsed.servers) || parsed.servers.length === 0) {
+      return null;
+    }
+    return {
+      servers: parsed.servers,
+      lastUpdated:
+        typeof parsed.lastUpdated === "number" ? parsed.lastUpdated : 0,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedMarketplace(payload: CachedMarketplace) {
+  try {
+    localStorage.setItem(MARKET_CACHE_KEY, JSON.stringify(payload));
+  } catch {
+    /* 忽略本地存储空间限制 */
+  }
+}
+
+function formatCacheTime(ts: number): string {
+  if (!ts) return "";
+  try {
+    return new Date(ts).toLocaleTimeString([], {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  } catch {
+    return "";
+  }
+}
+
 export function SettingsMcpPanel({
   callLocal,
   onNotify,
@@ -115,8 +160,13 @@ export function SettingsMcpPanel({
   const [resContent, setResContent] = useState<McpResourceContent | null>(null);
   const [resLoading, setResLoading] = useState(false);
 
-  // 市场目录
-  const [market, setMarket] = useState<McpMarketplaceEntry[]>([]);
+  // 市场目录（优先从 localStorage 恢复缓存，避免切入页面空白闪烁）
+  const [market, setMarket] = useState<McpMarketplaceEntry[]>(
+    () => readCachedMarketplace()?.servers ?? [],
+  );
+  const [marketUpdatedAt, setMarketUpdatedAt] = useState<number>(
+    () => readCachedMarketplace()?.lastUpdated ?? 0,
+  );
   const [marketLoading, setMarketLoading] = useState(false);
   const [marketSearch, setMarketSearch] = useState("");
   const [marketCategory, setMarketCategory] = useState("all");
@@ -147,13 +197,31 @@ export function SettingsMcpPanel({
   async function loadMarketplace(forceRefresh = false) {
     setMarketLoading(true);
     try {
-      const res = await callLocal<{ servers: McpMarketplaceEntry[] }>({
+      const res = await callLocal<{
+        servers: McpMarketplaceEntry[];
+        lastUpdated?: number;
+      }>({
         method: "mcp.marketplace",
         forceRefresh,
       });
-      setMarket(res.servers);
+      if (Array.isArray(res.servers) && res.servers.length > 0) {
+        const ts = typeof res.lastUpdated === "number" ? res.lastUpdated : Date.now();
+        setMarket(res.servers);
+        setMarketUpdatedAt(ts);
+        writeCachedMarketplace({ servers: res.servers, lastUpdated: ts });
+      }
+      if (forceRefresh) {
+        onNotify(
+          t("已刷新 MCP 市场，共 {p0} 个服务器", {
+            p0: String(res.servers?.length ?? market.length),
+          }),
+          "success",
+        );
+      }
     } catch {
-      /* 忽略离线市场错误 */
+      if (forceRefresh) {
+        onNotify(t("刷新 MCP 市场失败，已保留本地缓存列表"), "error");
+      }
     } finally {
       setMarketLoading(false);
     }
@@ -505,9 +573,11 @@ export function SettingsMcpPanel({
   );
 
   const categories = useMemo(() => {
-    const set = new Set<string>();
-    for (const m of market) set.add(m.category);
-    return [...set].sort((a, b) => a.localeCompare(b));
+    const counts = new Map<string, number>();
+    for (const m of market) {
+      counts.set(m.category, (counts.get(m.category) ?? 0) + 1);
+    }
+    return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
   }, [market]);
 
   const filteredMarket = useMemo(() => {
@@ -711,8 +781,18 @@ export function SettingsMcpPanel({
         <div className="settings-section-block">
           <div className="settings-head">
             <div>
-              <h3>{t("MCP 市场")}</h3>
-              <p>{t("一键安装常用官方与社区 MCP 服务器。")}</p>
+              <h3>
+                {t("MCP 市场")} ({market.length})
+              </h3>
+              <p>
+                {t("一键安装常用官方与社区 MCP 服务器。")}
+                {marketUpdatedAt > 0 && (
+                  <span className="mcp-market-cache-note">
+                    {" · "}
+                    {t("已缓存")} {formatCacheTime(marketUpdatedAt)}
+                  </span>
+                )}
+              </p>
             </div>
             <button
               type="button"
@@ -723,7 +803,7 @@ export function SettingsMcpPanel({
                 size={13}
                 className={marketLoading ? "alma-spin" : undefined}
               />
-              {t("刷新市场")}
+              {marketLoading ? t("刷新中…") : t("刷新市场")}
             </button>
           </div>
 
@@ -736,6 +816,9 @@ export function SettingsMcpPanel({
                 value={marketSearch}
                 onChange={(e) => setMarketSearch(e.target.value)}
               />
+              <span className="alma-search-count">
+                {filteredMarket.length}/{market.length}
+              </span>
             </div>
             <select
               className="git-repo-select"
@@ -743,63 +826,106 @@ export function SettingsMcpPanel({
               value={marketCategory}
               onChange={(e) => setMarketCategory(e.target.value)}
             >
-              <option value="all">{t("全部分类")}</option>
-              {categories.map((cat) => (
+              <option value="all">
+                {t("全部分类")} ({market.length})
+              </option>
+              {categories.map(([cat, count]) => (
                 <option key={cat} value={cat}>
-                  {cat}
+                  {cat} ({count})
                 </option>
               ))}
             </select>
           </div>
 
-          <div className="settings-list">
-            {filteredMarket.map((entry) => {
-              const isInstalled = installedNames.has(entry.name.toLowerCase());
-              return (
-                <div className="setting-row" key={entry.id}>
-                  <div className="setting-name" style={{ flex: 1 }}>
-                    <b className="alma-row-title">
-                      <span>{entry.name}</span>
-                      {entry.verified && (
-                        <span className="agent-auth ready">
-                          <CheckIcon size={10} /> Verified
+          {categories.length > 0 && (
+            <div className="alma-filter-chips">
+              <button
+                type="button"
+                className={`alma-filter-chip ${marketCategory === "all" ? "is-active" : ""}`}
+                onClick={() => setMarketCategory("all")}
+              >
+                {t("全部")} ({market.length})
+              </button>
+              {categories.map(([cat, count]) => (
+                <button
+                  type="button"
+                  key={cat}
+                  className={`alma-filter-chip ${marketCategory === cat ? "is-active" : ""}`}
+                  onClick={() => setMarketCategory(cat)}
+                >
+                  {cat} ({count})
+                </button>
+              ))}
+            </div>
+          )}
+
+          {filteredMarket.length === 0 ? (
+            <div className="empty-card">
+              <p>
+                {marketLoading
+                  ? t("正在加载 MCP 市场目录…")
+                  : t("没有匹配的 MCP 服务器，请尝试清空搜索词或切换分类。")}
+              </p>
+            </div>
+          ) : (
+            <div className="mcp-market-grid">
+              {filteredMarket.map((entry) => {
+                const isInstalled = installedNames.has(entry.name.toLowerCase());
+                const primaryKind = entry.installations[0]?.kind ?? "stdio";
+                return (
+                  <div className="mcp-market-card" key={entry.id}>
+                    <div className="mcp-market-card-head">
+                      <b className="alma-row-title">
+                        <span>{entry.name}</span>
+                        {entry.verified && (
+                          <span className="agent-auth ready">
+                            <CheckIcon size={10} /> Verified
+                          </span>
+                        )}
+                      </b>
+                      <div className="mcp-market-card-actions">
+                        {entry.url && (
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            title={t("打开文档")}
+                            onClick={() => void openUrl(entry.url!)}
+                          >
+                            <ExternalWindowIcon size={13} />
+                          </button>
+                        )}
+                        {isInstalled ? (
+                          <span className="mcp-market-installed">
+                            {t("已安装")}
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            className="primary"
+                            onClick={() => openInstallModal(entry)}
+                          >
+                            {t("安装")}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <p className="mcp-market-card-desc">{entry.description}</p>
+                    <div className="mcp-market-card-meta">
+                      <span className="alma-chip-badge">{entry.category}</span>
+                      <span className="alma-chip-badge">
+                        {primaryKind === "remote" ? "Remote" : "Stdio"}
+                      </span>
+                      {entry.author && (
+                        <span className="mcp-market-card-author">
+                          {entry.author}
                         </span>
                       )}
-                      {entry.author && (
-                        <span className="alma-chip-badge">{entry.author}</span>
-                      )}
-                    </b>
-                    <small>{entry.description}</small>
+                    </div>
                   </div>
-                  <div className="actions">
-                    {entry.url && (
-                      <button
-                        type="button"
-                        className="icon-btn"
-                        title={t("打开文档")}
-                        onClick={() => void openUrl(entry.url!)}
-                      >
-                        <ExternalWindowIcon size={13} />
-                      </button>
-                    )}
-                    {isInstalled ? (
-                      <span className="muted" style={{ fontSize: 12 }}>
-                        {t("已安装")}
-                      </span>
-                    ) : (
-                      <button
-                        type="button"
-                        className="primary"
-                        onClick={() => openInstallModal(entry)}
-                      >
-                        {t("安装")}
-                      </button>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       </div>
 
