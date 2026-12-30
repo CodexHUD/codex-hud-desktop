@@ -443,6 +443,7 @@ const DEFAULT_PRICING_BY_AGENT: Partial<Record<AgentId, ModelPricing>> = {
   copilot: { inputPerM: 3.0, cachedPerM: 0.3, outputPerM: 15, contextWindow: 200_000 },
   goose: { inputPerM: 3.0, cachedPerM: 0.3, outputPerM: 15, contextWindow: 200_000 },
   crush: { inputPerM: 3.0, cachedPerM: 0.3, outputPerM: 15, contextWindow: 200_000 },
+  harness2: { inputPerM: 0.55, cachedPerM: 0.14, outputPerM: 2.19, contextWindow: 128_000 },
 };
 
 export function resolveModelPricing(

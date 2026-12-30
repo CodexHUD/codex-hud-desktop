@@ -42,6 +42,7 @@ const origins: Partial<Record<AgentInfo["id"], string>> = {
   copilot: "GitHub Copilot 会话记录",
   goose: "Goose 会话记录",
   crush: "Crush 会话记录",
+  harness2: "Harness2 会话记录",
 };
 function isWeekly(window: QuotaWindow) {
   return /(?:^|[^a-z0-9])(?:weekly|7d)(?:$|[^a-z0-9])|每周/i.test(

@@ -230,6 +230,7 @@ const agentLogos: Partial<Record<AgentId, string>> = {
   copilot: "copilot.svg",
   goose: "goose.svg",
   crush: "crush.png",
+  harness2: "harness2.svg",
 };
 
 const templateAgentLogos = new Set<AgentId>([
@@ -240,6 +241,7 @@ const templateAgentLogos = new Set<AgentId>([
   "cursor",
   "copilot",
   "goose",
+  "harness2",
 ]);
 
 const count = new Intl.NumberFormat();
@@ -4422,6 +4424,7 @@ function WorkspaceApp() {
           },
         ],
       }));
+      manualStopSessionsRef.current.delete(sid);
       setQueuePausedReason((prev) => ({ ...prev, [sid]: null }));
       updateDraft("");
       setPendingAttachments([]);
@@ -4442,6 +4445,10 @@ function WorkspaceApp() {
         ? replaceMessageId
         : undefined;
     sendingMessage.current = true;
+    const effectiveSid = targetSessionId ?? selected;
+    if (effectiveSid) {
+      manualStopSessionsRef.current.delete(effectiveSid);
+    }
     setBusy(true);
     let optimisticId: string | undefined;
     const addOptimistic = (targetKey: string) => {
@@ -4663,7 +4670,7 @@ function WorkspaceApp() {
     requestAnimationFrame(() => composerInput.current?.focus());
   }
 
-  // 对照 codex-host：当运行中的会话自然完成（running -> idle）时自动按 FIFO 发送下一条排队消息；
+  // 对照 codex-host：当运行中的会话自然完成（running/waiting -> idle）时自动按 FIFO 发送下一条排队消息；
   // 若被手动中止或运行失败，则暂停自动出队并保留队列供用户点击引导/立即发送。
   useEffect(() => {
     const prevMap = prevSessionStatusesRef.current;
@@ -4671,40 +4678,51 @@ function WorkspaceApp() {
     for (const s of state.sessions) {
       nextMap.set(s.id, s.status);
       const prevStatus = prevMap.get(s.id);
-      if (prevStatus === "running" && s.status !== "running") {
-        const queued = queuedBySession[s.id];
-        if (queued && queued.length > 0) {
-          if (manualStopSessionsRef.current.has(s.id)) {
-            manualStopSessionsRef.current.delete(s.id);
-            setQueuePausedReason((prev) => ({ ...prev, [s.id]: "interrupted" }));
-          } else if (s.status === "failed") {
-            setQueuePausedReason((prev) => ({ ...prev, [s.id]: "failed" }));
-          } else if (
-            s.status === "idle" &&
-            !queuePausedReason[s.id] &&
-            !drainingQueueSessionsRef.current.has(s.id) &&
-            !steeringQueueId
-          ) {
-            const head = queued[0];
-            if (head) {
-              drainingQueueSessionsRef.current.add(s.id);
-              setQueuedBySession((prev) => ({
-                ...prev,
-                [s.id]: (prev[s.id] ?? []).filter((entry) => entry.id !== head.id),
-              }));
-              void submitMessage(head.text, false, s.id).then((ok) => {
-                if (!ok) {
-                  setQueuedBySession((prev) => ({
-                    ...prev,
-                    [s.id]: [head, ...(prev[s.id] ?? [])],
-                  }));
-                  setQueuePausedReason((prev) => ({ ...prev, [s.id]: "failed" }));
-                }
-              }).finally(() => {
-                drainingQueueSessionsRef.current.delete(s.id);
-              });
-            }
-          }
+      const wasBusy = prevStatus === "running" || prevStatus === "waiting";
+      const isBusy = s.status === "running" || s.status === "waiting";
+      // 只要会话离开运行态，无论当前队列是否为空，都必须消费清理手动停止标记，避免残留到下一轮正常任务
+      const wasManualStop =
+        wasBusy && !isBusy ? manualStopSessionsRef.current.delete(s.id) : false;
+      const queued = queuedBySession[s.id];
+      if (!queued || queued.length === 0) continue;
+
+      if (wasBusy && !isBusy) {
+        if (wasManualStop) {
+          setQueuePausedReason((prev) => ({ ...prev, [s.id]: "interrupted" }));
+          continue;
+        }
+        if (s.status === "failed") {
+          setQueuePausedReason((prev) => ({ ...prev, [s.id]: "failed" }));
+          continue;
+        }
+      }
+
+      if (
+        s.status === "idle" &&
+        !queuePausedReason[s.id] &&
+        !drainingQueueSessionsRef.current.has(s.id) &&
+        !steeringQueueId
+      ) {
+        const head = queued[0];
+        if (head) {
+          drainingQueueSessionsRef.current.add(s.id);
+          setQueuedBySession((prev) => ({
+            ...prev,
+            [s.id]: (prev[s.id] ?? []).filter((entry) => entry.id !== head.id),
+          }));
+          void submitMessage(head.text, false, s.id)
+            .then((ok) => {
+              if (!ok) {
+                setQueuedBySession((prev) => ({
+                  ...prev,
+                  [s.id]: [head, ...(prev[s.id] ?? [])],
+                }));
+                setQueuePausedReason((prev) => ({ ...prev, [s.id]: "failed" }));
+              }
+            })
+            .finally(() => {
+              drainingQueueSessionsRef.current.delete(s.id);
+            });
         }
       }
     }
@@ -6247,6 +6265,8 @@ function WorkspaceApp() {
               setIsland(visible);
             }}
             chosenWorkspace={chosenWorkspace}
+            callLocal={local}
+            onRefreshState={refreshState}
             onOpenWorkspaceChat={(wsId) => startFreshChat(wsId)}
             onAddDirectory={addDirectory}
             onClearDrafts={clearAllDrafts}

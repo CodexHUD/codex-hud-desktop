@@ -6,7 +6,7 @@ import {
   type ComponentType,
   type ReactNode,
 } from "react";
-import type { AgentId, State } from "@codexhud/contracts";
+import type { AgentId, Command, State } from "@codexhud/contracts";
 import { agentOf } from "@codexhud/contracts";
 import { invoke } from "@tauri-apps/api/core";
 import {
@@ -21,14 +21,20 @@ import {
   KeyboardIcon,
   MoonIcon,
   PaletteIcon,
-  PlusIcon,
+  PlugIcon,
+  RadioIcon,
   RotateCcwIcon,
   SearchIcon,
   SlidersIcon,
   SmartphoneIcon,
+  SparklesIcon,
   SunIcon,
   ZapIcon,
 } from "../icons";
+import { SettingsProjectsPanel } from "./SettingsProjectsPanel";
+import { SettingsSkillsPanel } from "./SettingsSkillsPanel";
+import { SettingsMcpPanel } from "./SettingsMcpPanel";
+import { SettingsChannelsPanel } from "./SettingsChannelsPanel";
 import {
   ACCENT_SWATCHES,
   DEFAULT_KEYBINDINGS,
@@ -59,8 +65,11 @@ export type SettingsSectionId =
   | "chat"
   | "diffs"
   | "keybindings"
-  | "projects"
   | "agents"
+  | "projects"
+  | "skills"
+  | "mcp"
+  | "channels"
   | "devices"
   | "usage"
   | "about";
@@ -116,20 +125,44 @@ export const SETTINGS_SECTIONS: SectionMeta[] = [
     keywords: "快捷键 keybindings 键盘 命令面板 搜索 侧边栏",
   },
   {
-    id: "projects",
-    title: "项目目录",
-    description: "管理已添加到工作台的本地项目目录并快速开启会话。",
-    group: "连接与资源",
-    icon: FolderIcon,
-    keywords: "项目 目录 工作区 workspace 路径",
-  },
-  {
     id: "agents",
     title: "Agent 管理",
     description: "检测本机 CLI 版本、账号授权状态并控制启用范围。",
     group: "连接与资源",
     icon: CpuIcon,
-    keywords: "agent codex claude opencode deepseek workbuddy miaoshou 妙手 catpaw paw gemini qoder kimi qwen cursor copilot goose crush cli 登录 授权 刷新",
+    keywords: "agent codex claude opencode deepseek workbuddy miaoshou 妙手 catpaw paw gemini qoder kimi qwen cursor copilot goose crush harness2 cli 登录 授权 刷新",
+  },
+  {
+    id: "projects",
+    title: "项目",
+    description: "管理本地与远程 SSH 项目目录、Worktree 策略、置顶引用与全局 Git 偏好。",
+    group: "连接与资源",
+    icon: FolderIcon,
+    keywords: "项目 目录 工作区 workspace 路径 ssh remote worktree git 置顶 引用",
+  },
+  {
+    id: "skills",
+    title: "技能",
+    description: "管理本机与各工具目录中的 SKILL.md 技能、自动提炼规则与编码 Agent 同步。",
+    group: "连接与资源",
+    icon: SparklesIcon,
+    keywords: "技能 skill skills skill.md claude codex agents 提炼 同步 启用",
+  },
+  {
+    id: "mcp",
+    title: "MCP 服务器",
+    description: "配置本地 stdio 与远程 HTTP/SSE MCP 服务器、探测工具与资源、浏览市场一键安装。",
+    group: "连接与资源",
+    icon: PlugIcon,
+    keywords: "mcp server 服务器 stdio sse http 工具 tools resources 市场 marketplace",
+  },
+  {
+    id: "channels",
+    title: "渠道",
+    description: "接入 Telegram、Discord、飞书、Lark、钉钉、微信、Raft 与邮箱收发。",
+    group: "连接与资源",
+    icon: RadioIcon,
+    keywords: "渠道 channel telegram discord 飞书 feishu lark 钉钉 dingtalk 微信 weixin wechat raft 邮箱 email imap smtp bot",
   },
   {
     id: "devices",
@@ -170,6 +203,8 @@ interface SettingsCenterProps {
   island: boolean;
   onToggleIsland: (visible: boolean) => void;
   chosenWorkspace: string;
+  callLocal: <T>(command: Command) => Promise<T>;
+  onRefreshState: () => void;
   onOpenWorkspaceChat: (workspaceId: string) => void;
   onAddDirectory: () => Promise<string | undefined>;
   onClearDrafts: () => void;
@@ -199,6 +234,8 @@ export function SettingsCenter({
   island,
   onToggleIsland,
   chosenWorkspace,
+  callLocal,
+  onRefreshState,
   onOpenWorkspaceChat,
   onAddDirectory,
   onClearDrafts,
@@ -1301,81 +1338,45 @@ export function SettingsCenter({
           </div>
         )}
 
-        {/* 6. 项目目录 */}
+        {/* 6. 项目 */}
         {activeSection === "projects" && (
-          <div className="settings-scroll">
-            <div className="settings-container">
-              <div className="settings-head">
-                <div>
-                  <h3>{t("工作目录列表 (")}{state.workspaces.length})</h3>
-                  <p>{t("所有在工作台注册的本地项目目录，点击即可快速切换并开启新会话。")}</p>
-                </div>
-                <button
-                  type="button"
-                  className="primary"
-                  onClick={() => void onAddDirectory()}
-                >
-                  <PlusIcon size={13} />
-                  {t("添加项目目录")}
-                </button>
-              </div>
+          <SettingsProjectsPanel
+            state={state}
+            chosenWorkspace={chosenWorkspace}
+            callLocal={callLocal}
+            onRefreshState={onRefreshState}
+            onOpenWorkspaceChat={onOpenWorkspaceChat}
+            onAddDirectory={onAddDirectory}
+            onNotify={onNotify}
+            renderSwitch={renderSwitch}
+          />
+        )}
 
-              {!state.workspaces.length ? (
-                <div className="settings-card">
-                  <p className="muted">{t("尚未添加任何本地项目目录。")}</p>
-                </div>
-              ) : (
-                <div className="settings-list">
-                  {state.workspaces.map((ws) => {
-                    const sessionCount = state.sessions.filter(
-                      (s) => s.workspace === ws.id && !s.group,
-                    ).length;
-                    const groupCount = state.groups.filter(
-                      (g) => g.workspace === ws.id,
-                    ).length;
-                    const isCurrent = ws.id === chosenWorkspace;
-                    return (
-                      <div className="setting-row" key={ws.id}>
-                        <div className="setting-name">
-                          <b>
-                            {ws.name}
-                            {isCurrent && (
-                              <span className="agent-auth ready">{t("当前目录")}</span>
-                            )}
-                          </b>
-                          <small className="mono-path" title={ws.path}>
-                            {ws.path}
-                          </small>
-                          <small>
-                            {sessionCount} {t("个会话 ·")} {groupCount} {t("个群聊")}
-                          </small>
-                        </div>
-                        <div className="actions">
-                          <button
-                            type="button"
-                            className="icon-btn"
-                            title={t("复制目录路径")}
-                            aria-label={t("复制 {p0} 路径", { p0: ws.name })}
-                            onClick={() =>
-                              void handleCopyText(ws.path, t("项目路径"))
-                            }
-                          >
-                            <CopyIcon size={13} />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onOpenWorkspaceChat(ws.id)}
-                          >
-                            {t("打开并新聊")}
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          </div>
+        {/* 6.1 技能 */}
+        {activeSection === "skills" && (
+          <SettingsSkillsPanel
+            workspacePath={
+              state.workspaces.find((w) => w.id === chosenWorkspace)?.path
+            }
+            callLocal={callLocal}
+            onNotify={onNotify}
+            renderSwitch={renderSwitch}
+          />
+        )}
+
+        {/* 6.2 MCP 服务器 */}
+        {activeSection === "mcp" && (
+          <SettingsMcpPanel callLocal={callLocal} onNotify={onNotify} />
+        )}
+
+        {/* 6.3 渠道 */}
+        {activeSection === "channels" && (
+          <SettingsChannelsPanel
+            state={state}
+            callLocal={callLocal}
+            onNotify={onNotify}
+            renderSwitch={renderSwitch}
+          />
         )}
 
         {/* 7. Agent 管理 */}

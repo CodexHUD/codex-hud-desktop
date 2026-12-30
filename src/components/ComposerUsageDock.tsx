@@ -61,6 +61,7 @@ const AGENT_LOGO_FILES: Partial<Record<AgentId, string>> = {
   copilot: "copilot.svg",
   goose: "goose.svg",
   crush: "crush.png",
+  harness2: "harness2.svg",
 };
 
 const TEMPLATE_AGENT_LOGOS = new Set<AgentId>([
@@ -71,6 +72,7 @@ const TEMPLATE_AGENT_LOGOS = new Set<AgentId>([
   "cursor",
   "copilot",
   "goose",
+  "harness2",
 ]);
 
 function formatUsd(usd?: number): string {
