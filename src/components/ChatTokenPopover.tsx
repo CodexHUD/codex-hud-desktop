@@ -3,6 +3,7 @@ import {
   agentOf,
   formatCompactTokensZh,
   type AgentId,
+  type AutoCompactConfig,
   type SessionAgentToken,
 } from "@codexhud/contracts";
 import { t, useLocale } from "../i18n";
@@ -15,13 +16,22 @@ export function ChatTokenPopover({
   totalTokens,
   agentTokens,
   renderAgentIcon,
+  autoCompact,
+  canCompact,
+  onCompact,
+  onToggleAutoCompact,
 }: {
   totalTokens: number;
   agentTokens: readonly SessionAgentToken[];
   renderAgentIcon: (agent: AgentId) => ReactNode;
+  autoCompact?: AutoCompactConfig;
+  canCompact?: boolean;
+  onCompact?: () => Promise<void> | void;
+  onToggleAutoCompact?: (enabled: boolean) => Promise<void> | void;
 }) {
   useLocale();
   const [open, setOpen] = useState(false);
+  const [compacting, setCompacting] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -48,6 +58,19 @@ export function ChatTokenPopover({
 
   const displayTotal =
     totalTokens > 0 ? formatCompactTokensZh(totalTokens) : "0";
+
+  const hasBreakdown = sorted.some(
+    (row) =>
+      row.input !== undefined ||
+      row.output !== undefined ||
+      row.cached !== undefined,
+  );
+  const sumInput = sorted.reduce((acc, row) => acc + (row.input ?? 0), 0);
+  const sumOutput = sorted.reduce((acc, row) => acc + (row.output ?? 0), 0);
+  const sumCached = sorted.reduce((acc, row) => acc + (row.cached ?? 0), 0);
+  const sumUncached = Math.max(0, sumInput - sumCached);
+  const sumCachePct =
+    sumInput > 0 ? Math.min(100, Math.round((sumCached / sumInput) * 100)) : 0;
 
   return (
     <div className="chat-task-popover-wrap" ref={rootRef}>
@@ -77,29 +100,146 @@ export function ChatTokenPopover({
             </div>
           </div>
 
+          {hasBreakdown && (
+            <div className="chat-token-summary">
+              <div
+                className="chat-token-stat"
+                title={t("非缓存新输入：{p0}", {
+                  p0: sumUncached.toLocaleString(),
+                })}
+              >
+                <span className="chat-token-stat-label">{t("非缓存")}</span>
+                <span className="chat-token-stat-val">
+                  {formatCompactTokensZh(sumUncached)}
+                </span>
+              </div>
+              <div
+                className="chat-token-stat"
+                title={t("缓存命中：{p0} ({p1}%)", {
+                  p0: sumCached.toLocaleString(),
+                  p1: String(sumCachePct),
+                })}
+              >
+                <span className="chat-token-stat-label">
+                  {t("缓存命中")} {sumInput > 0 ? `${sumCachePct}%` : ""}
+                </span>
+                <span className="chat-token-stat-val is-cached">
+                  {formatCompactTokensZh(sumCached)}
+                </span>
+              </div>
+              <div
+                className="chat-token-stat"
+                title={t("输出：{p0}", {
+                  p0: sumOutput.toLocaleString(),
+                })}
+              >
+                <span className="chat-token-stat-label">{t("输出")}</span>
+                <span className="chat-token-stat-val">
+                  {formatCompactTokensZh(sumOutput)}
+                </span>
+              </div>
+            </div>
+          )}
+
           {sorted.length === 0 ? (
             <div className="chat-token-empty">{t("当前会话暂无 Token 消耗记录")}</div>
           ) : (
             <ul className="chat-token-agent-list">
-              {sorted.map((row) => (
-                <li key={row.agent} className="chat-token-agent-row">
-                  <div className="chat-token-agent-left">
-                    <span className="chat-token-agent-logo">
-                      {renderAgentIcon(row.agent)}
-                    </span>
-                    <span className="chat-token-agent-name">
-                      {agentOf(row.agent).name}
-                    </span>
-                  </div>
-                  <span
-                    className="chat-token-agent-val"
-                    title={`${row.tokens.toLocaleString()} tokens`}
-                  >
-                    {formatCompactTokensZh(row.tokens)}
-                  </span>
-                </li>
-              ))}
+              {sorted.map((row) => {
+                const rowInput = row.input ?? 0;
+                const rowOutput = row.output ?? 0;
+                const rowCached = row.cached ?? 0;
+                const rowUncached = Math.max(0, rowInput - rowCached);
+                const rowCachePct =
+                  rowInput > 0
+                    ? Math.min(100, Math.round((rowCached / rowInput) * 100))
+                    : 0;
+                const rowHasDetail =
+                  row.input !== undefined ||
+                  row.output !== undefined ||
+                  row.cached !== undefined;
+                return (
+                  <li key={row.agent} className="chat-token-agent-row">
+                    <div className="chat-token-agent-top">
+                      <div className="chat-token-agent-left">
+                        <span className="chat-token-agent-logo">
+                          {renderAgentIcon(row.agent)}
+                        </span>
+                        <span className="chat-token-agent-name">
+                          {agentOf(row.agent).name}
+                        </span>
+                      </div>
+                      <span
+                        className="chat-token-agent-val"
+                        title={`${row.tokens.toLocaleString()} tokens`}
+                      >
+                        {formatCompactTokensZh(row.tokens)}
+                      </span>
+                    </div>
+                    {rowHasDetail && (
+                      <div className="chat-token-agent-sub">
+                        <span>
+                          {t("非缓存")} {formatCompactTokensZh(rowUncached)}
+                        </span>
+                        <span>
+                          {t("缓存")} {formatCompactTokensZh(rowCached)}
+                          {rowInput > 0 ? ` (${rowCachePct}%)` : ""}
+                        </span>
+                        <span>
+                          {t("输出")} {formatCompactTokensZh(rowOutput)}
+                        </span>
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
+          )}
+
+          {(onCompact || onToggleAutoCompact) && (
+            <div className="chat-token-actions">
+              {onToggleAutoCompact && (
+                <label className="chat-token-auto-toggle">
+                  <span className="chat-token-auto-label">
+                    <span>{t("自动压缩长会话")}</span>
+                    <small>
+                      {t("超过 {p0}% 或 {p1} 自动交接", {
+                        p0: String(autoCompact?.thresholdPercent ?? 65),
+                        p1: formatCompactTokensZh(
+                          autoCompact?.maxContextTokens ?? 160_000,
+                        ),
+                      })}
+                    </small>
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={autoCompact?.enabled !== false}
+                    onChange={(e) => {
+                      void onToggleAutoCompact(e.target.checked);
+                    }}
+                  />
+                </label>
+              )}
+              {onCompact && (
+                <button
+                  type="button"
+                  className="chat-token-compact-btn"
+                  disabled={!canCompact || compacting}
+                  onClick={async () => {
+                    if (!canCompact || compacting) return;
+                    setCompacting(true);
+                    try {
+                      await onCompact();
+                      setOpen(false);
+                    } finally {
+                      setCompacting(false);
+                    }
+                  }}
+                >
+                  {compacting ? t("正在压缩上下文…") : t("立即压缩上下文")}
+                </button>
+              )}
+            </div>
           )}
         </div>
       )}

@@ -120,6 +120,7 @@ import { SshWorkspaceDialog } from "./components/SshWorkspaceDialog";
 import { ToolActivityGroup } from "./components/ToolActivityGroup";
 import { useTimelineFollow } from "./components/useTimelineFollow";
 import { TurnNavigator } from "./components/TurnNavigator";
+import { ChatClipboardDock } from "./components/ChatClipboardDock";
 import { WorkbenchPanelHandle, useWorkbenchPanelWidth } from "./components/WorkbenchPanelHandle";
 import {
   SidebarContextMenu,
@@ -3130,6 +3131,56 @@ function WorkspaceApp() {
     saveDraftMap({});
   }, []);
 
+  // 自动采集 PC 应用内的复制操作（Cmd/Ctrl+C 划选复制 + 代码块/按钮 clipboard.writeText）同步到共享贴粘板
+  useEffect(() => {
+    let lastRecorded = "";
+    let lastRecordedAt = 0;
+    const recordCopied = (raw: string | undefined | null) => {
+      const text = (raw ?? "").trim();
+      if (!text) return;
+      const now = Date.now();
+      if (text === lastRecorded && now - lastRecordedAt < 1200) return;
+      lastRecorded = text;
+      lastRecordedAt = now;
+      void local({
+        method: "clipboard.add",
+        text: text.slice(0, 16_384),
+        source: "pc",
+      }).catch(() => {});
+    };
+
+    const onCopy = () => {
+      const sel = window.getSelection?.()?.toString();
+      if (sel && sel.trim()) {
+        recordCopied(sel);
+      }
+    };
+    document.addEventListener("copy", onCopy);
+
+    const clip = navigator.clipboard;
+    const origWriteText = clip?.writeText?.bind(clip);
+    if (clip && origWriteText) {
+      try {
+        clip.writeText = (data: string) => {
+          recordCopied(data);
+          return origWriteText(data);
+        };
+      } catch {
+        /* 部分只读环境不支持覆盖 writeText，保留 copy 事件监听 */
+      }
+    }
+    return () => {
+      document.removeEventListener("copy", onCopy);
+      if (clip && origWriteText) {
+        try {
+          clip.writeText = origWriteText;
+        } catch {
+          /* ignore */
+        }
+      }
+    };
+  }, []);
+
   // 当前对话有效的 Agent / Model / Effort（有活跃会话跟会话，Hero 态跟草稿）
   const draftChatAgent = sshWorkspace ? "codex" : draftAgent;
   const currentAgent: AgentId = active ? active.agent : draftChatAgent;
@@ -5892,7 +5943,37 @@ function WorkspaceApp() {
 
       <div className="topbar-tools" role="group" aria-label={t("工作台工具")}>
         {view === "chat" && !isHero && (active || activeGroup) && (() => {
-          const byAgent = new Map<AgentId, number>();
+          const byAgent = new Map<
+            AgentId,
+            { tokens: number; input: number; output: number; cached: number; hasDetail: boolean }
+          >();
+          const addAgent = (
+            agent: AgentId,
+            tokens: number,
+            input?: number,
+            output?: number,
+            cached?: number,
+          ) => {
+            const prev = byAgent.get(agent) ?? {
+              tokens: 0,
+              input: 0,
+              output: 0,
+              cached: 0,
+              hasDetail: false,
+            };
+            const hasDetail =
+              prev.hasDetail ||
+              input !== undefined ||
+              output !== undefined ||
+              cached !== undefined;
+            byAgent.set(agent, {
+              tokens: prev.tokens + tokens,
+              input: prev.input + (input ?? 0),
+              output: prev.output + (output ?? 0),
+              cached: prev.cached + (cached ?? 0),
+              hasDetail,
+            });
+          };
           const targetSessions = activeGroup
             ? state.sessions.filter((s) => s.group === activeGroup.id)
             : active
@@ -5901,22 +5982,31 @@ function WorkspaceApp() {
           for (const s of targetSessions) {
             if (s.agentTokens && s.agentTokens.length > 0) {
               for (const row of s.agentTokens) {
-                byAgent.set(row.agent, (byAgent.get(row.agent) ?? 0) + row.tokens);
+                addAgent(row.agent, row.tokens, row.input, row.output, row.cached);
               }
             } else if ((s.totalTokens ?? 0) > 0) {
-              byAgent.set(s.agent, (byAgent.get(s.agent) ?? 0) + (s.totalTokens ?? 0));
+              addAgent(s.agent, s.totalTokens ?? 0);
             }
           }
           // 兼容当前正在进行中的实时会话指标（若尚未落库）
           const liveMetrics = state.selected?.metrics;
           if (byAgent.size === 0 && active && liveMetrics) {
-            const liveTotal = (liveMetrics.totalInput ?? 0) + (liveMetrics.totalOutput ?? 0);
+            const liveIn = liveMetrics.totalInput ?? 0;
+            const liveOut = liveMetrics.totalOutput ?? 0;
+            const liveCached = liveMetrics.totalCached ?? 0;
+            const liveTotal = liveIn + liveOut;
             if (liveTotal > 0) {
-              byAgent.set(active.agent, liveTotal);
+              addAgent(active.agent, liveTotal, liveIn, liveOut, liveCached);
             }
           }
           const agentTokens = Array.from(byAgent.entries())
-            .map(([agent, tokens]) => ({ agent, tokens }))
+            .map(([agent, d]) => ({
+              agent,
+              tokens: d.tokens,
+              ...(d.hasDetail
+                ? { input: d.input, output: d.output, cached: d.cached }
+                : {}),
+            }))
             .sort((a, b) => b.tokens - a.tokens);
           const totalTokens = agentTokens.reduce((acc, item) => acc + item.tokens, 0);
           return (
@@ -5924,6 +6014,44 @@ function WorkspaceApp() {
               totalTokens={totalTokens}
               agentTokens={agentTokens}
               renderAgentIcon={(id) => <Mark id={id} />}
+              autoCompact={state.autoCompact}
+              canCompact={Boolean(
+                active &&
+                  !activeGroup &&
+                  active.status !== "running" &&
+                  messages.length > 0,
+              )}
+              onCompact={
+                active && !activeGroup
+                  ? async () => {
+                      const res = await task(() =>
+                        local<{ compacted?: boolean; reason?: string }>({
+                          method: "session.compact",
+                          session: active.id,
+                        }),
+                      );
+                      if (res?.compacted) {
+                        notify(t("已压缩会话上下文，下条消息将在新线程无缝继续"), "success");
+                      } else if (res?.reason) {
+                        notify(res.reason, "info");
+                      }
+                    }
+                  : undefined
+              }
+              onToggleAutoCompact={async (enabled) => {
+                await task(() =>
+                  local({
+                    method: "settings.autoCompact",
+                    enabled,
+                  }),
+                );
+                notify(
+                  enabled
+                    ? t("已开启长会话自动压缩")
+                    : t("已关闭长会话自动压缩"),
+                  "info",
+                );
+              }}
             />
           );
         })()}
@@ -6776,6 +6904,27 @@ function WorkspaceApp() {
                     <TurnNavigator
                       messages={messages}
                       viewportRef={timeline.viewport}
+                    />
+                    <ChatClipboardDock
+                      items={state.clipboard ?? []}
+                      onPick={(text) => {
+                        const next = draft.trim() ? `${draft}\n${text}` : text;
+                        updateDraft(next);
+                        const box = document.querySelector<HTMLTextAreaElement>(
+                          ".composer textarea",
+                        );
+                        box?.focus();
+                      }}
+                      onDelete={(id) => {
+                        void local({ method: "clipboard.delete", id }).catch(
+                          () => {},
+                        );
+                      }}
+                      onClear={() => {
+                        void local({ method: "clipboard.clear" }).catch(
+                          () => {},
+                        );
+                      }}
                     />
                     <div
                       ref={timeline.viewport}
