@@ -40,6 +40,7 @@ import {
   latestRoundForStep,
   parsePromptAttachments,
   reasoningEffort,
+  splitMessagesByLatestCompact,
   agentsFor,
   isCustomAgent,
   stepStateInRun,
@@ -671,7 +672,7 @@ function HandoffBadge({
     };
   }, [open]);
 
-  const charCount = preview?.length ?? 0;
+  const tokenCount = preview ? estimateTextTokens(preview) : 0;
 
   return (
     <div className="handoff-pill-wrap" ref={rootRef}>
@@ -679,15 +680,21 @@ function HandoffBadge({
         type="button"
         className={`handoff-pill ${open ? "is-open" : ""}`}
         onClick={() => setOpen((v) => !v)}
-        title={t("点击查看或取消即将发送的上下文交接检查点")}
+        title={
+          tokenCount > 0
+            ? t("点击查看或取消即将发送的上下文交接检查点（约 {p0} tokens）", {
+                p0: tokenCount.toLocaleString(),
+              })
+            : t("点击查看或取消即将发送的上下文交接检查点")
+        }
       >
         <SwapIcon size={11} />
         {t("已备上下文交接")}
-        {charCount > 0 && (
+        {tokenCount > 0 && (
           <span className="handoff-pill-size">
-            {charCount >= 1000
-              ? `${(charCount / 1000).toFixed(1)}k`
-              : `${charCount}`}
+            {tokenCount >= 1000
+              ? `${(tokenCount / 1000).toFixed(1)}k`
+              : `${tokenCount}`}
           </span>
         )}
       </button>
@@ -696,7 +703,13 @@ function HandoffBadge({
           <div className="handoff-popover-head">
             <div>
               <strong>{t("上下文交接检查点")}</strong>
-              <small>{t("发送下一条消息时自动附带，完成后自动清除")}</small>
+              <small>
+                {tokenCount > 0
+                  ? t("约 {p0} tokens · 发送下一条消息时自动附带，完成后自动清除", {
+                      p0: tokenCount.toLocaleString(),
+                    })
+                  : t("发送下一条消息时自动附带，完成后自动清除")}
+              </small>
             </div>
             <button
               type="button"
@@ -3274,13 +3287,31 @@ function WorkspaceApp() {
         : serverMessages,
     [serverMessages, pendingForCurrent],
   );
+  const compactSplit = useMemo(
+    () => splitMessagesByLatestCompact(messages),
+    [messages],
+  );
+  const [viewingCompactHistory, setViewingCompactHistory] = useState(false);
+  useEffect(() => {
+    setViewingCompactHistory(false);
+  }, [currentMessageTargetKey]);
+  useEffect(() => {
+    if (!compactSplit.hasHistory && viewingCompactHistory) {
+      setViewingCompactHistory(false);
+    }
+  }, [compactSplit.hasHistory, viewingCompactHistory]);
+  const isShowingCompactHistory = viewingCompactHistory && compactSplit.hasHistory;
+  const displayedMessages = isShowingCompactHistory
+    ? compactSplit.historyMessages
+    : compactSplit.currentMessages;
+
   const conversationRows = useMemo(() => {
     const rows: Array<
       { kind: "tools"; messages: GroupMessage[] } |
       { kind: "message"; message: GroupMessage; prompt?: GroupMessage }
     > = [];
     let precedingPrompt: GroupMessage | undefined;
-    for (const message of messages) {
+    for (const message of displayedMessages) {
       if (message.role === "tool") {
         if (prefs.toolCallVisibility === "hidden") continue;
         const tail = rows.at(-1);
@@ -3295,7 +3326,7 @@ function WorkspaceApp() {
       rows.push({ kind: "message", message, prompt });
     }
     return rows;
-  }, [activeGroup, messages, prefs.toolCallVisibility]);
+  }, [activeGroup, displayedMessages, prefs.toolCallVisibility]);
 
   function quoteMessage(text: string) {
     const clean = text.trim();
@@ -5768,7 +5799,7 @@ function WorkspaceApp() {
               agentId={currentAgent}
               agentInfo={currentAgentInfo}
               modelId={currentModelId}
-              messages={messages}
+              messages={compactSplit.currentMessages}
               sessionMetrics={state.selected?.metrics}
               liveTps={liveTps}
               lastTps={active ? lastTpsMap[active.id] : undefined}
@@ -6903,9 +6934,49 @@ function WorkspaceApp() {
                 <>
                   <div className="timeline-wrap">
                     <TurnNavigator
-                      messages={messages}
+                      messages={displayedMessages}
                       viewportRef={timeline.viewport}
                     />
+                    {compactSplit.hasHistory && (
+                      <button
+                        type="button"
+                        className={`chat-history-toggle-btn ${isShowingCompactHistory ? "is-active" : ""}`}
+                        aria-label={
+                          isShowingCompactHistory
+                            ? t("返回当前对话")
+                            : t("查看压缩前历史记录")
+                        }
+                        aria-pressed={isShowingCompactHistory}
+                        title={
+                          isShowingCompactHistory
+                            ? t("返回当前对话")
+                            : t("查看压缩前历史记录")
+                        }
+                        onClick={() => {
+                          setViewingCompactHistory((v) => !v);
+                          requestAnimationFrame(() => {
+                            const vp = timeline.viewport.current;
+                            if (vp) vp.scrollTop = vp.scrollHeight;
+                          });
+                        }}
+                      >
+                        <svg
+                          width="15"
+                          height="15"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.9"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          aria-hidden="true"
+                        >
+                          <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+                          <path d="M3 3v5h5" />
+                          <path d="M12 7v5l3 2" />
+                        </svg>
+                      </button>
+                    )}
                     <ChatClipboardDock
                       items={state.clipboard ?? []}
                       onPick={(text) => {
@@ -6970,12 +7041,22 @@ function WorkspaceApp() {
                                 }
                                 loadText={loadChatText}
                                 onResend={
-                                  m.role === "user"
+                                  !isShowingCompactHistory && m.role === "user"
                                     ? (editedText) => submitMessage(editedText, false, undefined, m.id)
                                     : undefined
                                 }
-                                onQuote={(m.role === "user" || m.role === "assistant") && m.text.trim() ? quoteMessage : undefined}
-                                onReplay={prompt ? () => replayPrompt(prompt) : undefined}
+                                onQuote={
+                                  !isShowingCompactHistory &&
+                                  (m.role === "user" || m.role === "assistant") &&
+                                  m.text.trim()
+                                    ? quoteMessage
+                                    : undefined
+                                }
+                                onReplay={
+                                  !isShowingCompactHistory && prompt
+                                    ? () => replayPrompt(prompt)
+                                    : undefined
+                                }
                                 resendDisabled={messageSendingLocked}
                                 notify={notify}
                               />
@@ -6983,20 +7064,22 @@ function WorkspaceApp() {
                           })}
                         </Suspense>
 
-                        {requests.map((request) => (
-                          <ApprovalCard
-                            key={request.id}
-                            request={request}
-                            decide={async (decision) => {
-                              await local({
-                                method: "decide",
-                                approval: request.id,
-                                decision,
-                              });
-                            }}
-                          />
-                        ))}
-                        {(turnProgress || active?.status === "running") && (() => {
+                        {!isShowingCompactHistory &&
+                          requests.map((request) => (
+                            <ApprovalCard
+                              key={request.id}
+                              request={request}
+                              decide={async (decision) => {
+                                await local({
+                                  method: "decide",
+                                  approval: request.id,
+                                  decision,
+                                });
+                              }}
+                            />
+                          ))}
+                        {!isShowingCompactHistory &&
+                          (turnProgress || active?.status === "running") && (() => {
                           const liveMetrics = state.selected?.metrics?.live;
                           const since = turnProgress?.since ?? liveMetrics?.startedAt ?? active?.updatedAt ?? Date.now();
                           const elapsedText = formatElapsedZh(Math.max(0, Date.now() - since));
@@ -7023,11 +7106,12 @@ function WorkspaceApp() {
                             </div>
                           );
                         })()}
-                        {!!gitWorkspace &&
+                        {!isShowingCompactHistory &&
+                          !!gitWorkspace &&
                           !sshWorkspace &&
                           !turnProgress &&
                           active?.status !== "running" &&
-                          messages.some((m) => m.role === "assistant") && (
+                          displayedMessages.some((m) => m.role === "assistant") && (
                             <ChatChangesBar
                               workspace={gitWorkspace}
                               refreshKey={
@@ -7062,9 +7146,11 @@ function WorkspaceApp() {
                     )}
                   </div>
 
-                  <div className="compose-dock">
-                    {composerNode}
-                  </div>
+                  {!isShowingCompactHistory && (
+                    <div className="compose-dock">
+                      {composerNode}
+                    </div>
+                  )}
                 </>
               )}
             </div>
