@@ -3292,9 +3292,31 @@ function WorkspaceApp() {
     [messages],
   );
   const [viewingCompactHistory, setViewingCompactHistory] = useState(false);
+  const lastCompactCountRef = useRef<{ key: string | undefined; count: number }>({
+    key: undefined,
+    count: 0,
+  });
   useEffect(() => {
     setViewingCompactHistory(false);
+    lastCompactCountRef.current = {
+      key: currentMessageTargetKey,
+      count: compactSplit.compactCount,
+    };
   }, [currentMessageTargetKey]);
+  useEffect(() => {
+    const prev = lastCompactCountRef.current;
+    if (
+      prev.key === currentMessageTargetKey &&
+      compactSplit.compactCount > prev.count
+    ) {
+      // 自动或手动触发新一次上下文压缩时，立即切回当前对话显示「已压缩会话上下文」并重新计量
+      setViewingCompactHistory(false);
+    }
+    lastCompactCountRef.current = {
+      key: currentMessageTargetKey,
+      count: compactSplit.compactCount,
+    };
+  }, [currentMessageTargetKey, compactSplit.compactCount]);
   useEffect(() => {
     if (!compactSplit.hasHistory && viewingCompactHistory) {
       setViewingCompactHistory(false);
