@@ -310,15 +310,15 @@ export function ChatTokenPopover({
                     <div className="chat-token-context-row">
                       <span className="chat-token-context-val">
                         <b>{formatCompactTokensZh(ctxVal)}</b>
-                        {contextWindow && contextWindow > 0 && ctxVal > 0 && (
+                        {Boolean(contextWindow && contextWindow > 0 && ctxVal > 0) && (
                           <small>
                             {" / "}
-                            {formatCompactTokensZh(contextWindow)}
+                            {formatCompactTokensZh(contextWindow!)}
                             {pct > 0 ? ` (${pct}%)` : ""}
                           </small>
                         )}
                       </span>
-                      {compactCount && compactCount > 1 && (
+                      {(compactCount ?? 0) > 1 && (
                         <span className="chat-token-context-sub">
                           {t("已压缩 {p0} 次", { p0: String(compactCount) })}
                         </span>
