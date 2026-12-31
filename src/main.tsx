@@ -40,6 +40,7 @@ import {
   latestRoundForStep,
   parsePromptAttachments,
   reasoningEffort,
+  estimateCompactSavedTokens,
   splitMessagesByLatestCompact,
   agentsFor,
   isCustomAgent,
@@ -6084,6 +6085,8 @@ function WorkspaceApp() {
                 : ctxEst?.usedTokens;
           const currentContextWindow = serverCtx?.window ?? ctxEst?.contextWindow;
           const currentCompactCount = serverCtx?.compactCount ?? compactSplit.compactCount;
+          const currentSavedTokens =
+            serverCtx?.savedTokens ?? estimateCompactSavedTokens(messages);
           return (
             <ChatTokenPopover
               totalTokens={totalTokens}
@@ -6097,6 +6100,7 @@ function WorkspaceApp() {
               contextWindow={currentContextWindow}
               isCompacted={currentCompactCount > 0}
               compactCount={currentCompactCount}
+              savedTokens={currentSavedTokens}
               canCompact={Boolean(
                 active &&
                   !activeGroup &&

@@ -332,14 +332,18 @@ export default function MessageCard({
                 : undefined
             }
           >
-            <SwapIcon size={12} />
-            <p>{text}</p>
-            {summary && (
-              <span className="compact-summary-toggle">
-                {summaryOpen ? t("收起摘要") : t("查看摘要")}
-              </span>
-            )}
-            <time dateTime={dateTime}>{timeText}</time>
+            <div className="handoff-pill-body">
+              <SwapIcon size={12} />
+              <p>{text}</p>
+            </div>
+            <div className="handoff-pill-footer">
+              {summary && (
+                <span className="compact-summary-toggle">
+                  {summaryOpen ? t("收起摘要") : t("查看摘要")} ›
+                </span>
+              )}
+              <time dateTime={dateTime}>{timeText}</time>
+            </div>
           </div>
           <span className="handoff-line" aria-hidden="true" />
         </div>

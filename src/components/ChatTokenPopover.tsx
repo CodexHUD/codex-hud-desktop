@@ -26,6 +26,7 @@ export function ChatTokenPopover({
   contextWindow,
   isCompacted,
   compactCount,
+  savedTokens,
   canCompact,
   onCompact,
   onToggleAutoCompact,
@@ -41,6 +42,7 @@ export function ChatTokenPopover({
   contextWindow?: number;
   isCompacted?: boolean;
   compactCount?: number;
+  savedTokens?: number;
   canCompact?: boolean;
   onCompact?: () => Promise<void> | void;
   onToggleAutoCompact?: (enabled: boolean) => Promise<void> | void;
@@ -291,6 +293,11 @@ export function ChatTokenPopover({
                         })}
                       </small>
                     </span>
+                    {Boolean(savedTokens && savedTokens > 0) && (
+                      <span className="chat-token-saved-pill">
+                        {t("节省")} {formatCompactTokensZh(savedTokens!)} token
+                      </span>
+                    )}
                     <button
                       type="button"
                       role="switch"

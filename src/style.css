@@ -2397,24 +2397,44 @@ html[data-panel-resizing="true"] { user-select: none; cursor: col-resize; }
 
 .handoff-pill-inline {
   display: inline-flex;
+  flex-direction: column;
   align-items: center;
   gap: 6px;
   max-width: 82%;
-  padding: 3px 10px;
-  border-radius: 999px;
+  padding: 8px 14px;
+  border-radius: 14px;
   background: var(--surface-panel);
   color: var(--text-secondary);
 }
 
+.handoff-pill-body {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  width: 100%;
+}
+
+.handoff-pill-body svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.handoff-pill-footer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
 .handoff-pill-inline p {
   font-size: 12px;
-  line-height: 1.4;
+  line-height: 1.45;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
 .handoff-pill-inline time {
-  margin-left: 4px;
+  margin-left: 0;
   color: var(--text-tertiary);
   font-size: 10.5px;
   font-variant-numeric: tabular-nums;
@@ -12364,6 +12384,21 @@ body.is-island-composer {
   font-size: 12px;
   font-weight: 500;
   color: var(--text-primary);
+  flex: 1;
+  min-width: 0;
+}
+
+.chat-token-saved-pill {
+  flex-shrink: 0;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(52, 211, 153, 0.14);
+  border: 1px solid rgba(52, 211, 153, 0.34);
+  color: #34d399;
+  font-size: 10.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .chat-token-auto-label small {
@@ -12497,7 +12532,7 @@ button.agent-switch.chat-token-switch[aria-checked="true"] > span {
   color: var(--accent, #60a5fa);
 }
 
-/* ---------- 聊天区域右侧边缘小贴边贴粘板按钮与弹层（与左侧刻度导航风格统一） ---------- */
+/* ---------- 聊天区域右侧边缘精致悬浮贴粘板按钮与毛玻璃弹层 ---------- */
 .chat-clipboard-dock {
   position: absolute;
   right: 0;
@@ -12510,19 +12545,23 @@ button.agent-switch.chat-token-switch[aria-checked="true"] > span {
 
 .chat-clipboard-edge-btn {
   display: inline-flex;
+  flex-direction: column;
   align-items: center;
-  gap: 5px;
-  padding: 9px 6px 9px 7px;
-  border-radius: 10px 0 0 10px;
-  border: 1px solid rgba(128, 128, 128, 0.22);
+  justify-content: center;
+  gap: 4px;
+  padding: 9px 7px 9px 8px;
+  border-radius: 12px 0 0 12px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
   border-right: none;
-  background: var(--surface-panel, rgba(24, 28, 38, 0.78));
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  background: color-mix(in srgb, var(--surface-panel, #181c26) 84%, transparent);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
   color: var(--text-secondary);
   cursor: pointer;
-  opacity: 0.72;
-  transition: opacity 0.16s ease, padding 0.16s ease, border-color 0.16s ease, background 0.16s ease;
+  opacity: 0.78;
+  box-shadow: -4px 6px 18px rgba(0, 0, 0, 0.16);
+  transition: opacity 0.18s ease, padding 0.18s ease, border-color 0.18s ease,
+    background-color 0.18s ease, color 0.18s ease, transform 0.18s ease;
 }
 
 .chat-clipboard-edge-btn:hover,
@@ -12530,48 +12569,56 @@ button.agent-switch.chat-token-switch[aria-checked="true"] > span {
   opacity: 1;
   padding-left: 10px;
   padding-right: 9px;
-  border-color: var(--accent-border, rgba(128, 128, 128, 0.38));
+  border-color: color-mix(in srgb, var(--accent, #60a5fa) 55%, transparent);
   color: var(--text-primary);
+  box-shadow: -6px 10px 24px rgba(0, 0, 0, 0.24);
 }
 
-.chat-clipboard-edge-bar {
-  width: 3px;
-  height: 18px;
-  border-radius: 2px;
-  background: currentColor;
-  opacity: 0.75;
+.chat-clipboard-edge-btn.has-items .chat-clipboard-edge-icon {
+  color: var(--accent, #60a5fa);
 }
 
-.chat-clipboard-edge-label {
+.chat-clipboard-edge-icon {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  justify-content: center;
 }
 
 .chat-clipboard-edge-count {
+  min-width: 18px;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--accent, #60a5fa) 16%, transparent);
+  color: var(--accent, #60a5fa);
   font-family: var(--font-mono);
-  font-size: 10.5px;
-  font-weight: 600;
+  font-size: 10px;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
 
 .chat-clipboard-popover {
   position: absolute;
-  right: calc(100% + 10px);
+  right: calc(100% + 12px);
   top: 50%;
   transform: translateY(-50%);
-  width: min(420px, calc(100vw - 64px));
-  max-height: min(680px, 84vh);
+  width: min(410px, calc(100vw - 64px));
+  max-height: min(640px, 82vh);
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 12px;
-  border-radius: 14px;
-  border: 1px solid rgba(128, 128, 128, 0.22);
-  background: var(--surface-panel, rgba(22, 26, 36, 0.92));
-  backdrop-filter: blur(22px);
-  -webkit-backdrop-filter: blur(22px);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
+  gap: 10px;
+  padding: 14px;
+  border-radius: 16px;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  background: color-mix(in srgb, var(--surface-panel, #161a24) 94%, transparent);
+  backdrop-filter: blur(26px) saturate(150%);
+  -webkit-backdrop-filter: blur(26px) saturate(150%);
+  box-shadow:
+    0 20px 48px rgba(0, 0, 0, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
 .chat-clipboard-head {
@@ -12579,20 +12626,37 @@ button.agent-switch.chat-token-switch[aria-checked="true"] > span {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.14);
 }
 
 .chat-clipboard-title-wrap {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  font-size: 13px;
+  gap: 7px;
+  font-size: 13.5px;
   color: var(--text-primary);
 }
 
+.chat-clipboard-title-icon {
+  width: 24px;
+  height: 24px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--accent, #60a5fa) 14%, transparent);
+  color: var(--accent, #60a5fa);
+}
+
 .chat-clipboard-total {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.12);
   font-family: var(--font-mono);
   font-size: 11px;
-  color: var(--text-tertiary);
+  font-weight: 600;
+  color: var(--text-secondary);
 }
 
 .chat-clipboard-head-actions {
@@ -12601,64 +12665,160 @@ button.agent-switch.chat-token-switch[aria-checked="true"] > span {
   gap: 6px;
 }
 
-.chat-clipboard-clear-btn,
-.chat-clipboard-close-btn {
-  border: 1px solid rgba(128, 128, 128, 0.2);
-  background: rgba(128, 128, 128, 0.1);
-  color: var(--text-secondary);
-  border-radius: 999px;
+.chat-clipboard-clear-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-tertiary);
   font-size: 11.5px;
-  padding: 2px 9px;
+  font-weight: 500;
   cursor: pointer;
+  transition: color 0.14s ease, background-color 0.14s ease, border-color 0.14s ease;
 }
 
 .chat-clipboard-clear-btn:hover {
   color: var(--danger, #f87171);
-  border-color: rgba(248, 113, 113, 0.4);
+  background: rgba(248, 113, 113, 0.1);
+  border-color: rgba(248, 113, 113, 0.25);
 }
 
 .chat-clipboard-close-btn {
-  padding: 1px 7px;
-  font-size: 14px;
-  line-height: 1.2;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  background: rgba(148, 163, 184, 0.08);
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: color 0.14s ease, background-color 0.14s ease;
 }
 
 .chat-clipboard-close-btn:hover {
   color: var(--text-primary);
+  background: rgba(148, 163, 184, 0.16);
+}
+
+.chat-clipboard-search {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  background: rgba(148, 163, 184, 0.07);
+  color: var(--text-tertiary);
+}
+
+.chat-clipboard-search:focus-within {
+  border-color: color-mix(in srgb, var(--accent, #60a5fa) 55%, transparent);
+  background: rgba(148, 163, 184, 0.1);
+}
+
+.chat-clipboard-search input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 12px;
+}
+
+.chat-clipboard-search-clear {
+  width: 18px;
+  height: 18px;
+  border: none;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.18);
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
 }
 
 .chat-clipboard-empty {
-  padding: 20px 8px;
+  padding: 28px 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
   text-align: center;
-  font-size: 12px;
+  color: var(--text-tertiary);
+}
+
+.chat-clipboard-empty-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(148, 163, 184, 0.1);
+  color: var(--text-secondary);
+  margin-bottom: 4px;
+}
+
+.chat-clipboard-empty p {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.chat-clipboard-empty small {
+  font-size: 11.5px;
   color: var(--text-tertiary);
 }
 
 .chat-clipboard-list {
   list-style: none;
   margin: 0;
-  padding: 0 2px 0 0;
+  padding: 0 2px 2px 0;
   flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 7px;
   overflow-y: auto;
 }
 
 .chat-clipboard-item {
+  position: relative;
   display: flex;
-  align-items: flex-start;
-  gap: 4px;
-  border-radius: 10px;
-  border: 1px solid rgba(128, 128, 128, 0.14);
-  background: rgba(128, 128, 128, 0.08);
-  transition: border-color 0.15s ease, background 0.15s ease;
+  align-items: stretch;
+  gap: 6px;
+  border-radius: 12px;
+  border: 1px solid rgba(148, 163, 184, 0.13);
+  background: rgba(148, 163, 184, 0.06);
+  overflow: hidden;
+  transition: border-color 0.16s ease, background-color 0.16s ease, transform 0.14s ease;
+}
+
+.chat-clipboard-item::before {
+  content: "";
+  width: 3px;
+  flex: none;
+  background: rgba(148, 163, 184, 0.35);
+  transition: background-color 0.16s ease;
+}
+
+.chat-clipboard-item.is-mobile::before {
+  background: color-mix(in srgb, var(--accent, #60a5fa) 85%, transparent);
 }
 
 .chat-clipboard-item:hover {
-  border-color: var(--accent-border, rgba(128, 128, 128, 0.32));
-  background: rgba(128, 128, 128, 0.14);
+  border-color: color-mix(in srgb, var(--accent, #60a5fa) 40%, transparent);
+  background: rgba(148, 163, 184, 0.11);
 }
 
 .chat-clipboard-item-main {
@@ -12667,59 +12827,101 @@ button.agent-switch.chat-token-switch[aria-checked="true"] > span {
   text-align: left;
   border: none;
   background: transparent;
-  padding: 7px 6px 7px 9px;
+  padding: 9px 4px 9px 8px;
   cursor: pointer;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
 }
 
 .chat-clipboard-item-text {
   font-size: 12.5px;
-  line-height: 1.42;
+  line-height: 1.46;
   color: var(--text-primary);
   display: -webkit-box;
-  -webkit-line-clamp: 4;
+  -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
   word-break: break-word;
   white-space: pre-wrap;
 }
 
+.chat-clipboard-item-text.is-mono {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
 .chat-clipboard-item-meta {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   font-size: 10.5px;
   color: var(--text-tertiary);
 }
 
 .chat-clipboard-source {
-  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.14);
+  color: var(--text-secondary);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
 }
 
 .chat-clipboard-source.is-mobile {
-  color: var(--accent, var(--text-secondary));
+  background: color-mix(in srgb, var(--accent, #60a5fa) 16%, transparent);
+  color: var(--accent, #60a5fa);
 }
 
-.chat-clipboard-del-btn {
+.chat-clipboard-time {
+  font-variant-numeric: tabular-nums;
+}
+
+.chat-clipboard-item-actions {
   flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 6px 7px 6px 2px;
+  opacity: 0.55;
+  transition: opacity 0.15s ease;
+}
+
+.chat-clipboard-item:hover .chat-clipboard-item-actions {
+  opacity: 1;
+}
+
+.chat-clipboard-act-btn {
   width: 24px;
   height: 24px;
-  margin-top: 4px;
-  margin-right: 4px;
-  border: none;
+  border-radius: 7px;
+  border: 1px solid transparent;
   background: transparent;
-  color: var(--text-tertiary);
-  font-size: 15px;
-  line-height: 1;
-  border-radius: 6px;
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   cursor: pointer;
+  transition: color 0.14s ease, background-color 0.14s ease, border-color 0.14s ease;
 }
 
-.chat-clipboard-del-btn:hover {
+.chat-clipboard-act-btn:hover {
+  color: var(--text-primary);
+  background: rgba(148, 163, 184, 0.16);
+}
+
+.chat-clipboard-act-btn.is-copied {
+  color: var(--success, #34d399);
+  background: rgba(52, 211, 153, 0.14);
+}
+
+.chat-clipboard-act-btn.is-danger:hover {
   color: var(--danger, #f87171);
-  background: rgba(248, 113, 113, 0.12);
+  background: rgba(248, 113, 113, 0.14);
 }
 
 .chat-clipboard-pager {
