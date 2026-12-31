@@ -307,25 +307,23 @@ export function ChatTokenPopover({
                     : 0;
                 return (
                   <div className="chat-token-context-bar">
-                    <span className="chat-token-context-label">
-                      {isCompacted ? t("当前已压缩上下文约") : t("当前上下文约")}
-                    </span>
-                    <span className="chat-token-context-val">
-                      <b>{formatCompactTokensZh(ctxVal)}</b>
-                      {contextWindow && contextWindow > 0 && ctxVal > 0 && (
-                        <small>
-                          {" / "}
-                          {formatCompactTokensZh(contextWindow)}
-                          {pct > 0 ? ` (${pct}%)` : ""}
-                        </small>
-                      )}
+                    <div className="chat-token-context-row">
+                      <span className="chat-token-context-val">
+                        <b>{formatCompactTokensZh(ctxVal)}</b>
+                        {contextWindow && contextWindow > 0 && ctxVal > 0 && (
+                          <small>
+                            {" / "}
+                            {formatCompactTokensZh(contextWindow)}
+                            {pct > 0 ? ` (${pct}%)` : ""}
+                          </small>
+                        )}
+                      </span>
                       {compactCount && compactCount > 1 && (
-                        <small>
-                          {" · "}
+                        <span className="chat-token-context-sub">
                           {t("已压缩 {p0} 次", { p0: String(compactCount) })}
-                        </small>
+                        </span>
                       )}
-                    </span>
+                    </div>
                   </div>
                 );
               })() : null}

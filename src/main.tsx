@@ -6063,7 +6063,10 @@ function WorkspaceApp() {
             }))
             .sort((a, b) => b.tokens - a.tokens);
           const totalTokens = agentTokens.reduce((acc, item) => acc + item.tokens, 0);
-          const lastReq = state.selected?.metrics?.lastRequest;
+          const matchedSelected =
+            active && state.selected?.id === active.id ? state.selected : undefined;
+          const lastReq = matchedSelected?.metrics?.lastRequest;
+          const serverCtx = matchedSelected?.contextSummary;
           const ctxEst = active
             ? estimateSessionContext(
                 compactSplit.currentMessages,
@@ -6071,16 +6074,16 @@ function WorkspaceApp() {
                 active.model,
               )
             : undefined;
-          const handoffPreview =
-            active && state.selected?.id === active.id
-              ? state.selected.handoffPreview
-              : undefined;
-          const currentContextTokens =
-            lastReq && lastReq.inputTokens > 0
+          const handoffPreview = matchedSelected?.handoffPreview;
+          const currentContextTokens = serverCtx
+            ? serverCtx.tokens
+            : lastReq && lastReq.inputTokens > 0
               ? (lastReq.estimatedContextTokens ?? lastReq.inputTokens)
               : handoffPreview
                 ? estimateTextTokens(handoffPreview)
                 : ctxEst?.usedTokens;
+          const currentContextWindow = serverCtx?.window ?? ctxEst?.contextWindow;
+          const currentCompactCount = serverCtx?.compactCount ?? compactSplit.compactCount;
           return (
             <ChatTokenPopover
               totalTokens={totalTokens}
@@ -6089,9 +6092,9 @@ function WorkspaceApp() {
               autoCompact={state.autoCompact}
               lastRequest={lastReq}
               contextTokens={currentContextTokens}
-              contextWindow={ctxEst?.contextWindow}
-              isCompacted={compactSplit.compactCount > 0}
-              compactCount={compactSplit.compactCount}
+              contextWindow={currentContextWindow}
+              isCompacted={currentCompactCount > 0}
+              compactCount={currentCompactCount}
               canCompact={Boolean(
                 active &&
                   !activeGroup &&

@@ -12268,15 +12268,21 @@ button.agent-switch.chat-token-switch[aria-checked="true"] > span {
 
 .chat-token-context-bar {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 6px 9px;
+  flex-direction: column;
+  gap: 3px;
+  padding: 7px 10px;
   border-radius: 8px;
   background: rgba(148, 163, 184, 0.12);
   border: 1px solid rgba(148, 163, 184, 0.2);
   font-size: 11.5px;
   line-height: 1.35;
+}
+
+.chat-token-context-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 8px;
 }
 
 .chat-token-context-label {
@@ -12288,6 +12294,7 @@ button.agent-switch.chat-token-switch[aria-checked="true"] > span {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
   color: var(--text-primary);
+  white-space: nowrap;
   text-align: right;
 }
 
@@ -12299,6 +12306,11 @@ button.agent-switch.chat-token-switch[aria-checked="true"] > span {
   font-size: 10.5px;
   color: var(--text-secondary);
   font-weight: 400;
+}
+
+.chat-token-context-sub {
+  font-size: 10.5px;
+  color: var(--text-tertiary);
 }
 
 .chat-token-compact-btn {
@@ -12723,6 +12735,11 @@ button.agent-switch.chat-token-switch[aria-checked="true"] > span {
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.14),
     0 18px 46px rgba(0, 0, 0, 0.56);
+}
+
+.chat-task-dropdown.chat-token-dropdown {
+  width: 336px;
+  max-height: min(620px, calc(100vh - 72px));
 }
 
 .chat-task-dropdown-head {
