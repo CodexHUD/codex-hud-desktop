@@ -6090,6 +6090,8 @@ function WorkspaceApp() {
               agentTokens={agentTokens}
               renderAgentIcon={(id) => <Mark id={id} />}
               autoCompact={state.autoCompact}
+              agentId={active?.agent}
+              modelId={active?.model}
               lastRequest={lastReq}
               contextTokens={currentContextTokens}
               contextWindow={currentContextWindow}

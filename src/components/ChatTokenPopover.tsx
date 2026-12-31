@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   agentOf,
   formatCompactTokensZh,
+  resolveAutoCompactLimit,
   type AgentId,
   type AutoCompactConfig,
   type SessionAgentToken,
@@ -18,6 +19,8 @@ export function ChatTokenPopover({
   agentTokens,
   renderAgentIcon,
   autoCompact,
+  agentId,
+  modelId,
   lastRequest,
   contextTokens,
   contextWindow,
@@ -31,6 +34,8 @@ export function ChatTokenPopover({
   agentTokens: readonly SessionAgentToken[];
   renderAgentIcon: (agent: AgentId) => ReactNode;
   autoCompact?: AutoCompactConfig;
+  agentId?: AgentId;
+  modelId?: string;
   lastRequest?: SessionTurnMetric;
   contextTokens?: number;
   contextWindow?: number;
@@ -264,6 +269,11 @@ export function ChatTokenPopover({
             <div className="chat-token-actions">
               {onToggleAutoCompact && (() => {
                 const autoCompactEnabled = autoCompact?.enabled !== false;
+                const autoLimit = resolveAutoCompactLimit(
+                  agentId,
+                  modelId,
+                  autoCompact,
+                );
                 const toggleAuto = () => {
                   void onToggleAutoCompact(!autoCompactEnabled);
                 };
@@ -276,10 +286,8 @@ export function ChatTokenPopover({
                       <span>{t("自动压缩长会话")}</span>
                       <small>
                         {t("超过 {p0}% 或 {p1} 自动交接", {
-                          p0: String(autoCompact?.thresholdPercent ?? 65),
-                          p1: formatCompactTokensZh(
-                            autoCompact?.maxContextTokens ?? 160_000,
-                          ),
+                          p0: String(autoLimit.percent),
+                          p1: formatCompactTokensZh(autoLimit.maxTokens),
                         })}
                       </small>
                     </span>
