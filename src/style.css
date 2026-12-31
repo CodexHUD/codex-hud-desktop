@@ -3104,12 +3104,55 @@ button.agent-switch[aria-checked="true"] > span {
    ========================================================================== */
 
 .git-panel {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;
   flex: 1;
   min-height: 0;
   background: var(--bg-sidebar);
+}
+
+.git-center-toast {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 40;
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(86%, 320px);
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: rgba(16, 18, 26, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(18px) saturate(150%);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.44);
+  color: #f4f6fa;
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.4;
+  text-align: center;
+}
+
+:root[data-theme="light"] .git-center-toast {
+  background: rgba(24, 28, 38, 0.92);
+  color: #ffffff;
+}
+
+.git-center-toast-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  flex: none;
+  background: #30d158;
+}
+
+.git-center-toast.is-error .git-center-toast-dot {
+  background: #ff5a52;
 }
 
 .workbench-right {

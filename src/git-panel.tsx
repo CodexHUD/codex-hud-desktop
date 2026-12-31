@@ -43,6 +43,28 @@ const sections = [
 
 type CommitAction = "commit" | "commit_and_push" | "push";
 
+const GIT_COMMIT_ACTION_STORAGE_KEY = "codexhud.git.commitAction";
+
+function loadSavedCommitAction(): CommitAction {
+  try {
+    const saved = window.localStorage.getItem(GIT_COMMIT_ACTION_STORAGE_KEY);
+    if (saved === "commit" || saved === "commit_and_push" || saved === "push") {
+      return saved;
+    }
+  } catch {
+    /* ignore */
+  }
+  return "commit";
+}
+
+function saveCommitAction(action: CommitAction) {
+  try {
+    window.localStorage.setItem(GIT_COMMIT_ACTION_STORAGE_KEY, action);
+  } catch {
+    /* ignore */
+  }
+}
+
 interface SplitRow {
   type: "hunk" | "meta" | "pair";
   text?: string;
@@ -328,12 +350,45 @@ export function GitPanel({
   const [excludedPaths, setExcludedPaths] = useState<Set<string>>(new Set());
   const [collapsedTreeDirs, setCollapsedTreeDirs] = useState<Set<string>>(new Set());
   const [commitMessage, setCommitMessage] = useState("");
-  const [commitAction, setCommitAction] = useState<CommitAction>("commit");
+  const [commitAction, setCommitActionState] = useState<CommitAction>(() =>
+    loadSavedCommitAction(),
+  );
+  const setCommitAction = useCallback((next: CommitAction) => {
+    setCommitActionState(next);
+    saveCommitAction(next);
+  }, []);
   const [actionMenuOpen, setActionMenuOpen] = useState(false);
   const [committing, setCommitting] = useState(false);
   const [discarding, setDiscarding] = useState(false);
   const [drafting, setDrafting] = useState(false);
   const [commitError, setCommitError] = useState("");
+  const [centerToast, setCenterToast] = useState<{
+    text: string;
+    tone: "success" | "error";
+  } | null>(null);
+  const centerToastTimerRef = useRef<number | null>(null);
+
+  const showCenterToast = useCallback(
+    (text: string, tone: "success" | "error" = "success") => {
+      if (centerToastTimerRef.current !== null) {
+        window.clearTimeout(centerToastTimerRef.current);
+      }
+      setCenterToast({ text, tone });
+      centerToastTimerRef.current = window.setTimeout(() => {
+        setCenterToast(null);
+        centerToastTimerRef.current = null;
+      }, 2400);
+    },
+    [],
+  );
+
+  useEffect(() => {
+    return () => {
+      if (centerToastTimerRef.current !== null) {
+        window.clearTimeout(centerToastTimerRef.current);
+      }
+    };
+  }, []);
 
   const subjectInputRef = useRef<HTMLTextAreaElement>(null);
   const actionMenuRef = useRef<HTMLDivElement>(null);
@@ -708,12 +763,12 @@ export function GitPanel({
           setExcludedPaths(new Set());
         }
         setRefresh((n) => n + 1);
-        onNotify?.(res.summary, "success");
+        showCenterToast(res.summary, "success");
         onGitMutated?.();
       } catch (failure) {
         const msg = failure instanceof Error ? failure.message : String(failure);
         setCommitError(msg);
-        onNotify?.(msg, "error");
+        showCenterToast(msg, "error");
         // 若提交成功但推送失败，刷新状态反映本地新提交
         setRefresh((n) => n + 1);
       } finally {
@@ -729,7 +784,7 @@ export function GitPanel({
       load,
       workspace,
       activeRepo,
-      onNotify,
+      showCenterToast,
       onGitMutated,
     ],
   );
@@ -1324,6 +1379,16 @@ export function GitPanel({
               </div>
             </div>
           </div>
+        </div>
+      )}
+      {centerToast && (
+        <div
+          className={`git-center-toast is-${centerToast.tone}`}
+          role="status"
+          aria-live="polite"
+        >
+          <span className="git-center-toast-dot" aria-hidden="true" />
+          <span>{centerToast.text}</span>
         </div>
       )}
     </aside>
