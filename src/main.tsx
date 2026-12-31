@@ -91,6 +91,7 @@ import {
 import { GitPanel } from "./git-panel";
 import { ChatChangesBar } from "./components/ChatChangesBar";
 import { ChatTaskPopover } from "./components/ChatTaskPopover";
+import { ChatTokenPopover } from "./components/ChatTokenPopover";
 import { ProjectFilesPanel } from "./components/ProjectFilesPanel";
 import {
   AttachmentPreviewPanel,
@@ -5890,6 +5891,42 @@ function WorkspaceApp() {
       </div>
 
       <div className="topbar-tools" role="group" aria-label={t("工作台工具")}>
+        {view === "chat" && !isHero && (active || activeGroup) && (() => {
+          const byAgent = new Map<AgentId, number>();
+          const targetSessions = activeGroup
+            ? state.sessions.filter((s) => s.group === activeGroup.id)
+            : active
+              ? [active]
+              : [];
+          for (const s of targetSessions) {
+            if (s.agentTokens && s.agentTokens.length > 0) {
+              for (const row of s.agentTokens) {
+                byAgent.set(row.agent, (byAgent.get(row.agent) ?? 0) + row.tokens);
+              }
+            } else if ((s.totalTokens ?? 0) > 0) {
+              byAgent.set(s.agent, (byAgent.get(s.agent) ?? 0) + (s.totalTokens ?? 0));
+            }
+          }
+          // 兼容当前正在进行中的实时会话指标（若尚未落库）
+          const liveMetrics = state.selected?.metrics;
+          if (byAgent.size === 0 && active && liveMetrics) {
+            const liveTotal = (liveMetrics.totalInput ?? 0) + (liveMetrics.totalOutput ?? 0);
+            if (liveTotal > 0) {
+              byAgent.set(active.agent, liveTotal);
+            }
+          }
+          const agentTokens = Array.from(byAgent.entries())
+            .map(([agent, tokens]) => ({ agent, tokens }))
+            .sort((a, b) => b.tokens - a.tokens);
+          const totalTokens = agentTokens.reduce((acc, item) => acc + item.tokens, 0);
+          return (
+            <ChatTokenPopover
+              totalTokens={totalTokens}
+              agentTokens={agentTokens}
+              renderAgentIcon={(id) => <Mark id={id} />}
+            />
+          );
+        })()}
         {view === "chat" && !isHero && (
           <ChatTaskPopover messages={messages} turnProgress={turnProgress} />
         )}
