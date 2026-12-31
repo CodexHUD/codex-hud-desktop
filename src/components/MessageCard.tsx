@@ -204,6 +204,7 @@ function renderTextWithAttachmentRefs(
 export default function MessageCard({
   message,
   agent,
+  workspacePath,
   timestampFormat,
   mark,
   loadText,
@@ -216,6 +217,7 @@ export default function MessageCard({
 }: {
   message: Message;
   agent?: AgentId;
+  workspacePath?: string;
   timestampFormat: TimeFormatPreset;
   mark?: ReactNode;
   loadText: (id: string) => Promise<{ text: string }>;
@@ -399,7 +401,12 @@ export default function MessageCard({
         </form>
       ) : role === "assistant" ? (
         <div className="message-body message-markdown">
-          <AssistantMarkdown text={text} notify={notify} />
+          <AssistantMarkdown
+            text={text}
+            workspacePath={workspacePath}
+            onPreviewAttachment={onPreviewAttachment}
+            notify={notify}
+          />
           {more}
         </div>
       ) : (
@@ -553,11 +560,74 @@ function extractPlainText(node: ReactNode): string {
   return "";
 }
 
+const LOCAL_IMAGE_EXT_RE =
+  /\.(png|jpe?g|gif|webp|bmp|heic|heif|svg|ico|avif)$/i;
+const LOCAL_FILE_EXT_RE =
+  /\.(md|markdown|txt|json|yaml|yml|toml|xml|csv|ts|tsx|js|jsx|mjs|cjs|py|rs|go|java|kt|swift|c|cpp|h|hpp|css|scss|less|html|htm|sh|bash|zsh|sql|env|ini|conf|log|gradle|rb|php|pdf|png|jpe?g|gif|webp|bmp|heic|heif|svg|ico|avif|mp4|mov|webm|mp3|wav|m4a)$/i;
+
+function resolveLocalFileRef(
+  raw: string | undefined,
+  workspacePath?: string,
+): ChatAttachment | null {
+  if (!raw) return null;
+  let s = raw.trim().replace(/^<|>$/g, "").trim();
+  if (!s || /\r|\n/.test(s)) return null;
+  if (/^(https?|mailto|tel|conversation|sidecar):/i.test(s)) return null;
+
+  s = s.replace(/#L\d+(?:-L?\d+)?$/i, "").replace(/:\d+(?::\d+)?$/, "");
+
+  const isFileUri = /^file:\/\//i.test(s);
+  if (isFileUri) {
+    s = s.replace(/^file:\/\//i, "");
+    if (/^\/[A-Za-z]:\//.test(s)) s = s.slice(1);
+    if (s.includes("%")) {
+      try {
+        s = decodeURIComponent(s);
+      } catch {
+        /* 保持原串 */
+      }
+    }
+  }
+
+  const isAbs =
+    s.startsWith("/") ||
+    s.startsWith("~/") ||
+    /^[A-Za-z]:[\\/]/.test(s);
+
+  let resolvedPath = "";
+  if (isAbs) {
+    if (!isFileUri && !LOCAL_FILE_EXT_RE.test(s) && !matchFileExtColor(s)) {
+      return null;
+    }
+    resolvedPath = s;
+  } else if (workspacePath) {
+    if (!LOCAL_FILE_EXT_RE.test(s) && !matchFileExtColor(s)) return null;
+    if (/^\s|\s{2,}/.test(s)) return null;
+    const base = workspacePath.replace(/\/+$/, "");
+    const rel = s.replace(/^\.\//, "").replace(/^\/+/, "");
+    resolvedPath = `${base}/${rel}`;
+  } else {
+    return null;
+  }
+
+  const parts = resolvedPath.split(/[\\/]/).filter(Boolean);
+  const name = parts[parts.length - 1] || resolvedPath;
+  return {
+    name,
+    path: resolvedPath,
+    isImage: LOCAL_IMAGE_EXT_RE.test(resolvedPath),
+  };
+}
+
 const AssistantMarkdown = memo(function AssistantMarkdown({
   text,
+  workspacePath,
+  onPreviewAttachment,
   notify,
 }: {
   text: string;
+  workspacePath?: string;
+  onPreviewAttachment?: (att: ChatAttachment) => void;
   notify: Notify;
 }) {
   const components = useMemo<Components>(() => {
@@ -576,6 +646,38 @@ const AssistantMarkdown = memo(function AssistantMarkdown({
           .join("");
         const extMeta = matchFileExtColor(label || href || "");
         const style = extMeta ? { color: extMeta.color } : undefined;
+        if (isWebLink(href) && href) {
+          return (
+            <button
+              type="button"
+              role="link"
+              className="message-link"
+              style={style}
+              title={href}
+              onClick={() => void openLink(href)}
+            >
+              {children}
+            </button>
+          );
+        }
+        const localFile = resolveLocalFileRef(href || label, workspacePath);
+        if (localFile && onPreviewAttachment) {
+          return (
+            <button
+              type="button"
+              className="message-file-link"
+              style={style}
+              data-filepath={localFile.path}
+              title={localFile.path}
+              onClick={() => onPreviewAttachment(localFile)}
+            >
+              <span className="message-file-link-icon" aria-hidden="true">
+                {localFile.isImage ? "🖼" : "📄"}
+              </span>
+              <span>{children}</span>
+            </button>
+          );
+        }
         let displayHref = href;
         if (href && /^file:\/\//i.test(href) && href.includes("%")) {
           try {
@@ -584,18 +686,7 @@ const AssistantMarkdown = memo(function AssistantMarkdown({
             displayHref = href;
           }
         }
-        return isWebLink(href) && href ? (
-          <button
-            type="button"
-            role="link"
-            className="message-link"
-            style={style}
-            title={href}
-            onClick={() => void openLink(href)}
-          >
-            {children}
-          </button>
-        ) : (
+        return (
           <span
             className={extMeta ? "file-ext-inline" : undefined}
             style={style}
@@ -656,6 +747,27 @@ const AssistantMarkdown = memo(function AssistantMarkdown({
             .map((c) => (typeof c === "string" ? c : ""))
             .join("");
           const extMeta = matchFileExtColor(raw);
+          const localFile =
+            extMeta && onPreviewAttachment
+              ? resolveLocalFileRef(raw, workspacePath)
+              : null;
+          if (localFile && onPreviewAttachment) {
+            return (
+              <button
+                type="button"
+                className="inline-file-code is-clickable"
+                style={{
+                  color: extMeta!.color,
+                  backgroundColor: extMeta!.bg,
+                }}
+                data-filepath={localFile.path}
+                title={localFile.path}
+                onClick={() => onPreviewAttachment(localFile)}
+              >
+                {children}
+              </button>
+            );
+          }
           if (extMeta) {
             return (
               <code
@@ -677,18 +789,42 @@ const AssistantMarkdown = memo(function AssistantMarkdown({
           </code>
         );
       },
-      img: ({ alt, src }) =>
-        typeof src === "string" && isWebLink(src) ? (
-          <button
-            type="button"
-            className="ghost"
-            onClick={() => void openLink(src)}
-          >
-            {alt || t("打开图片")}
-          </button>
-        ) : (
-          <span>{alt}</span>
-        ),
+      img: ({ alt, src }) => {
+        if (typeof src === "string" && isWebLink(src)) {
+          return (
+            <button
+              type="button"
+              className="ghost"
+              onClick={() => void openLink(src)}
+            >
+              {alt || t("打开图片")}
+            </button>
+          );
+        }
+        const localImg =
+          typeof src === "string"
+            ? resolveLocalFileRef(src, workspacePath)
+            : null;
+        if (localImg && onPreviewAttachment) {
+          return (
+            <button
+              type="button"
+              className="message-file-link"
+              data-filepath={localImg.path}
+              title={localImg.path}
+              onClick={() =>
+                onPreviewAttachment({ ...localImg, isImage: true })
+              }
+            >
+              <span className="message-file-link-icon" aria-hidden="true">
+                🖼
+              </span>
+              <span>{alt || localImg.name}</span>
+            </button>
+          );
+        }
+        return <span>{alt}</span>;
+      },
       table: ({ children }) => (
         <div className="message-table">
           <table>{children}</table>
@@ -720,7 +856,7 @@ const AssistantMarkdown = memo(function AssistantMarkdown({
         );
       },
     };
-  }, [notify]);
+  }, [notify, workspacePath, onPreviewAttachment]);
 
   return (
     <Markdown skipHtml remarkPlugins={markdownPlugins} components={components}>

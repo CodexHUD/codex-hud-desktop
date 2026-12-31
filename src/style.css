@@ -13624,13 +13624,73 @@ button.agent-switch.chat-token-switch[aria-checked="true"] > span {
   color: var(--text-tertiary);
 }
 
-/* 文件后缀内联代码配色 */
+/* 文件后缀内联代码配色 & 可点击本地文件/图片链接 + 悬停完整路径 Tooltip */
 .inline-file-code {
   padding: 1px 6px;
   border-radius: 5px;
   font-family: var(--font-mono);
   font-size: 0.9em;
   font-weight: 550;
+}
+
+.inline-file-code.is-clickable,
+.message-file-link {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  vertical-align: baseline;
+  cursor: pointer;
+  text-decoration: none;
+  transition: filter 0.14s ease, background-color 0.14s ease;
+}
+
+.message-file-link {
+  padding: 1px 7px;
+  border-radius: 6px;
+  background: rgba(148, 163, 184, 0.14);
+  color: var(--accent, #68a4ff);
+  font: inherit;
+  font-size: 0.93em;
+  font-weight: 550;
+  line-height: 1.45;
+}
+
+.message-file-link-icon {
+  font-size: 0.85em;
+  line-height: 1;
+  opacity: 0.88;
+}
+
+.inline-file-code.is-clickable:hover,
+.message-file-link:hover {
+  filter: brightness(1.14);
+  background-color: rgba(148, 163, 184, 0.22);
+}
+
+.inline-file-code.is-clickable[data-filepath]:hover::after,
+.message-file-link[data-filepath]:hover::after {
+  content: attr(data-filepath);
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 6px);
+  z-index: 80;
+  pointer-events: none;
+  max-width: min(560px, 72vw);
+  padding: 5px 9px;
+  border-radius: 7px;
+  background: rgba(14, 16, 22, 0.95);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  color: #f2f4f8;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 1.35;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .file-ext-inline {

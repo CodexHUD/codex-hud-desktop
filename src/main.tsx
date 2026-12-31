@@ -7077,6 +7077,13 @@ function WorkspaceApp() {
                                 key={m.id}
                                 message={m}
                                 agent={m.agent ?? active?.agent}
+                                workspacePath={
+                                  state.workspaces.find(
+                                    (w) =>
+                                      w.id ===
+                                      (active?.workspace ?? activeGroup?.workspace),
+                                  )?.path
+                                }
                                 timestampFormat={prefs.timestampFormat}
                                 onPreviewAttachment={(att) =>
                                   openAttachmentPreview({
