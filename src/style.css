@@ -2420,6 +2420,94 @@ html[data-panel-resizing="true"] { user-select: none; cursor: col-resize; }
   font-variant-numeric: tabular-nums;
 }
 
+.message.system.has-compact-summary {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.system-divider-line-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+}
+
+.handoff-pill-inline.is-clickable {
+  cursor: pointer;
+  border: 1px solid var(--border-l1);
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.handoff-pill-inline.is-clickable:hover {
+  border-color: var(--accent);
+  background: var(--surface-hover);
+}
+
+.compact-summary-toggle {
+  flex-shrink: 0;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.compact-summary-card {
+  align-self: center;
+  width: min(760px, 92%);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-l1);
+  background: var(--surface-panel);
+  overflow: hidden;
+  box-shadow: var(--shadow-panel);
+}
+
+.compact-summary-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--border-l1);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.compact-summary-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border-l1);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.compact-summary-copy:hover {
+  color: var(--text-primary);
+  border-color: var(--accent);
+}
+
+.compact-summary-body {
+  margin: 0;
+  padding: 10px 12px;
+  max-height: 360px;
+  overflow: auto;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
 /* 审批卡片 */
 .approval {
   border-radius: var(--radius-lg);

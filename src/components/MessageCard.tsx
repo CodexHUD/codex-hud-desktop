@@ -233,6 +233,8 @@ export default function MessageCard({
   const [editing, setEditing] = useState<string>();
   const [loading, setLoading] = useState(false);
   const [sending, setSending] = useState(false);
+  const [summaryOpen, setSummaryOpen] = useState(false);
+  const [summaryCopied, setSummaryCopied] = useState(false);
   const editor = useRef<HTMLTextAreaElement>(null);
   const isEditing = editing !== undefined;
   const timeText = formatTimeByPreference(message.createdAt, timestampFormat);
@@ -309,15 +311,63 @@ export default function MessageCard({
   }
 
   if (message.role === "system") {
+    const summary = message.compactSummary;
     return (
-      <div className="message system">
-        <span className="handoff-line" aria-hidden="true" />
-        <div className="handoff-pill-inline">
-          <SwapIcon size={12} />
-          <p>{text}</p>
-          <time dateTime={dateTime}>{timeText}</time>
+      <div className={`message system${summary ? " has-compact-summary" : ""}`}>
+        <div className="system-divider-line-row">
+          <span className="handoff-line" aria-hidden="true" />
+          <div
+            className={`handoff-pill-inline${summary ? " is-clickable" : ""}`}
+            onClick={summary ? () => setSummaryOpen((v) => !v) : undefined}
+            role={summary ? "button" : undefined}
+            tabIndex={summary ? 0 : undefined}
+            onKeyDown={
+              summary
+                ? (e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      setSummaryOpen((v) => !v);
+                    }
+                  }
+                : undefined
+            }
+          >
+            <SwapIcon size={12} />
+            <p>{text}</p>
+            {summary && (
+              <span className="compact-summary-toggle">
+                {summaryOpen ? t("收起摘要") : t("查看摘要")}
+              </span>
+            )}
+            <time dateTime={dateTime}>{timeText}</time>
+          </div>
+          <span className="handoff-line" aria-hidden="true" />
         </div>
-        <span className="handoff-line" aria-hidden="true" />
+        {summary && summaryOpen && (
+          <div className="compact-summary-card">
+            <div className="compact-summary-head">
+              <span>{t("上下文压缩摘要")}</span>
+              <button
+                type="button"
+                className="compact-summary-copy"
+                onClick={async () => {
+                  try {
+                    await copyChatText(summary);
+                    setSummaryCopied(true);
+                    notify(t("已复制压缩摘要"), "success");
+                    window.setTimeout(() => setSummaryCopied(false), 1800);
+                  } catch {
+                    notify(t("复制失败"), "error");
+                  }
+                }}
+              >
+                <CopyIcon size={12} />
+                <span>{summaryCopied ? t("已复制") : t("复制摘要")}</span>
+              </button>
+            </div>
+            <pre className="compact-summary-body">{summary}</pre>
+          </div>
+        )}
       </div>
     );
   }
