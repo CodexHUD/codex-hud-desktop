@@ -152,6 +152,7 @@ import {
   DEFAULT_PREFERENCES,
   applyPreferencesToDocument,
   estimateCostUsd,
+  estimateSessionContext,
   estimateTextTokens,
   formatShortcut,
   isMac,
@@ -6062,13 +6063,35 @@ function WorkspaceApp() {
             }))
             .sort((a, b) => b.tokens - a.tokens);
           const totalTokens = agentTokens.reduce((acc, item) => acc + item.tokens, 0);
+          const lastReq = state.selected?.metrics?.lastRequest;
+          const ctxEst = active
+            ? estimateSessionContext(
+                compactSplit.currentMessages,
+                active.agent,
+                active.model,
+              )
+            : undefined;
+          const handoffPreview =
+            active && state.selected?.id === active.id
+              ? state.selected.handoffPreview
+              : undefined;
+          const currentContextTokens =
+            lastReq && lastReq.inputTokens > 0
+              ? (lastReq.estimatedContextTokens ?? lastReq.inputTokens)
+              : handoffPreview
+                ? estimateTextTokens(handoffPreview)
+                : ctxEst?.usedTokens;
           return (
             <ChatTokenPopover
               totalTokens={totalTokens}
               agentTokens={agentTokens}
               renderAgentIcon={(id) => <Mark id={id} />}
               autoCompact={state.autoCompact}
-              lastRequest={state.selected?.metrics?.lastRequest}
+              lastRequest={lastReq}
+              contextTokens={currentContextTokens}
+              contextWindow={ctxEst?.contextWindow}
+              isCompacted={compactSplit.compactCount > 0}
+              compactCount={compactSplit.compactCount}
               canCompact={Boolean(
                 active &&
                   !activeGroup &&

@@ -19,6 +19,10 @@ export function ChatTokenPopover({
   renderAgentIcon,
   autoCompact,
   lastRequest,
+  contextTokens,
+  contextWindow,
+  isCompacted,
+  compactCount,
   canCompact,
   onCompact,
   onToggleAutoCompact,
@@ -28,6 +32,10 @@ export function ChatTokenPopover({
   renderAgentIcon: (agent: AgentId) => ReactNode;
   autoCompact?: AutoCompactConfig;
   lastRequest?: SessionTurnMetric;
+  contextTokens?: number;
+  contextWindow?: number;
+  isCompacted?: boolean;
+  compactCount?: number;
   canCompact?: boolean;
   onCompact?: () => Promise<void> | void;
   onToggleAutoCompact?: (enabled: boolean) => Promise<void> | void;
@@ -254,28 +262,73 @@ export function ChatTokenPopover({
 
           {(onCompact || onToggleAutoCompact) && (
             <div className="chat-token-actions">
-              {onToggleAutoCompact && (
-                <label className="chat-token-auto-toggle">
-                  <span className="chat-token-auto-label">
-                    <span>{t("自动压缩长会话")}</span>
-                    <small>
-                      {t("超过 {p0}% 或 {p1} 自动交接", {
-                        p0: String(autoCompact?.thresholdPercent ?? 65),
-                        p1: formatCompactTokensZh(
-                          autoCompact?.maxContextTokens ?? 160_000,
-                        ),
-                      })}
-                    </small>
-                  </span>
-                  <input
-                    type="checkbox"
-                    checked={autoCompact?.enabled !== false}
-                    onChange={(e) => {
-                      void onToggleAutoCompact(e.target.checked);
-                    }}
-                  />
-                </label>
-              )}
+              {onToggleAutoCompact && (() => {
+                const autoCompactEnabled = autoCompact?.enabled !== false;
+                const toggleAuto = () => {
+                  void onToggleAutoCompact(!autoCompactEnabled);
+                };
+                return (
+                  <div
+                    className="chat-token-auto-toggle"
+                    onClick={toggleAuto}
+                  >
+                    <span className="chat-token-auto-label">
+                      <span>{t("自动压缩长会话")}</span>
+                      <small>
+                        {t("超过 {p0}% 或 {p1} 自动交接", {
+                          p0: String(autoCompact?.thresholdPercent ?? 65),
+                          p1: formatCompactTokensZh(
+                            autoCompact?.maxContextTokens ?? 160_000,
+                          ),
+                        })}
+                      </small>
+                    </span>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={autoCompactEnabled}
+                      aria-label={t("自动压缩长会话")}
+                      className="agent-switch chat-token-switch"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleAuto();
+                      }}
+                    >
+                      <span />
+                    </button>
+                  </div>
+                );
+              })()}
+              {(contextTokens !== undefined && contextTokens > 0) || isCompacted ? (() => {
+                const ctxVal = contextTokens ?? 0;
+                const pct =
+                  contextWindow && contextWindow > 0 && ctxVal > 0
+                    ? Math.min(100, Math.round((ctxVal / contextWindow) * 100))
+                    : 0;
+                return (
+                  <div className="chat-token-context-bar">
+                    <span className="chat-token-context-label">
+                      {isCompacted ? t("当前已压缩上下文约") : t("当前上下文约")}
+                    </span>
+                    <span className="chat-token-context-val">
+                      <b>{formatCompactTokensZh(ctxVal)}</b>
+                      {contextWindow && contextWindow > 0 && ctxVal > 0 && (
+                        <small>
+                          {" / "}
+                          {formatCompactTokensZh(contextWindow)}
+                          {pct > 0 ? ` (${pct}%)` : ""}
+                        </small>
+                      )}
+                      {compactCount && compactCount > 1 && (
+                        <small>
+                          {" · "}
+                          {t("已压缩 {p0} 次", { p0: String(compactCount) })}
+                        </small>
+                      )}
+                    </span>
+                  </div>
+                );
+              })() : null}
               {onCompact && (
                 <button
                   type="button"

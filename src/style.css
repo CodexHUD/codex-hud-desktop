@@ -1035,6 +1035,8 @@ html[data-panel-resizing="true"] { user-select: none; cursor: col-resize; }
 }
 
 .topbar {
+  position: relative;
+  z-index: 45;
   grid-column: 1 / -1;
   grid-row: 1;
   min-width: 0;
@@ -12118,7 +12120,8 @@ body.is-island-composer {
 }
 
 .chat-token-dropdown {
-  width: 300px;
+  width: 316px;
+  max-height: min(520px, 78vh);
 }
 
 .chat-token-summary {
@@ -12217,7 +12220,8 @@ body.is-island-composer {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 10px;
+  padding: 2px 0;
   cursor: pointer;
   user-select: none;
 }
@@ -12225,7 +12229,7 @@ body.is-island-composer {
 .chat-token-auto-label {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
   font-size: 12px;
   font-weight: 500;
   color: var(--text-primary);
@@ -12234,7 +12238,67 @@ body.is-island-composer {
 .chat-token-auto-label small {
   font-size: 10.5px;
   font-weight: 400;
-  color: var(--text-tertiary);
+  color: var(--text-secondary);
+}
+
+button.agent-switch.chat-token-switch {
+  width: 40px;
+  height: 22px;
+  min-height: 22px;
+  padding: 2px;
+  background: rgba(148, 163, 184, 0.34);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  cursor: pointer;
+  transition: background 160ms var(--ease-standard), border-color 160ms var(--ease-standard);
+}
+
+button.agent-switch.chat-token-switch[aria-checked="true"] {
+  background: #30d158;
+  border-color: rgba(48, 209, 88, 0.55);
+}
+
+button.agent-switch.chat-token-switch > span {
+  width: 16px;
+  height: 16px;
+}
+
+button.agent-switch.chat-token-switch[aria-checked="true"] > span {
+  transform: translateX(18px);
+}
+
+.chat-token-context-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: rgba(148, 163, 184, 0.12);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+
+.chat-token-context-label {
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.chat-token-context-val {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+  text-align: right;
+}
+
+.chat-token-context-val b {
+  font-weight: 600;
+}
+
+.chat-token-context-val small {
+  font-size: 10.5px;
+  color: var(--text-secondary);
+  font-weight: 400;
 }
 
 .chat-token-compact-btn {
@@ -12643,10 +12707,22 @@ body.is-island-composer {
   max-height: 360px;
   overflow: auto;
   padding: 12px 14px;
-  border: 1px solid var(--border-subtle, rgba(128, 128, 128, 0.26));
+  border: 1px solid var(--border-l3, rgba(128, 128, 128, 0.28));
   border-radius: 14px;
-  background: var(--bg-elevated, var(--surface-panel));
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.34);
+  background: var(--surface-menu, var(--surface-panel));
+  backdrop-filter: blur(22px) saturate(150%);
+  -webkit-backdrop-filter: blur(22px) saturate(150%);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.42);
+}
+
+:root[data-theme="glass"] .chat-task-dropdown {
+  background: rgba(16, 18, 26, 0.94);
+  border-color: rgba(255, 255, 255, 0.18);
+  backdrop-filter: blur(24px) saturate(160%);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 18px 46px rgba(0, 0, 0, 0.56);
 }
 
 .chat-task-dropdown-head {
