@@ -1,8 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ClipboardItem } from "@codexhud/contracts";
 import { t, useLocale } from "../i18n";
-
-const PAGE_SIZE = 6;
 
 function formatRelative(ts: number): string {
   const diff = Math.max(0, Date.now() - ts);
@@ -32,15 +30,7 @@ export function ChatClipboardDock({
 }) {
   useLocale();
   const [open, setOpen] = useState(false);
-  const [page, setPage] = useState(1);
   const rootRef = useRef<HTMLDivElement>(null);
-
-  const totalPages = Math.max(1, Math.ceil(items.length / PAGE_SIZE));
-  const safePage = Math.min(page, totalPages);
-
-  useEffect(() => {
-    if (page !== safePage) setPage(safePage);
-  }, [page, safePage]);
 
   useEffect(() => {
     if (!open) return;
@@ -60,11 +50,6 @@ export function ChatClipboardDock({
     };
   }, [open]);
 
-  const pageItems = useMemo(() => {
-    const start = (safePage - 1) * PAGE_SIZE;
-    return items.slice(start, start + PAGE_SIZE);
-  }, [items, safePage]);
-
   return (
     <div className="chat-clipboard-dock" ref={rootRef}>
       <button
@@ -74,7 +59,6 @@ export function ChatClipboardDock({
         aria-expanded={open}
         title={t("贴粘板 ({p0})", { p0: String(items.length) })}
         onClick={() => {
-          setPage(1);
           setOpen((v) => !v);
         }}
       >
@@ -106,7 +90,6 @@ export function ChatClipboardDock({
                   className="chat-clipboard-clear-btn"
                   onClick={() => {
                     onClear();
-                    setPage(1);
                   }}
                 >
                   {t("清空")}
@@ -123,13 +106,13 @@ export function ChatClipboardDock({
             </div>
           </div>
 
-          {pageItems.length === 0 ? (
+          {items.length === 0 ? (
             <div className="chat-clipboard-empty">
               {t("在 PC 或 App 中复制文字后会自动出现在这里")}
             </div>
           ) : (
             <ul className="chat-clipboard-list">
-              {pageItems.map((item) => (
+              {items.map((item) => (
                 <li key={item.id} className="chat-clipboard-item">
                   <button
                     type="button"
@@ -163,30 +146,6 @@ export function ChatClipboardDock({
                 </li>
               ))}
             </ul>
-          )}
-
-          {totalPages > 1 && (
-            <div className="chat-clipboard-pager">
-              <button
-                type="button"
-                className="chat-clipboard-page-btn"
-                disabled={safePage <= 1}
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-              >
-                {t("上一页")}
-              </button>
-              <span className="chat-clipboard-page-info">
-                {safePage} / {totalPages}
-              </span>
-              <button
-                type="button"
-                className="chat-clipboard-page-btn"
-                disabled={safePage >= totalPages}
-                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-              >
-                {t("下一页")}
-              </button>
-            </div>
           )}
         </div>
       )}

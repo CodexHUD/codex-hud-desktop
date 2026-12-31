@@ -12263,37 +12263,31 @@ body.is-island-composer {
 /* ---------- 聊天区域右上角压缩历史记录切换小图标按钮 ---------- */
 .chat-history-toggle-btn {
   position: absolute;
-  top: 14px;
-  right: 16px;
+  top: 8px;
+  right: 8px;
   z-index: 26;
-  width: 32px;
-  height: 32px;
+  width: 26px;
+  height: 26px;
   padding: 0;
-  border-radius: 10px;
-  border: 1px solid rgba(128, 128, 128, 0.24);
-  background: var(--surface-panel, rgba(24, 28, 38, 0.76));
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  color: var(--text-secondary);
+  border: none;
+  background: transparent;
+  color: var(--text-tertiary);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  opacity: 0.78;
-  transition: opacity 0.16s ease, border-color 0.16s ease, background 0.16s ease, color 0.16s ease, transform 0.12s ease;
+  opacity: 0.44;
+  transition: opacity 0.16s ease, color 0.16s ease, transform 0.12s ease;
 }
 
 .chat-history-toggle-btn:hover {
-  opacity: 1;
-  border-color: var(--accent-border, rgba(128, 128, 128, 0.42));
+  opacity: 0.88;
   color: var(--text-primary);
 }
 
 .chat-history-toggle-btn.is-active {
-  opacity: 1;
+  opacity: 0.96;
   color: var(--accent, #60a5fa);
-  border-color: var(--accent-border, rgba(96, 165, 250, 0.55));
-  background: var(--accent-soft, rgba(96, 165, 250, 0.16));
 }
 
 /* ---------- 聊天区域右侧边缘小贴边贴粘板按钮与弹层（与左侧刻度导航风格统一） ---------- */
@@ -12359,8 +12353,8 @@ body.is-island-composer {
   right: calc(100% + 10px);
   top: 50%;
   transform: translateY(-50%);
-  width: 320px;
-  max-height: min(460px, 70vh);
+  width: min(420px, calc(100vw - 64px));
+  max-height: min(680px, 84vh);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -12436,7 +12430,9 @@ body.is-island-composer {
 .chat-clipboard-list {
   list-style: none;
   margin: 0;
-  padding: 0;
+  padding: 0 2px 0 0;
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -12476,7 +12472,7 @@ body.is-island-composer {
   line-height: 1.42;
   color: var(--text-primary);
   display: -webkit-box;
-  -webkit-line-clamp: 3;
+  -webkit-line-clamp: 4;
   -webkit-box-orient: vertical;
   overflow: hidden;
   word-break: break-word;
