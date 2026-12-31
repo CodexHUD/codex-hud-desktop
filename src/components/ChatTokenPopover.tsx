@@ -5,6 +5,7 @@ import {
   type AgentId,
   type AutoCompactConfig,
   type SessionAgentToken,
+  type SessionTurnMetric,
 } from "@codexhud/contracts";
 import { t, useLocale } from "../i18n";
 
@@ -17,6 +18,7 @@ export function ChatTokenPopover({
   agentTokens,
   renderAgentIcon,
   autoCompact,
+  lastRequest,
   canCompact,
   onCompact,
   onToggleAutoCompact,
@@ -25,6 +27,7 @@ export function ChatTokenPopover({
   agentTokens: readonly SessionAgentToken[];
   renderAgentIcon: (agent: AgentId) => ReactNode;
   autoCompact?: AutoCompactConfig;
+  lastRequest?: SessionTurnMetric;
   canCompact?: boolean;
   onCompact?: () => Promise<void> | void;
   onToggleAutoCompact?: (enabled: boolean) => Promise<void> | void;
@@ -140,6 +143,59 @@ export function ChatTokenPopover({
               </div>
             </div>
           )}
+
+          {lastRequest && lastRequest.inputTokens > 0 && (() => {
+            const estCtx =
+              lastRequest.estimatedContextTokens ?? lastRequest.inputTokens;
+            const lastUncached = Math.max(
+              0,
+              lastRequest.inputTokens - (lastRequest.cachedTokens ?? 0),
+            );
+            const lastReal = lastUncached + (lastRequest.outputTokens ?? 0);
+            const lastPct =
+              lastRequest.inputTokens > 0
+                ? Math.min(
+                    100,
+                    Math.round(
+                      ((lastRequest.cachedTokens ?? 0) /
+                        lastRequest.inputTokens) *
+                        100,
+                    ),
+                  )
+                : 0;
+            const steps = lastRequest.toolSteps ?? 1;
+            return (
+              <div
+                className="chat-token-agent-sub"
+                style={{
+                  margin: "0 12px 8px",
+                  padding: "6px 8px",
+                  borderRadius: 8,
+                  background: "rgba(148, 163, 184, 0.08)",
+                  display: "flex",
+                  flexWrap: "wrap",
+                  gap: "4px 10px",
+                }}
+              >
+                <span>
+                  {t("当前上下文约")} {formatCompactTokensZh(estCtx)}
+                </span>
+                <span>
+                  {t("上轮实耗")} {formatCompactTokensZh(lastReal)}
+                </span>
+                {lastPct > 0 && (
+                  <span>
+                    {t("缓存")} {lastPct}%
+                  </span>
+                )}
+                {steps > 1 && (
+                  <span>
+                    {steps} {t("步调用")}
+                  </span>
+                )}
+              </div>
+            );
+          })()}
 
           {sorted.length === 0 ? (
             <div className="chat-token-empty">{t("当前会话暂无 Token 消耗记录")}</div>

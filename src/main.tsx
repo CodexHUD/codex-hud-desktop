@@ -6015,6 +6015,7 @@ function WorkspaceApp() {
               agentTokens={agentTokens}
               renderAgentIcon={(id) => <Mark id={id} />}
               autoCompact={state.autoCompact}
+              lastRequest={state.selected?.metrics?.lastRequest}
               canCompact={Boolean(
                 active &&
                   !activeGroup &&

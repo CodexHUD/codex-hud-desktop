@@ -576,6 +576,14 @@ const AssistantMarkdown = memo(function AssistantMarkdown({
           .join("");
         const extMeta = matchFileExtColor(label || href || "");
         const style = extMeta ? { color: extMeta.color } : undefined;
+        let displayHref = href;
+        if (href && /^file:\/\//i.test(href) && href.includes("%")) {
+          try {
+            displayHref = decodeURIComponent(href);
+          } catch {
+            displayHref = href;
+          }
+        }
         return isWebLink(href) && href ? (
           <button
             type="button"
@@ -591,7 +599,7 @@ const AssistantMarkdown = memo(function AssistantMarkdown({
           <span
             className={extMeta ? "file-ext-inline" : undefined}
             style={style}
-            title={href}
+            title={displayHref}
           >
             {children}
           </span>
