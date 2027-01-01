@@ -19,7 +19,7 @@ import {
   type ChatAttachment,
   type Message,
 } from "@codexhud/contracts";
-import Markdown, { type Components } from "react-markdown";
+import Markdown, { defaultUrlTransform, type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
   CopyIcon,
@@ -619,6 +619,21 @@ const LOCAL_IMAGE_EXT_RE =
 const LOCAL_FILE_EXT_RE =
   /\.(md|markdown|txt|json|yaml|yml|toml|xml|csv|ts|tsx|js|jsx|mjs|cjs|py|rs|go|java|kt|swift|c|cpp|h|hpp|css|scss|less|html|htm|sh|bash|zsh|sql|env|ini|conf|log|gradle|rb|php|pdf|png|jpe?g|gif|webp|bmp|heic|heif|svg|ico|avif|mp4|mov|webm|mp3|wav|m4a)$/i;
 
+function markdownUrlTransform(url: string): string {
+  const trimmed = url.trim();
+  if (/^file:\/\//i.test(trimmed)) return trimmed;
+  return defaultUrlTransform(url);
+}
+
+function decodePercentPathSafely(input: string): string {
+  if (!input.includes("%")) return input;
+  try {
+    return decodeURIComponent(input);
+  } catch {
+    return input;
+  }
+}
+
 function resolveLocalFileRef(
   raw: string | undefined,
   workspacePath?: string,
@@ -632,15 +647,11 @@ function resolveLocalFileRef(
 
   const isFileUri = /^file:\/\//i.test(s);
   if (isFileUri) {
-    s = s.replace(/^file:\/\//i, "");
+    s = s.replace(/^file:\/\/(?:localhost)?/i, "");
     if (/^\/[A-Za-z]:\//.test(s)) s = s.slice(1);
-    if (s.includes("%")) {
-      try {
-        s = decodeURIComponent(s);
-      } catch {
-        /* 保持原串 */
-      }
-    }
+    s = decodePercentPathSafely(s);
+  } else {
+    s = decodePercentPathSafely(s);
   }
 
   const isAbs =
@@ -913,7 +924,12 @@ const AssistantMarkdown = memo(function AssistantMarkdown({
   }, [notify, workspacePath, onPreviewAttachment]);
 
   return (
-    <Markdown skipHtml remarkPlugins={markdownPlugins} components={components}>
+    <Markdown
+      skipHtml
+      urlTransform={markdownUrlTransform}
+      remarkPlugins={markdownPlugins}
+      components={components}
+    >
       {text}
     </Markdown>
   );
