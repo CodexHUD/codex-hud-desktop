@@ -2938,7 +2938,11 @@ button.agent-switch {
 }
 
 button.agent-switch[aria-checked="true"] {
-  background: #30d158;
+  background: linear-gradient(180deg, #42e06e 0%, #30d158 55%, #24bd4c 100%);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.35),
+    inset 0 -1px 2px rgba(0, 0, 0, 0.14),
+    0 0 0 1px rgba(48, 209, 88, 0.25);
 }
 
 button.agent-switch > span {
@@ -4608,10 +4612,9 @@ button.agent-switch[aria-checked="true"] > span {
 .git-file-row input[type="checkbox"],
 .git-tree-dir input[type="checkbox"] {
   flex: none;
-  width: 13px;
-  height: 13px;
+  width: 28px;
+  height: 16px;
   margin: 0;
-  accent-color: #3b82f6;
   cursor: pointer;
 }
 
@@ -17685,4 +17688,234 @@ button.agent-switch.chat-token-switch[aria-checked="true"] > span {
   to {
     transform: rotate(360deg);
   }
+}
+
+/* ==================== 全局复选框统一为绿色胶囊左右滑动开关 ==================== */
+input[type="checkbox"] {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  width: 34px;
+  height: 20px;
+  min-width: 34px;
+  min-height: 20px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: var(--meter-track);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.18);
+  cursor: pointer;
+  vertical-align: middle;
+  transition:
+    background 180ms var(--ease-standard),
+    box-shadow 180ms var(--ease-standard),
+    opacity 150ms ease;
+}
+
+input[type="checkbox"]::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.32);
+  transition: transform 180ms var(--ease-standard);
+}
+
+input[type="checkbox"]:checked {
+  background: linear-gradient(180deg, #42e06e 0%, #30d158 55%, #24bd4c 100%);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.35),
+    inset 0 -1px 2px rgba(0, 0, 0, 0.14),
+    0 0 0 1px rgba(48, 209, 88, 0.28);
+}
+
+input[type="checkbox"]:checked::after {
+  transform: translateX(14px);
+}
+
+input[type="checkbox"]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+input[type="checkbox"]:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+/* 紧凑型列表（Git 文件树 / Markdown 任务清单）使用 28x16 迷你滑动开关 */
+.git-file-row input[type="checkbox"],
+.git-tree-dir input[type="checkbox"],
+.git-panel input[type="checkbox"],
+.message-markdown li.task-list-item input[type="checkbox"] {
+  width: 28px;
+  height: 16px;
+  min-width: 28px;
+  min-height: 16px;
+}
+
+.git-file-row input[type="checkbox"]::after,
+.git-tree-dir input[type="checkbox"]::after,
+.git-panel input[type="checkbox"]::after,
+.message-markdown li.task-list-item input[type="checkbox"]::after {
+  width: 12px;
+  height: 12px;
+}
+
+.git-file-row input[type="checkbox"]:checked::after,
+.git-tree-dir input[type="checkbox"]:checked::after,
+.git-panel input[type="checkbox"]:checked::after,
+.message-markdown li.task-list-item input[type="checkbox"]:checked::after {
+  transform: translateX(12px);
+}
+
+/* ==================== SkyCU 监听设置面板样式 ==================== */
+.skycu-app-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+  gap: 10px;
+}
+
+.skycu-app-tile {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-l2);
+  background: var(--surface-panel);
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.skycu-app-tile.is-enabled {
+  border-color: rgba(48, 209, 88, 0.42);
+  background: color-mix(in srgb, #30d158 7%, var(--surface-panel));
+}
+
+.skycu-app-tile-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.skycu-app-badge {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 700;
+  background: var(--surface-elevated);
+  color: var(--text-primary);
+  border: 1px solid var(--border-l2);
+}
+
+.skycu-app-tile-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.skycu-app-tile-info strong {
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.skycu-app-tile-info small {
+  font-size: 11px;
+}
+
+.skycu-dot-online {
+  color: var(--level-ok);
+}
+
+.skycu-running-bar {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.skycu-rule-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.skycu-rule-card {
+  border: 1px solid var(--border-l2);
+  border-radius: var(--radius-lg);
+  background: var(--surface-panel);
+  padding: 12px 14px;
+  gap: 10px;
+}
+
+.skycu-rule-card.is-enabled {
+  border-color: rgba(48, 209, 88, 0.34);
+}
+
+.skycu-rule-card.is-paused {
+  opacity: 0.84;
+}
+
+.skycu-rule-header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.skycu-rule-collapse {
+  min-height: 28px;
+  padding: 0 8px 0 4px;
+  gap: 5px;
+}
+
+.skycu-status-pill {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--surface-segment);
+  color: var(--text-secondary);
+}
+
+.skycu-status-pill.is-live {
+  background: var(--level-ok-soft);
+  color: var(--level-ok);
+}
+
+.skycu-status-pill.is-error {
+  background: var(--level-critical-soft);
+  color: var(--level-critical);
+}
+
+.skycu-rule-actions {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.skycu-rule-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-l1);
 }
