@@ -54,6 +54,8 @@ function ClipboardGlyph({ size = 14 }: { size?: number }) {
   );
 }
 
+const CLIPBOARD_PAGE_SIZE = 6;
+
 /**
  * 聊天区域右侧边缘精致悬浮贴粘板按钮与毛玻璃弹层。
  */
@@ -71,12 +73,14 @@ export function ChatClipboardDock({
   useLocale();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const [page, setPage] = useState(1);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!open) {
       setQuery("");
+      setPage(1);
       return;
     }
     const onPointerDown = (e: MouseEvent) => {
@@ -100,6 +104,27 @@ export function ChatClipboardDock({
     if (!q) return items;
     return items.filter((item) => item.text.toLowerCase().includes(q));
   }, [items, query]);
+
+  const totalPages = Math.max(
+    1,
+    Math.ceil(filteredItems.length / CLIPBOARD_PAGE_SIZE),
+  );
+  const safePage = Math.min(page, totalPages);
+
+  useEffect(() => {
+    setPage(1);
+  }, [query]);
+
+  useEffect(() => {
+    if (page > totalPages) {
+      setPage(totalPages);
+    }
+  }, [page, totalPages]);
+
+  const pagedItems = useMemo(() => {
+    const start = (safePage - 1) * CLIPBOARD_PAGE_SIZE;
+    return filteredItems.slice(start, start + CLIPBOARD_PAGE_SIZE);
+  }, [filteredItems, safePage]);
 
   return (
     <div className="chat-clipboard-dock" ref={rootRef}>
@@ -194,82 +219,108 @@ export function ChatClipboardDock({
               <p>{t("没有匹配的复制记录")}</p>
             </div>
           ) : (
-            <ul className="chat-clipboard-list">
-              {filteredItems.map((item) => {
-                const mono = isLikelyPathOrCode(item.text);
-                const isCopied = copiedId === item.id;
-                return (
-                  <li
-                    key={item.id}
-                    className={`chat-clipboard-item is-${item.source}`}
-                  >
-                    <button
-                      type="button"
-                      className="chat-clipboard-item-main"
-                      title={t("点击填入输入框")}
-                      onClick={() => {
-                        onPick(item.text);
-                        setOpen(false);
-                      }}
+            <>
+              <ul className="chat-clipboard-list">
+                {pagedItems.map((item) => {
+                  const mono = isLikelyPathOrCode(item.text);
+                  const isCopied = copiedId === item.id;
+                  return (
+                    <li
+                      key={item.id}
+                      className={`chat-clipboard-item is-${item.source}`}
                     >
-                      <div
-                        className={`chat-clipboard-item-text ${mono ? "is-mono" : ""}`}
+                      <button
+                        type="button"
+                        className="chat-clipboard-item-main"
+                        title={t("点击填入输入框")}
+                        onClick={() => {
+                          onPick(item.text);
+                          setOpen(false);
+                        }}
                       >
-                        {item.text}
-                      </div>
-                      <div className="chat-clipboard-item-meta">
-                        <span
-                          className={`chat-clipboard-source is-${item.source}`}
+                        <div
+                          className={`chat-clipboard-item-text ${mono ? "is-mono" : ""}`}
                         >
-                          {item.source === "mobile" ? "App" : "PC"}
-                        </span>
-                        <span className="chat-clipboard-time">
-                          {formatRelative(item.createdAt)}
-                        </span>
-                      </div>
-                    </button>
+                          {item.text}
+                        </div>
+                        <div className="chat-clipboard-item-meta">
+                          <span
+                            className={`chat-clipboard-source is-${item.source}`}
+                          >
+                            {item.source === "mobile" ? "App" : "PC"}
+                          </span>
+                          <span className="chat-clipboard-time">
+                            {formatRelative(item.createdAt)}
+                          </span>
+                        </div>
+                      </button>
 
-                    <div className="chat-clipboard-item-actions">
-                      <button
-                        type="button"
-                        className={`chat-clipboard-act-btn ${isCopied ? "is-copied" : ""}`}
-                        title={isCopied ? t("已复制") : t("复制")}
-                        aria-label={t("复制")}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          void copyChatText(item.text).then(() => {
-                            setCopiedId(item.id);
-                            window.setTimeout(() => {
-                              setCopiedId((cur) =>
-                                cur === item.id ? null : cur,
-                              );
-                            }, 1500);
-                          });
-                        }}
-                      >
-                        {isCopied ? (
-                          <CheckIcon size={12} />
-                        ) : (
-                          <CopyIcon size={12} />
-                        )}
-                      </button>
-                      <button
-                        type="button"
-                        className="chat-clipboard-act-btn is-danger"
-                        title={t("删除")}
-                        aria-label={t("删除")}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onDelete(item.id);
-                        }}
-                      >
-                        <TrashIcon size={12} />
-                      </button>
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
+                      <div className="chat-clipboard-item-actions">
+                        <button
+                          type="button"
+                          className={`chat-clipboard-act-btn ${isCopied ? "is-copied" : ""}`}
+                          title={isCopied ? t("已复制") : t("复制")}
+                          aria-label={t("复制")}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void copyChatText(item.text).then(() => {
+                              setCopiedId(item.id);
+                              window.setTimeout(() => {
+                                setCopiedId((cur) =>
+                                  cur === item.id ? null : cur,
+                                );
+                              }, 1500);
+                            });
+                          }}
+                        >
+                          {isCopied ? (
+                            <CheckIcon size={12} />
+                          ) : (
+                            <CopyIcon size={12} />
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          className="chat-clipboard-act-btn is-danger"
+                          title={t("删除")}
+                          aria-label={t("删除")}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onDelete(item.id);
+                          }}
+                        >
+                          <TrashIcon size={12} />
+                        </button>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+
+              {totalPages > 1 && (
+                <div className="chat-clipboard-pager">
+                  <button
+                    type="button"
+                    className="chat-clipboard-page-btn"
+                    disabled={safePage <= 1}
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  >
+                    {t("上一页")}
+                  </button>
+                  <span className="chat-clipboard-page-info">
+                    {safePage} / {totalPages}
+                  </span>
+                  <button
+                    type="button"
+                    className="chat-clipboard-page-btn"
+                    disabled={safePage >= totalPages}
+                    onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  >
+                    {t("下一页")}
+                  </button>
+                </div>
+              )}
+            </>
           )}
         </div>
       )}

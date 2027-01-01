@@ -481,7 +481,8 @@ export function SettingsSkillsPanel({
               </div>
               <div className="settings-list">
                 {group.items.map((skill) => {
-                  const isOpen = Boolean(expandedIds[skill.id]);
+                  const isSwitchOnlySkill = skill.name === "codexhud-computer-use";
+                  const isOpen = !isSwitchOnlySkill && Boolean(expandedIds[skill.id]);
                   const detail = details[skill.id];
                   const localizedDesc =
                     skill.descriptions?.zh || skill.description;
@@ -491,32 +492,52 @@ export function SettingsSkillsPanel({
                       key={skill.id}
                     >
                       <div className="alma-skill-top">
-                        <button
-                          type="button"
-                          className="alma-skill-summary"
-                          onClick={() => void toggleExpand(skill)}
-                        >
-                          {isOpen ? (
-                            <ChevronDownIcon size={13} />
-                          ) : (
-                            <ChevronRightIcon size={13} />
-                          )}
-                          <div className="setting-name" style={{ textAlign: "left" }}>
-                            <b>
-                              {skill.name}
-                              {skill.manualOnly && (
-                                <span className="alma-chip-badge">
-                                  {t("仅手动触发")}
-                                </span>
+                        {isSwitchOnlySkill ? (
+                          <div className="alma-skill-summary" style={{ cursor: "default" }}>
+                            <div className="setting-name" style={{ textAlign: "left" }}>
+                              <b>
+                                {skill.name}
+                                {skill.manualOnly && (
+                                  <span className="alma-chip-badge">
+                                    {t("仅手动触发")}
+                                  </span>
+                                )}
+                              </b>
+                              {localizedDesc && (
+                                <small className="alma-one-line">
+                                  {localizedDesc}
+                                </small>
                               )}
-                            </b>
-                            {localizedDesc && (
-                              <small className="alma-one-line">
-                                {localizedDesc}
-                              </small>
-                            )}
+                            </div>
                           </div>
-                        </button>
+                        ) : (
+                          <button
+                            type="button"
+                            className="alma-skill-summary"
+                            onClick={() => void toggleExpand(skill)}
+                          >
+                            {isOpen ? (
+                              <ChevronDownIcon size={13} />
+                            ) : (
+                              <ChevronRightIcon size={13} />
+                            )}
+                            <div className="setting-name" style={{ textAlign: "left" }}>
+                              <b>
+                                {skill.name}
+                                {skill.manualOnly && (
+                                  <span className="alma-chip-badge">
+                                    {t("仅手动触发")}
+                                  </span>
+                                )}
+                              </b>
+                              {localizedDesc && (
+                                <small className="alma-one-line">
+                                  {localizedDesc}
+                                </small>
+                              )}
+                            </div>
+                          </button>
+                        )}
                         {renderSwitch({
                           name: skill.name,
                           enabled: skill.enabled,

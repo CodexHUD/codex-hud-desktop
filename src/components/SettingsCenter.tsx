@@ -14,6 +14,7 @@ import {
   CloseIcon,
   CopyIcon,
   CpuIcon,
+  EyeIcon,
   FileDiffIcon,
   FolderIcon,
   GlassIcon,
@@ -35,6 +36,7 @@ import { SettingsProjectsPanel } from "./SettingsProjectsPanel";
 import { SettingsSkillsPanel } from "./SettingsSkillsPanel";
 import { SettingsMcpPanel } from "./SettingsMcpPanel";
 import { SettingsChannelsPanel } from "./SettingsChannelsPanel";
+import { SettingsSkycuPanel } from "./SettingsSkycuPanel";
 import {
   ACCENT_SWATCHES,
   DEFAULT_KEYBINDINGS,
@@ -42,6 +44,7 @@ import {
   comboFromEvent,
   countModifiedPreferences,
   formatShortcut,
+  isMac,
   type AppPreferences,
   type ChatWidthPreset,
   type DiffColorScheme,
@@ -70,6 +73,7 @@ export type SettingsSectionId =
   | "skills"
   | "mcp"
   | "channels"
+  | "skycu"
   | "devices"
   | "usage"
   | "about";
@@ -164,6 +168,20 @@ export const SETTINGS_SECTIONS: SectionMeta[] = [
     icon: RadioIcon,
     keywords: "渠道 channel telegram discord 飞书 feishu lark 钉钉 dingtalk 微信 weixin wechat raft 邮箱 email imap smtp bot",
   },
+  ...(isMac
+    ? [
+        {
+          id: "skycu" as const,
+          title: "SkyCU 监听",
+          description:
+            "基于 macOS 原生辅助功能 API 监听桌面应用消息，按卡片配置 Agent、会话、Skill 与知识图谱。",
+          group: "连接与资源" as const,
+          icon: EyeIcon,
+          keywords:
+            "skycu 监听 watch monitor whatsapp instagram facebook 知乎 小红书 抖音 qq 微信 企业微信 钉钉 飞书 telegram 知识图谱 skill",
+        },
+      ]
+    : []),
   {
     id: "devices",
     title: "账号与连接",
@@ -1372,6 +1390,16 @@ export function SettingsCenter({
         {/* 6.3 渠道 */}
         {activeSection === "channels" && (
           <SettingsChannelsPanel
+            state={state}
+            callLocal={callLocal}
+            onNotify={onNotify}
+            renderSwitch={renderSwitch}
+          />
+        )}
+
+        {/* 6.4 SkyCU 系统级消息监听（仅 macOS） */}
+        {isMac && activeSection === "skycu" && (
+          <SettingsSkycuPanel
             state={state}
             callLocal={callLocal}
             onNotify={onNotify}
