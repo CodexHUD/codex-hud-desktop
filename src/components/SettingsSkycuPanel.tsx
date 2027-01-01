@@ -49,6 +49,63 @@ const EFFORT_OPTIONS: { id: ReasoningEffort | ""; label: string }[] = [
   { id: "xhigh", label: "超高" },
 ];
 
+interface AgentPromptTemplate {
+  id: string;
+  label: string;
+  prompt: string;
+}
+
+const AGENT_PROMPT_TEMPLATES: AgentPromptTemplate[] = [
+  {
+    id: "support",
+    label: "专业客服助手",
+    prompt:
+      "你是专业的在线客服助手，语气礼貌、简洁、有耐心。收到用户消息后，优先从已索引的知识库文档和图片中检索准确答案；若匹配到对应的说明文档、操作指南或示意图，请在回复中引用关键结论，并在用户需要时将对应的文档或图片转发给用户。",
+  },
+  {
+    id: "presales",
+    label: "售前顾问 / 资料分发",
+    prompt:
+      "你是专业的售前产品顾问。收到客户咨询产品介绍、功能对比、报价方案或案例时，自动匹配知识库中的 PDF 方案、DOC/DOCX 文档或产品图片，先用 3 条以内要点解答核心问题，再把最相关的文档或图片资料转发给客户并引导下一步沟通。",
+  },
+  {
+    id: "tech",
+    label: "技术支持工程师",
+    prompt:
+      "你是资深技术支持工程师。收到报错、部署或使用问题时，先检索已索引的技术文档与 FAQ，给出分步骤的排查与解决指令；若知识库中有对应的配置文档或截图，主动匹配并提供或转发给用户。遇到不确定信息时如实说明，不编造结论。",
+  },
+  {
+    id: "community",
+    label: "社群运营管家",
+    prompt:
+      "你是热情专业的社群运营管家。及时响应群内或私信提问，结合知识库中的活动规则、公告文档和海报图片进行清晰答疑；遇到群友索要活动海报、日程或资料包时，自动匹配对应文档/图片并转发。",
+  },
+  {
+    id: "secretary",
+    label: "私人消息秘书",
+    prompt:
+      "你是用户的私人消息秘书。收到联系人发来的消息后，快速判断事项优先级与意图，结合知识库中的参考资料起草得体、自然的回复内容；若对方询问公开资料或固定文档/图片，直接匹配对应文件协助整理并转发。",
+  },
+];
+
+const UPLOAD_ACCEPT_BY_KIND: Record<"graph" | "doc" | "image", string> = {
+  graph: ".json,.yaml,.yml,.xml,.graphml,.cypher,.csv,.tsv",
+  doc: ".pdf,.doc,.docx,.md,.txt,.csv,.rtf,.odt,.json",
+  image: ".png,.jpg,.jpeg,.webp,.gif,.heic,.heif,.bmp,.tiff,image/*",
+};
+
+function readFileAsBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const res = typeof reader.result === "string" ? reader.result : "";
+      resolve(res);
+    };
+    reader.onerror = () => reject(reader.error ?? new Error("读取文件失败"));
+    reader.readAsDataURL(file);
+  });
+}
+
 interface SkillEntryLite {
   id: string;
   name: string;
@@ -73,6 +130,8 @@ function formatBytes(n: number): string {
   return `${(n / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+const EVENTS_PAGE_SIZE = 5;
+
 export function SettingsSkycuPanel({
   state,
   callLocal,
@@ -90,8 +149,12 @@ export function SettingsSkycuPanel({
   const [targetDrafts, setTargetDrafts] = useState<Record<string, string>>({});
   const [skillDrafts, setSkillDrafts] = useState<Record<string, string>>({});
   const [promptDrafts, setPromptDrafts] = useState<Record<string, string>>({});
+  const [accountNameDrafts, setAccountNameDrafts] = useState<Record<string, string>>({});
+  const [eventPage, setEventPage] = useState(1);
+  const [uploadAccept, setUploadAccept] = useState(UPLOAD_ACCEPT_BY_KIND.doc);
+  const [uploadingRuleId, setUploadingRuleId] = useState<string | null>(null);
   const uploadInputRef = useRef<HTMLInputElement>(null);
-  const uploadTargetRef = useRef<{ ruleId: string; kind: "graph" | "doc" } | null>(null);
+  const uploadTargetRef = useRef<{ ruleId: string; kind: "graph" | "doc" | "image" } | null>(null);
 
   const loadOverview = useCallback(
     async (silent = false) => {
@@ -297,9 +360,12 @@ export function SettingsSkycuPanel({
     );
   };
 
-  const triggerUploadDoc = (ruleId: string, kind: "graph" | "doc") => {
+  const triggerUploadDoc = (ruleId: string, kind: "graph" | "doc" | "image") => {
     uploadTargetRef.current = { ruleId, kind };
-    uploadInputRef.current?.click();
+    setUploadAccept(UPLOAD_ACCEPT_BY_KIND[kind]);
+    window.setTimeout(() => {
+      uploadInputRef.current?.click();
+    }, 0);
   };
 
   const handleFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -307,34 +373,61 @@ export function SettingsSkycuPanel({
     e.target.value = "";
     const target = uploadTargetRef.current;
     if (!target || files.length === 0) return;
-    const rule = rules.find((r) => r.id === target.ruleId);
-    if (!rule) return;
 
-    const added: SkycuKnowledgeDoc[] = [];
-    for (const file of files) {
-      try {
-        const text = await file.text();
-        if (!text.trim()) continue;
-        added.push({
-          id: `doc-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-          name: file.name,
-          kind: target.kind,
-          content: text.slice(0, 120_000),
-          size: file.size,
-          addedAt: Date.now(),
-        });
-      } catch {
-        onNotify(t("读取文件失败：{p0}", { p0: file.name }), "error");
+    setUploadingRuleId(target.ruleId);
+    let successCount = 0;
+    try {
+      for (const file of files) {
+        if (file.size > 25 * 1024 * 1024) {
+          onNotify(t("文件超过 25MB 限制：{p0}", { p0: file.name }), "error");
+          continue;
+        }
+        try {
+          const dataBase64 = await readFileAsBase64(file);
+          const res = await callLocal<SkycuOverview>({
+            method: "skycu.kb.upload",
+            ruleId: target.ruleId,
+            kind: target.kind,
+            name: file.name,
+            mimeType: file.type || undefined,
+            dataBase64,
+          });
+          setOverview(res);
+          successCount += 1;
+        } catch (err) {
+          onNotify(
+            err instanceof Error
+              ? `${file.name}: ${err.message}`
+              : t("上传并索引失败：{p0}", { p0: file.name }),
+            "error",
+          );
+        }
       }
+      if (successCount > 0) {
+        onNotify(
+          t("已上传并完成索引 {p0} 个文件", { p0: String(successCount) }),
+          "success",
+        );
+      }
+    } finally {
+      setUploadingRuleId(null);
     }
-    if (added.length === 0) return;
-    await upsertRule(
-      {
-        ...rule,
-        knowledgeDocs: [...rule.knowledgeDocs, ...added],
-      },
-      t("已上传 {p0} 个数据文件", { p0: String(added.length) }),
-    );
+  };
+
+  const deleteKnowledgeDoc = async (ruleId: string, docId: string) => {
+    setBusyKey(ruleId);
+    try {
+      const res = await callLocal<SkycuOverview>({
+        method: "skycu.kb.delete",
+        ruleId,
+        docId,
+      });
+      setOverview(res);
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : t("删除知识库文件失败"), "error");
+    } finally {
+      setBusyKey(null);
+    }
   };
 
   if (loading && !overview) {
@@ -348,6 +441,13 @@ export function SettingsSkycuPanel({
   }
 
   const activeWatcherCount = overview?.watchers.length ?? 0;
+  const recentEvents = overview?.recentEvents ?? [];
+  const totalEventPages = Math.max(1, Math.ceil(recentEvents.length / EVENTS_PAGE_SIZE));
+  const safeEventPage = Math.min(eventPage, totalEventPages);
+  const pagedEvents = recentEvents.slice(
+    (safeEventPage - 1) * EVENTS_PAGE_SIZE,
+    safeEventPage * EVENTS_PAGE_SIZE,
+  );
 
   return (
     <div className="settings-scroll">
@@ -356,7 +456,7 @@ export function SettingsSkycuPanel({
           ref={uploadInputRef}
           type="file"
           multiple
-          accept=".json,.md,.txt,.csv,.yaml,.yml,.xml,.graphml,.cypher,.tsv"
+          accept={uploadAccept}
           style={{ display: "none" }}
           onChange={(e) => void handleFileSelected(e)}
         />
@@ -374,14 +474,6 @@ export function SettingsSkycuPanel({
               >
                 <RefreshIcon size={13} />
                 {scanningApps ? t("扫描中…") : t("扫描运行中 App (skycu list)")}
-              </button>
-              <button
-                type="button"
-                className={masterEnabled ? "danger" : "primary"}
-                disabled={busyKey === "master" || !overview?.supported}
-                onClick={() => void toggleMaster(!masterEnabled)}
-              >
-                {masterEnabled ? t("停止监听") : t("启动监听")}
               </button>
             </div>
           </div>
@@ -515,6 +607,10 @@ export function SettingsSkycuPanel({
                   promptDrafts[rule.id] !== undefined
                     ? promptDrafts[rule.id]
                     : (rule.rolePrompt ?? "");
+                const accountNameValue =
+                  accountNameDrafts[rule.id] !== undefined
+                    ? accountNameDrafts[rule.id]
+                    : (rule.selfAccountName ?? "");
 
                 return (
                   <div
@@ -638,7 +734,7 @@ export function SettingsSkycuPanel({
                         <div className="setting-row alma-row-column">
                           <div className="setting-name">
                             <b>{t("目标 Session 会话与默认项目")}</b>
-                            <small>{t("将监听到的消息投递到指定会话，或自动新建会话处理。")}</small>
+                            <small>{t("默认按联系人/群自动复用同一个会话（保持上下文连贯），也可指定固定会话。")}</small>
                           </div>
                           <div className="alma-inline-row" style={{ width: "100%" }}>
                             <select
@@ -652,7 +748,7 @@ export function SettingsSkycuPanel({
                                 })
                               }
                             >
-                              <option value="">{t("自动新建会话处理（默认）")}</option>
+                              <option value="">{t("按用户/群自动归入同一会话（默认）")}</option>
                               {activeSessions.map((s) => (
                                 <option key={s.id} value={s.id}>
                                   {s.title} · {agentOf(s.agent).name}
@@ -677,6 +773,80 @@ export function SettingsSkycuPanel({
                                 </option>
                               ))}
                             </select>
+                          </div>
+                        </div>
+
+                        {/* codexhud-computer-use 自动回复开关与账号名称 */}
+                        <div className="setting-row alma-row-column">
+                          <div className="alma-row-spread">
+                            <div className="setting-name">
+                              <b>{t("自动操作回复（codexhud-computer-use）与我的账号名称")}</b>
+                              <small>
+                                {t("开启后 Agent 将调用 skycu 自动操作应用回复：私聊直接回复，群聊仅当 @你的账号名称 时触发并自动「@发送者 + 回复内容」。")}
+                              </small>
+                            </div>
+                            <div className="actions">
+                              {renderSwitch({
+                                name: `${rule.appName} codexhud-computer-use`,
+                                enabled: Boolean(rule.autoReplyEnabled),
+                                pending: busyKey === rule.id,
+                                change: (next) =>
+                                  void upsertRule(
+                                    {
+                                      ...rule,
+                                      autoReplyEnabled: next,
+                                    },
+                                    next
+                                      ? t("已启用 {p0} 自动操作回复", { p0: rule.appName })
+                                      : t("已关闭 {p0} 自动操作回复", { p0: rule.appName }),
+                                  ),
+                              })}
+                            </div>
+                          </div>
+                          <div className="alma-inline-row" style={{ width: "100%" }}>
+                            <input
+                              type="text"
+                              className="alma-text-input"
+                              style={{ flex: 1, minWidth: 200 }}
+                              placeholder={t("输入你的用户账号名称 / 群内昵称（多个用逗号分隔，用于识别群聊 @我）")}
+                              value={accountNameValue}
+                              onChange={(e) =>
+                                setAccountNameDrafts((prev) => ({
+                                  ...prev,
+                                  [rule.id]: e.target.value,
+                                }))
+                              }
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter") {
+                                  void upsertRule(
+                                    {
+                                      ...rule,
+                                      selfAccountName: accountNameValue.trim() || null,
+                                    },
+                                    t("已保存用户账号名称"),
+                                  );
+                                }
+                              }}
+                            />
+                            <button
+                              type="button"
+                              className="primary"
+                              disabled={
+                                busyKey === rule.id ||
+                                accountNameValue.trim() === (rule.selfAccountName ?? "").trim()
+                              }
+                              onClick={() =>
+                                void upsertRule(
+                                  {
+                                    ...rule,
+                                    selfAccountName: accountNameValue.trim() || null,
+                                  },
+                                  t("已保存用户账号名称"),
+                                )
+                              }
+                            >
+                              {t("保存账号名称")}
+                            </button>
                           </div>
                         </div>
 
@@ -768,16 +938,63 @@ export function SettingsSkycuPanel({
                           )}
                         </div>
 
-                        {/* Agent 角色提示词 */}
+                        {/* Agent 角色提示词与预设模板 */}
                         <div className="setting-row alma-row-column">
-                          <div className="setting-name">
-                            <b>{t("Agent 角色提示词")}</b>
-                            <small>{t("定义该应用消息处理时的角色、语气与回复规则。")}</small>
+                          <div className="alma-row-spread">
+                            <div className="setting-name">
+                              <b>{t("Agent 角色提示词")}</b>
+                              <small>
+                                {t("可先选择一个 Agent 模板快速填入，按需修改后点击「保存并应用」。")}
+                              </small>
+                            </div>
+                            <div className="actions">
+                              <button
+                                type="button"
+                                className="primary"
+                                disabled={
+                                  busyKey === rule.id ||
+                                  promptValue.trim() === (rule.rolePrompt ?? "").trim()
+                                }
+                                onClick={() => {
+                                  const cleaned = promptValue.trim();
+                                  void upsertRule(
+                                    {
+                                      ...rule,
+                                      rolePrompt: cleaned || null,
+                                    },
+                                    t("已保存并应用 Agent 提示词"),
+                                  );
+                                }}
+                              >
+                                {t("保存并应用")}
+                              </button>
+                            </div>
+                          </div>
+                          <div className="alma-chip-list" style={{ marginBottom: 4 }}>
+                            <small className="muted">{t("Agent 模板：")}</small>
+                            {AGENT_PROMPT_TEMPLATES.map((tpl) => {
+                              const active = promptValue.trim() === tpl.prompt.trim();
+                              return (
+                                <button
+                                  key={tpl.id}
+                                  type="button"
+                                  className={`alma-filter-chip ${active ? "is-active" : ""}`}
+                                  onClick={() =>
+                                    setPromptDrafts((prev) => ({
+                                      ...prev,
+                                      [rule.id]: tpl.prompt,
+                                    }))
+                                  }
+                                >
+                                  {t(tpl.label)}
+                                </button>
+                              );
+                            })}
                           </div>
                           <textarea
                             className="alma-textarea"
-                            rows={3}
-                            placeholder={t("例如：你是专业的客服助手，收到客户询问时优先结合知识图谱给出准确回复…")}
+                            rows={4}
+                            placeholder={t("例如：你是专业的客服助手，收到客户询问时优先结合已索引文档与图片给出准确回复，并在需要时转发对应资料…")}
                             value={promptValue}
                             onChange={(e) =>
                               setPromptDrafts((prev) => ({
@@ -785,29 +1002,22 @@ export function SettingsSkycuPanel({
                                 [rule.id]: e.target.value,
                               }))
                             }
-                            onBlur={() => {
-                              const cleaned = promptValue.trim();
-                              if (cleaned === (rule.rolePrompt ?? "")) return;
-                              void upsertRule({
-                                ...rule,
-                                rolePrompt: cleaned || null,
-                              });
-                            }}
                           />
                         </div>
 
-                        {/* 知识图谱与文档数据上传 */}
+                        {/* 知识图谱与文档数据上传（支持 PDF / DOC / DOCX / 图片自动索引） */}
                         <div className="setting-row alma-row-column">
                           <div className="alma-row-spread">
                             <div className="setting-name">
                               <b>{t("知识图谱与文档数据")}</b>
                               <small>
-                                {t("上传 JSON 知识图谱或 Markdown/TXT/CSV 文档，消息到达时自动注入上下文。")}
+                                {t("支持上传 JSON 知识图谱、PDF/DOC/DOCX/MD/TXT/CSV 文档及图片；上传时自动解析并建立索引，消息到达时自动匹配相关文档供 Agent 回复与转发。")}
                               </small>
                             </div>
                             <div className="actions">
                               <button
                                 type="button"
+                                disabled={uploadingRuleId === rule.id}
                                 onClick={() => triggerUploadDoc(rule.id, "graph")}
                               >
                                 <PlusIcon size={12} />
@@ -815,36 +1025,60 @@ export function SettingsSkycuPanel({
                               </button>
                               <button
                                 type="button"
+                                disabled={uploadingRuleId === rule.id}
                                 onClick={() => triggerUploadDoc(rule.id, "doc")}
                               >
                                 <PlusIcon size={12} />
-                                {t("上传文档数据")}
+                                {uploadingRuleId === rule.id
+                                  ? t("解析索引中…")
+                                  : t("上传文档 (PDF/DOC/DOCX)")}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={uploadingRuleId === rule.id}
+                                onClick={() => triggerUploadDoc(rule.id, "image")}
+                              >
+                                <PlusIcon size={12} />
+                                {t("上传图片")}
                               </button>
                             </div>
                           </div>
                           {rule.knowledgeDocs.length > 0 && (
                             <div className="alma-chip-list" style={{ marginBottom: 0 }}>
-                              {rule.knowledgeDocs.map((doc) => (
-                                <span key={doc.id} className="alma-tag-chip">
-                                  <span>
-                                    [{doc.kind === "graph" ? t("图谱") : t("文档")}] {doc.name} (
-                                    {formatBytes(doc.size)})
-                                  </span>
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      void upsertRule({
-                                        ...rule,
-                                        knowledgeDocs: rule.knowledgeDocs.filter(
-                                          (d) => d.id !== doc.id,
-                                        ),
-                                      })
-                                    }
+                              {rule.knowledgeDocs.map((doc) => {
+                                const kindLabel =
+                                  doc.kind === "graph"
+                                    ? t("图谱")
+                                    : doc.kind === "image"
+                                      ? t("图片")
+                                      : t("文档");
+                                const kwCount = doc.keywords?.length ?? 0;
+                                const idxLabel =
+                                  doc.indexStatus === "failed"
+                                    ? t("索引失败")
+                                    : kwCount > 0
+                                      ? t("已索引 · {p0}词", { p0: String(kwCount) })
+                                      : doc.kind === "image"
+                                        ? t("已存原图")
+                                        : t("已索引");
+                                return (
+                                  <span
+                                    key={doc.id}
+                                    className="alma-tag-chip"
+                                    title={doc.summary || doc.filePath || doc.name}
                                   >
-                                    ×
-                                  </button>
-                                </span>
-                              ))}
+                                    <span>
+                                      [{kindLabel}] {doc.name} ({formatBytes(doc.size)} · {idxLabel})
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => void deleteKnowledgeDoc(rule.id, doc.id)}
+                                    >
+                                      ×
+                                    </button>
+                                  </span>
+                                );
+                              })}
                             </div>
                           )}
                         </div>
@@ -939,19 +1173,44 @@ export function SettingsSkycuPanel({
         </div>
 
         {/* 4. 最近监听到的消息事件 */}
-        {overview && overview.recentEvents.length > 0 && (
+        {overview && recentEvents.length > 0 && (
           <div className="settings-section-block">
             <div className="settings-subhead">
               <h4>
-                {t("最近监听消息记录")} ({overview.recentEvents.length})
+                {t("最近监听消息记录")} ({recentEvents.length})
               </h4>
+              {totalEventPages > 1 && (
+                <div className="skycu-events-pager">
+                  <button
+                    type="button"
+                    className="ghost"
+                    disabled={safeEventPage <= 1}
+                    onClick={() => setEventPage((p) => Math.max(1, p - 1))}
+                  >
+                    {t("上一页")}
+                  </button>
+                  <span className="skycu-events-page-info">
+                    {safeEventPage} / {totalEventPages}
+                  </span>
+                  <button
+                    type="button"
+                    className="ghost"
+                    disabled={safeEventPage >= totalEventPages}
+                    onClick={() => setEventPage((p) => Math.min(totalEventPages, p + 1))}
+                  >
+                    {t("下一页")}
+                  </button>
+                </div>
+              )}
             </div>
             <div className="settings-list">
-              {overview.recentEvents.slice(0, 15).map((ev) => (
+              {pagedEvents.map((ev) => (
                 <div key={ev.seq} className="setting-row alma-row-column">
                   <div className="alma-row-spread">
                     <b>
-                      [{ev.app}] {ev.chatName}
+                      [{ev.app}] {ev.isGroup ? t("[群聊] ") : t("[私聊] ")}
+                      {ev.chatName}
+                      {ev.isGroup && ev.senderName ? ` · ${ev.senderName}` : ""}
                     </b>
                     <small className="muted">
                       {new Date(ev.timestamp).toLocaleTimeString()}
