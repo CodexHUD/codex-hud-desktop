@@ -394,10 +394,12 @@ export function SettingsSkycuPanel({
 
   const triggerUploadDoc = (ruleId: string, kind: "graph" | "doc" | "image") => {
     uploadTargetRef.current = { ruleId, kind };
-    setUploadAccept(UPLOAD_ACCEPT_BY_KIND[kind]);
-    window.setTimeout(() => {
-      uploadInputRef.current?.click();
-    }, 0);
+    const accept = UPLOAD_ACCEPT_BY_KIND[kind];
+    setUploadAccept(accept);
+    if (uploadInputRef.current) {
+      uploadInputRef.current.accept = accept;
+      uploadInputRef.current.click();
+    }
   };
 
   const uploadFilesToRule = async (
@@ -1178,7 +1180,7 @@ export function SettingsSkycuPanel({
                               change: (next) =>
                                 void upsertRule(
                                   {
-                                    ...rule,
+                                    id: rule.id,
                                     preferSendKnowledgeImages: next,
                                   },
                                   next
