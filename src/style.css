@@ -17957,3 +17957,152 @@ input[type="checkbox"]:disabled {
   min-width: 38px;
   text-align: center;
 }
+
+.skycu-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.skycu-summary-card {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 9px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-l1);
+  background: var(--surface-panel);
+}
+
+.skycu-summary-label {
+  font-size: 11px;
+  color: var(--text-tertiary);
+}
+
+.skycu-summary-card strong {
+  font-size: 15px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.skycu-meta-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--surface-segment);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-l1);
+}
+
+.skycu-meta-chip.is-accent {
+  background: var(--level-ok-soft);
+  color: var(--level-ok);
+  border-color: rgba(48, 209, 88, 0.25);
+}
+
+.skycu-meta-chip.is-image {
+  background: color-mix(in srgb, #0a84ff 12%, transparent);
+  color: #409cff;
+  border-color: color-mix(in srgb, #0a84ff 28%, transparent);
+}
+
+.skycu-unsaved-badge {
+  font-size: 11px;
+  color: #ff9f0a;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, #ff9f0a 14%, transparent);
+}
+
+.skycu-kb-section {
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.skycu-kb-section.is-drag-over {
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, #0a84ff 8%, var(--surface-panel));
+  outline: 1.5px dashed rgba(64, 156, 255, 0.55);
+  outline-offset: 4px;
+}
+
+.skycu-kb-policy-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  background: var(--surface-elevated);
+  border: 1px solid var(--border-l1);
+}
+
+.skycu-kb-policy-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12px;
+}
+
+.skycu-kb-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+}
+
+.skycu-kb-counts {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.skycu-kb-chip {
+  gap: 5px;
+}
+
+.skycu-kb-chip.is-failed {
+  border-color: rgba(255, 69, 58, 0.4);
+}
+
+.skycu-kb-badge {
+  font-size: 10px;
+  font-weight: 650;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--surface-segment);
+  color: var(--text-secondary);
+}
+
+.skycu-kb-badge.is-image {
+  background: color-mix(in srgb, #0a84ff 18%, transparent);
+  color: #409cff;
+}
+
+.skycu-kb-badge.is-graph {
+  background: color-mix(in srgb, #bf5af2 18%, transparent);
+  color: #c97bff;
+}
+
+.skycu-kb-badge.is-doc {
+  background: color-mix(in srgb, #30d158 16%, transparent);
+  color: var(--level-ok);
+}
+
+.skycu-event-head {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.skycu-event-reply {
+  color: var(--text-secondary);
+  padding-left: 8px;
+  border-left: 2px solid var(--border-l2);
+}

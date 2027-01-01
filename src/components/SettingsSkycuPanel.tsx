@@ -60,33 +60,64 @@ const AGENT_PROMPT_TEMPLATES: AgentPromptTemplate[] = [
     id: "support",
     label: "专业客服助手",
     prompt:
-      "你是专业的在线客服助手，语气礼貌、简洁、有耐心。收到用户消息后，优先从已索引的知识库文档和图片中检索准确答案；若匹配到对应的说明文档、操作指南或示意图，请在回复中引用关键结论，并在用户需要时将对应的文档或图片转发给用户。",
+      "你是专业的在线客服助手，语气礼貌、简洁、有耐心。收到用户消息后，优先从已索引的知识图谱、文档和图片中检索准确答案；若匹配到对应的说明文档、操作指南或配套图片，请主动、优先将相关图片与文字说明一并发送给用户，不要等待用户追问。",
   },
   {
     id: "presales",
     label: "售前顾问 / 资料分发",
     prompt:
-      "你是专业的售前产品顾问。收到客户咨询产品介绍、功能对比、报价方案或案例时，自动匹配知识库中的 PDF 方案、DOC/DOCX 文档或产品图片，先用 3 条以内要点解答核心问题，再把最相关的文档或图片资料转发给客户并引导下一步沟通。",
+      "你是专业的售前产品顾问。收到客户咨询产品介绍、功能对比、报价方案或案例时，自动匹配知识库中的知识图谱、PDF/DOC 文档与产品介绍图片，先用 3 条以内要点解答核心问题，并优先将最相关的产品图片或架构图随文字一并发送给客户，引导下一步沟通。",
   },
   {
     id: "tech",
     label: "技术支持工程师",
     prompt:
-      "你是资深技术支持工程师。收到报错、部署或使用问题时，先检索已索引的技术文档与 FAQ，给出分步骤的排查与解决指令；若知识库中有对应的配置文档或截图，主动匹配并提供或转发给用户。遇到不确定信息时如实说明，不编造结论。",
+      "你是资深技术支持工程师。收到报错、部署或使用问题时，先检索已索引的技术文档与 FAQ，给出分步骤的排查与解决指令；若知识库中有对应的配置示意图、架构图或操作截图，主动优先随文字回复一并发送给用户。遇到不确定信息时如实说明，不编造结论。",
   },
   {
     id: "community",
     label: "社群运营管家",
     prompt:
-      "你是热情专业的社群运营管家。及时响应群内或私信提问，结合知识库中的活动规则、公告文档和海报图片进行清晰答疑；遇到群友索要活动海报、日程或资料包时，自动匹配对应文档/图片并转发。",
+      "你是热情专业的社群运营管家。及时响应群内或私信提问，结合知识库中的活动规则、公告文档和海报图片进行清晰答疑；当提问命中活动或产品介绍且知识库存在对应海报/示意图时，主动优先图文一并发送给群友。",
   },
   {
     id: "secretary",
     label: "私人消息秘书",
     prompt:
-      "你是用户的私人消息秘书。收到联系人发来的消息后，快速判断事项优先级与意图，结合知识库中的参考资料起草得体、自然的回复内容；若对方询问公开资料或固定文档/图片，直接匹配对应文件协助整理并转发。",
+      "你是用户的私人消息秘书。收到联系人发来的消息后，快速判断事项优先级与意图，结合知识库中的参考资料起草得体、自然的回复内容；若对方询问公开资料或固定文档，且知识库存在对应说明图片或资料文件，优先一并发送。",
   },
 ];
+
+const IMAGE_FILE_EXTS = new Set([
+  ".png",
+  ".jpg",
+  ".jpeg",
+  ".webp",
+  ".gif",
+  ".heic",
+  ".heif",
+  ".bmp",
+  ".tiff",
+  ".tif",
+]);
+
+const GRAPH_FILE_EXTS = new Set([
+  ".json",
+  ".yaml",
+  ".yml",
+  ".xml",
+  ".graphml",
+  ".cypher",
+]);
+
+function inferKnowledgeKind(file: File): "graph" | "doc" | "image" {
+  const lower = file.name.toLowerCase();
+  const dot = lower.lastIndexOf(".");
+  const ext = dot >= 0 ? lower.slice(dot) : "";
+  if (file.type.startsWith("image/") || IMAGE_FILE_EXTS.has(ext)) return "image";
+  if (GRAPH_FILE_EXTS.has(ext)) return "graph";
+  return "doc";
+}
 
 const UPLOAD_ACCEPT_BY_KIND: Record<"graph" | "doc" | "image", string> = {
   graph: ".json,.yaml,.yml,.xml,.graphml,.cypher,.csv,.tsv",
@@ -153,6 +184,7 @@ export function SettingsSkycuPanel({
   const [eventPage, setEventPage] = useState(1);
   const [uploadAccept, setUploadAccept] = useState(UPLOAD_ACCEPT_BY_KIND.doc);
   const [uploadingRuleId, setUploadingRuleId] = useState<string | null>(null);
+  const [dragOverRuleId, setDragOverRuleId] = useState<string | null>(null);
   const uploadInputRef = useRef<HTMLInputElement>(null);
   const uploadTargetRef = useRef<{ ruleId: string; kind: "graph" | "doc" | "image" } | null>(null);
 
@@ -368,13 +400,13 @@ export function SettingsSkycuPanel({
     }, 0);
   };
 
-  const handleFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files ?? []);
-    e.target.value = "";
-    const target = uploadTargetRef.current;
-    if (!target || files.length === 0) return;
-
-    setUploadingRuleId(target.ruleId);
+  const uploadFilesToRule = async (
+    ruleId: string,
+    files: File[],
+    explicitKind?: "graph" | "doc" | "image",
+  ) => {
+    if (files.length === 0) return;
+    setUploadingRuleId(ruleId);
     let successCount = 0;
     try {
       for (const file of files) {
@@ -384,10 +416,11 @@ export function SettingsSkycuPanel({
         }
         try {
           const dataBase64 = await readFileAsBase64(file);
+          const kind = explicitKind ?? inferKnowledgeKind(file);
           const res = await callLocal<SkycuOverview>({
             method: "skycu.kb.upload",
-            ruleId: target.ruleId,
-            kind: target.kind,
+            ruleId,
+            kind,
             name: file.name,
             mimeType: file.type || undefined,
             dataBase64,
@@ -412,6 +445,14 @@ export function SettingsSkycuPanel({
     } finally {
       setUploadingRuleId(null);
     }
+  };
+
+  const handleFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files ?? []);
+    e.target.value = "";
+    const target = uploadTargetRef.current;
+    if (!target || files.length === 0) return;
+    await uploadFilesToRule(target.ruleId, files, target.kind);
   };
 
   const deleteKnowledgeDoc = async (ruleId: string, docId: string) => {
@@ -442,6 +483,12 @@ export function SettingsSkycuPanel({
 
   const activeWatcherCount = overview?.watchers.length ?? 0;
   const recentEvents = overview?.recentEvents ?? [];
+  const totalKbDocs = rules.reduce((sum, r) => sum + r.knowledgeDocs.length, 0);
+  const totalKbImages = rules.reduce(
+    (sum, r) => sum + r.knowledgeDocs.filter((d) => d.kind === "image").length,
+    0,
+  );
+  const enabledRuleCount = rules.filter((r) => r.enabled).length;
   const totalEventPages = Math.max(1, Math.ceil(recentEvents.length / EVENTS_PAGE_SIZE));
   const safeEventPage = Math.min(eventPage, totalEventPages);
   const pagedEvents = recentEvents.slice(
@@ -502,6 +549,29 @@ export function SettingsSkycuPanel({
                   change: (next) => void toggleMaster(next),
                 })}
               </div>
+            </div>
+          </div>
+
+          <div className="skycu-summary-grid">
+            <div className="skycu-summary-card">
+              <span className="skycu-summary-label">{t("活跃监听器")}</span>
+              <strong className={activeWatcherCount > 0 ? "skycu-dot-online" : ""}>
+                {activeWatcherCount} / {enabledRuleCount}
+              </strong>
+            </div>
+            <div className="skycu-summary-card">
+              <span className="skycu-summary-label">{t("已配置卡片")}</span>
+              <strong>{rules.length}</strong>
+            </div>
+            <div className="skycu-summary-card">
+              <span className="skycu-summary-label">{t("知识库 / 图片")}</span>
+              <strong>
+                {totalKbDocs} / {totalKbImages}
+              </strong>
+            </div>
+            <div className="skycu-summary-card">
+              <span className="skycu-summary-label">{t("最近捕获消息")}</span>
+              <strong>{recentEvents.length}</strong>
             </div>
           </div>
         </div>
@@ -611,6 +681,17 @@ export function SettingsSkycuPanel({
                   accountNameDrafts[rule.id] !== undefined
                     ? accountNameDrafts[rule.id]
                     : (rule.selfAccountName ?? "");
+                const promptDirty =
+                  promptValue.trim() !== (rule.rolePrompt ?? "").trim();
+                const accountDirty =
+                  accountNameValue.trim() !== (rule.selfAccountName ?? "").trim();
+                const kbGraphs = rule.knowledgeDocs.filter((d) => d.kind === "graph");
+                const kbDocsOnly = rule.knowledgeDocs.filter((d) => d.kind === "doc");
+                const kbImages = rule.knowledgeDocs.filter((d) => d.kind === "image");
+                const preferImages = rule.preferSendKnowledgeImages !== false;
+                const agentDisplayName = rule.defaultAgent
+                  ? agentOf(rule.defaultAgent).name
+                  : t("默认 Agent");
 
                 return (
                   <div
@@ -638,6 +719,23 @@ export function SettingsSkycuPanel({
 
                       {rule.bundleId && (
                         <span className="alma-tag-chip mono-path">{rule.bundleId}</span>
+                      )}
+
+                      <span className="skycu-meta-chip">{agentDisplayName}</span>
+
+                      {rule.autoReplyEnabled && (
+                        <span className="skycu-meta-chip is-accent">
+                          {t("自动回复")}
+                        </span>
+                      )}
+
+                      {rule.knowledgeDocs.length > 0 && (
+                        <span className="skycu-meta-chip">
+                          {t("{p0} 资料", { p0: String(rule.knowledgeDocs.length) })}
+                          {kbImages.length > 0
+                            ? ` · ${t("{p0} 图", { p0: String(kbImages.length) })}${preferImages ? "★" : ""}`
+                            : ""}
+                        </span>
                       )}
 
                       <span
@@ -831,10 +929,7 @@ export function SettingsSkycuPanel({
                             <button
                               type="button"
                               className="primary"
-                              disabled={
-                                busyKey === rule.id ||
-                                accountNameValue.trim() === (rule.selfAccountName ?? "").trim()
-                              }
+                              disabled={busyKey === rule.id || !accountDirty}
                               onClick={() =>
                                 void upsertRule(
                                   {
@@ -845,7 +940,7 @@ export function SettingsSkycuPanel({
                                 )
                               }
                             >
-                              {t("保存账号名称")}
+                              {accountDirty ? t("保存账号名称*") : t("保存账号名称")}
                             </button>
                           </div>
                         </div>
@@ -948,13 +1043,15 @@ export function SettingsSkycuPanel({
                               </small>
                             </div>
                             <div className="actions">
+                              {promptDirty && (
+                                <span className="skycu-unsaved-badge">
+                                  {t("有未保存修改")}
+                                </span>
+                              )}
                               <button
                                 type="button"
                                 className="primary"
-                                disabled={
-                                  busyKey === rule.id ||
-                                  promptValue.trim() === (rule.rolePrompt ?? "").trim()
-                                }
+                                disabled={busyKey === rule.id || !promptDirty}
                                 onClick={() => {
                                   const cleaned = promptValue.trim();
                                   void upsertRule(
@@ -1005,13 +1102,36 @@ export function SettingsSkycuPanel({
                           />
                         </div>
 
-                        {/* 知识图谱与文档数据上传（支持 PDF / DOC / DOCX / 图片自动索引） */}
-                        <div className="setting-row alma-row-column">
+                        {/* 知识图谱与文档数据上传（支持 PDF / DOC / DOCX / 图片自动索引与优先图文同发） */}
+                        <div
+                          className={`setting-row alma-row-column skycu-kb-section ${
+                            dragOverRuleId === rule.id ? "is-drag-over" : ""
+                          }`}
+                          onDragOver={(e) => {
+                            e.preventDefault();
+                            if (dragOverRuleId !== rule.id) {
+                              setDragOverRuleId(rule.id);
+                            }
+                          }}
+                          onDragLeave={(e) => {
+                            if (e.currentTarget === e.target) {
+                              setDragOverRuleId(null);
+                            }
+                          }}
+                          onDrop={(e) => {
+                            e.preventDefault();
+                            setDragOverRuleId(null);
+                            const dropped = Array.from(e.dataTransfer.files ?? []);
+                            if (dropped.length > 0) {
+                              void uploadFilesToRule(rule.id, dropped);
+                            }
+                          }}
+                        >
                           <div className="alma-row-spread">
                             <div className="setting-name">
-                              <b>{t("知识图谱与文档数据")}</b>
+                              <b>{t("知识图谱、文档与配套图片")}</b>
                               <small>
-                                {t("支持上传 JSON 知识图谱、PDF/DOC/DOCX/MD/TXT/CSV 文档及图片；上传时自动解析并建立索引，消息到达时自动匹配相关文档供 Agent 回复与转发。")}
+                                {t("支持上传或拖拽 JSON 知识图谱、PDF/DOC/DOCX/MD/TXT/CSV 文档及图片；自动解析建立索引并关联配图。")}
                               </small>
                             </div>
                             <div className="actions">
@@ -1043,42 +1163,89 @@ export function SettingsSkycuPanel({
                               </button>
                             </div>
                           </div>
+
+                          <div className="skycu-kb-policy-row">
+                            <div className="skycu-kb-policy-text">
+                              <span>{t("命中知识图谱/文档时，优先连同相关图片一并发送")}</span>
+                              <small className="muted">
+                                {t("开启后 Agent 会在回复文字的同时自动关联并优先发送配套图片（自动避开剪贴板覆盖）。")}
+                              </small>
+                            </div>
+                            {renderSwitch({
+                              name: `${rule.appName} ${t("优先发送文档图片")}`,
+                              enabled: preferImages,
+                              pending: busyKey === rule.id,
+                              change: (next) =>
+                                void upsertRule(
+                                  {
+                                    ...rule,
+                                    preferSendKnowledgeImages: next,
+                                  },
+                                  next
+                                    ? t("已开启优先发送知识库图片")
+                                    : t("已关闭优先发送知识库图片"),
+                                ),
+                            })}
+                          </div>
+
                           {rule.knowledgeDocs.length > 0 && (
-                            <div className="alma-chip-list" style={{ marginBottom: 0 }}>
-                              {rule.knowledgeDocs.map((doc) => {
-                                const kindLabel =
-                                  doc.kind === "graph"
-                                    ? t("图谱")
-                                    : doc.kind === "image"
-                                      ? t("图片")
-                                      : t("文档");
-                                const kwCount = doc.keywords?.length ?? 0;
-                                const idxLabel =
-                                  doc.indexStatus === "failed"
-                                    ? t("索引失败")
-                                    : kwCount > 0
-                                      ? t("已索引 · {p0}词", { p0: String(kwCount) })
+                            <div className="skycu-kb-groups">
+                              <div className="skycu-kb-counts">
+                                <span className="skycu-meta-chip">
+                                  {t("图谱 {p0}", { p0: String(kbGraphs.length) })}
+                                </span>
+                                <span className="skycu-meta-chip">
+                                  {t("文档 {p0}", { p0: String(kbDocsOnly.length) })}
+                                </span>
+                                <span className="skycu-meta-chip is-image">
+                                  {t("图片 {p0}", { p0: String(kbImages.length) })}
+                                </span>
+                              </div>
+                              <div className="alma-chip-list" style={{ marginBottom: 0 }}>
+                                {rule.knowledgeDocs.map((doc) => {
+                                  const kindLabel =
+                                    doc.kind === "graph"
+                                      ? t("图谱")
                                       : doc.kind === "image"
-                                        ? t("已存原图")
-                                        : t("已索引");
-                                return (
-                                  <span
-                                    key={doc.id}
-                                    className="alma-tag-chip"
-                                    title={doc.summary || doc.filePath || doc.name}
-                                  >
-                                    <span>
-                                      [{kindLabel}] {doc.name} ({formatBytes(doc.size)} · {idxLabel})
-                                    </span>
-                                    <button
-                                      type="button"
-                                      onClick={() => void deleteKnowledgeDoc(rule.id, doc.id)}
+                                        ? t("图片")
+                                        : t("文档");
+                                  const kwCount = doc.keywords?.length ?? 0;
+                                  const idxLabel =
+                                    doc.indexStatus === "failed"
+                                      ? t("索引失败")
+                                      : kwCount > 0
+                                        ? t("已索引 · {p0}词", { p0: String(kwCount) })
+                                        : doc.kind === "image"
+                                          ? t("已存原图 · 优先配发")
+                                          : t("已索引");
+                                  return (
+                                    <span
+                                      key={doc.id}
+                                      className={`alma-tag-chip skycu-kb-chip is-${doc.kind} ${
+                                        doc.indexStatus === "failed" ? "is-failed" : ""
+                                      }`}
+                                      title={
+                                        [doc.summary, doc.filePath]
+                                          .filter(Boolean)
+                                          .join("\n") || doc.name
+                                      }
                                     >
-                                      ×
-                                    </button>
-                                  </span>
-                                );
-                              })}
+                                      <span className={`skycu-kb-badge is-${doc.kind}`}>
+                                        {kindLabel}
+                                      </span>
+                                      <span>
+                                        {doc.name} ({formatBytes(doc.size)} · {idxLabel})
+                                      </span>
+                                      <button
+                                        type="button"
+                                        onClick={() => void deleteKnowledgeDoc(rule.id, doc.id)}
+                                      >
+                                        ×
+                                      </button>
+                                    </span>
+                                  );
+                                })}
+                              </div>
                             </div>
                           )}
                         </div>
@@ -1207,16 +1374,32 @@ export function SettingsSkycuPanel({
               {pagedEvents.map((ev) => (
                 <div key={ev.seq} className="setting-row alma-row-column">
                   <div className="alma-row-spread">
-                    <b>
-                      [{ev.app}] {ev.isGroup ? t("[群聊] ") : t("[私聊] ")}
-                      {ev.chatName}
-                      {ev.isGroup && ev.senderName ? ` · ${ev.senderName}` : ""}
-                    </b>
+                    <div className="skycu-event-head">
+                      <b>
+                        [{ev.app}] {ev.isGroup ? t("[群聊] ") : t("[私聊] ")}
+                        {ev.chatName}
+                        {ev.isGroup && ev.senderName ? ` · ${ev.senderName}` : ""}
+                      </b>
+                      <span className="skycu-meta-chip">
+                        {ev.source === "wxkit_watch" ? "wxkit" : "AX"}
+                      </span>
+                      {ev.routedSessionId && !ev.error && (
+                        <span className="skycu-meta-chip is-accent">
+                          {t("已处理")}
+                        </span>
+                      )}
+                    </div>
                     <small className="muted">
                       {new Date(ev.timestamp).toLocaleTimeString()}
                     </small>
                   </div>
                   <small>{ev.text}</small>
+                  {ev.replyPreview && (
+                    <small className="skycu-event-reply">
+                      {t("回复摘要：")}
+                      {ev.replyPreview}
+                    </small>
+                  )}
                   {ev.error && (
                     <small style={{ color: "var(--level-critical)" }}>
                       {t("路由失败：")}
