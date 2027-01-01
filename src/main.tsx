@@ -3164,6 +3164,55 @@ function WorkspaceApp() {
       }).catch(() => {});
     };
 
+    const clip = navigator.clipboard;
+    const origWriteText = clip?.writeText?.bind(clip);
+
+    const writeTextFallback = (text: string) => {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.top = "-9999px";
+      ta.style.left = "-9999px";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      const activeEl = document.activeElement as HTMLElement | null;
+      const sel = window.getSelection();
+      const savedRanges: Range[] = [];
+      if (sel) {
+        for (let i = 0; i < sel.rangeCount; i += 1) {
+          savedRanges.push(sel.getRangeAt(i).cloneRange());
+        }
+      }
+      ta.focus();
+      ta.select();
+      try {
+        document.execCommand("copy");
+      } finally {
+        document.body.removeChild(ta);
+        if (sel) {
+          sel.removeAllRanges();
+          for (const range of savedRanges) {
+            sel.addRange(range);
+          }
+        }
+        activeEl?.focus?.({ preventScroll: true });
+      }
+    };
+
+    const copySelectedText = async (text: string) => {
+      recordCopied(text);
+      if (origWriteText) {
+        try {
+          await origWriteText(text);
+          return;
+        } catch {
+          // 权限受限或焦点异常时退回 execCommand 复制
+        }
+      }
+      writeTextFallback(text);
+    };
+
     const onCopy = () => {
       const sel = window.getSelection?.()?.toString();
       if (sel && sel.trim()) {
@@ -3172,8 +3221,41 @@ function WorkspaceApp() {
     };
     document.addEventListener("copy", onCopy);
 
-    const clip = navigator.clipboard;
-    const origWriteText = clip?.writeText?.bind(clip);
+    // macOS WKWebView 中非输入框区域划选文字后 Cmd+C 可能被 WebView 吞掉或命中焦点输入框，
+    // 当页面存在非空文本选区且非输入框内部选区时，显式写入剪贴板保证划选必可复制。
+    const onCopyKeyDown = (event: KeyboardEvent) => {
+      if (
+        event.defaultPrevented ||
+        event.altKey ||
+        event.shiftKey ||
+        !(event.metaKey || event.ctrlKey) ||
+        event.key.toLowerCase() !== "c"
+      ) {
+        return;
+      }
+      if (
+        event.target instanceof Element &&
+        event.target.closest(".project-terminal-surface")
+      ) {
+        return;
+      }
+      const activeEl = document.activeElement;
+      if (
+        (activeEl instanceof HTMLInputElement ||
+          activeEl instanceof HTMLTextAreaElement) &&
+        activeEl.selectionStart !== null &&
+        activeEl.selectionEnd !== null &&
+        activeEl.selectionStart !== activeEl.selectionEnd
+      ) {
+        return;
+      }
+      const selText = window.getSelection?.()?.toString() ?? "";
+      if (!selText) return;
+      event.preventDefault();
+      void copySelectedText(selText);
+    };
+    window.addEventListener("keydown", onCopyKeyDown);
+
     if (clip && origWriteText) {
       try {
         clip.writeText = (data: string) => {
@@ -3186,6 +3268,7 @@ function WorkspaceApp() {
     }
     return () => {
       document.removeEventListener("copy", onCopy);
+      window.removeEventListener("keydown", onCopyKeyDown);
       if (clip && origWriteText) {
         try {
           clip.writeText = origWriteText;
@@ -4556,6 +4639,13 @@ function WorkspaceApp() {
     if (effectiveSid) {
       manualStopSessionsRef.current.delete(effectiveSid);
     }
+    const isCurrentChatTarget =
+      (!targetSessionId && Boolean(activeGroup)) ||
+      !targetSessionId ||
+      targetSessionId === selected;
+    if (isCurrentChatTarget) {
+      timeline.jumpToBottom();
+    }
     setBusy(true);
     let optimisticId: string | undefined;
     const addOptimistic = (targetKey: string) => {
@@ -4573,6 +4663,9 @@ function WorkspaceApp() {
           },
         },
       ]);
+      if (isCurrentChatTarget) {
+        timeline.jumpToBottom();
+      }
     };
     const removeOptimistic = () => {
       if (!optimisticId) return;
@@ -7008,10 +7101,7 @@ function WorkspaceApp() {
                         }
                         onClick={() => {
                           setViewingCompactHistory((v) => !v);
-                          requestAnimationFrame(() => {
-                            const vp = timeline.viewport.current;
-                            if (vp) vp.scrollTop = vp.scrollHeight;
-                          });
+                          timeline.jumpToBottom();
                         }}
                       >
                         <svg

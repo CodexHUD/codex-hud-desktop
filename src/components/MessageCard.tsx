@@ -695,12 +695,18 @@ const AssistantMarkdown = memo(function AssistantMarkdown({
   onPreviewAttachment?: (att: ChatAttachment) => void;
   notify: Notify;
 }) {
+  const onPreviewAttachmentRef = useRef(onPreviewAttachment);
+  onPreviewAttachmentRef.current = onPreviewAttachment;
+  const notifyRef = useRef(notify);
+  notifyRef.current = notify;
+  const hasPreviewAttachment = Boolean(onPreviewAttachment);
+
   const components = useMemo<Components>(() => {
     async function openLink(href: string) {
       try {
         await invoke("open_chat_link", { url: href });
       } catch {
-        notify(t("无法打开链接"), "error");
+        notifyRef.current(t("无法打开链接"), "error");
       }
     }
 
@@ -726,7 +732,7 @@ const AssistantMarkdown = memo(function AssistantMarkdown({
           );
         }
         const localFile = resolveLocalFileRef(href || label, workspacePath);
-        if (localFile && onPreviewAttachment) {
+        if (localFile && hasPreviewAttachment) {
           return (
             <button
               type="button"
@@ -734,7 +740,7 @@ const AssistantMarkdown = memo(function AssistantMarkdown({
               style={style}
               data-filepath={localFile.path}
               title={localFile.path}
-              onClick={() => onPreviewAttachment(localFile)}
+              onClick={() => onPreviewAttachmentRef.current?.(localFile)}
             >
               <span className="message-file-link-icon" aria-hidden="true">
                 {localFile.isImage ? "🖼" : "📄"}
@@ -813,10 +819,10 @@ const AssistantMarkdown = memo(function AssistantMarkdown({
             .join("");
           const extMeta = matchFileExtColor(raw);
           const localFile =
-            extMeta && onPreviewAttachment
+            extMeta && hasPreviewAttachment
               ? resolveLocalFileRef(raw, workspacePath)
               : null;
-          if (localFile && onPreviewAttachment) {
+          if (localFile && hasPreviewAttachment) {
             return (
               <button
                 type="button"
@@ -827,7 +833,7 @@ const AssistantMarkdown = memo(function AssistantMarkdown({
                 }}
                 data-filepath={localFile.path}
                 title={localFile.path}
-                onClick={() => onPreviewAttachment(localFile)}
+                onClick={() => onPreviewAttachmentRef.current?.(localFile)}
               >
                 {children}
               </button>
@@ -870,7 +876,7 @@ const AssistantMarkdown = memo(function AssistantMarkdown({
           typeof src === "string"
             ? resolveLocalFileRef(src, workspacePath)
             : null;
-        if (localImg && onPreviewAttachment) {
+        if (localImg && hasPreviewAttachment) {
           return (
             <button
               type="button"
@@ -878,7 +884,7 @@ const AssistantMarkdown = memo(function AssistantMarkdown({
               data-filepath={localImg.path}
               title={localImg.path}
               onClick={() =>
-                onPreviewAttachment({ ...localImg, isImage: true })
+                onPreviewAttachmentRef.current?.({ ...localImg, isImage: true })
               }
             >
               <span className="message-file-link-icon" aria-hidden="true">
@@ -916,12 +922,12 @@ const AssistantMarkdown = memo(function AssistantMarkdown({
             rawLanguage={rawLanguage}
             className={props?.className}
             fallbackChildren={children}
-            notify={notify}
+            notify={notifyRef.current}
           />
         );
       },
     };
-  }, [notify, workspacePath, onPreviewAttachment]);
+  }, [workspacePath, hasPreviewAttachment]);
 
   return (
     <Markdown

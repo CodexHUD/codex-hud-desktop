@@ -2246,6 +2246,23 @@ html[data-panel-resizing="true"] { user-select: none; cursor: col-resize; }
   overscroll-behavior-y: contain;
   scrollbar-gutter: stable both-edges;
   padding-inline: 24px;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.timeline :is(.message, .message-body, .message-markdown, .message-tool-output, .tool-group, .message-link, .message-file-link, .inline-file-code) {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.timeline :is(.msg-actions, .code-block-head button, .to-bottom-btn) {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.timeline ::selection {
+  background: var(--accent-soft);
+  color: inherit;
 }
 
 .timeline[data-following="true"] {
