@@ -859,12 +859,26 @@ export function SettingsSkycuPanel({
                               className="git-repo-select"
                               style={{ maxWidth: 180 }}
                               value={rule.defaultWorkspaceId ?? ""}
-                              onChange={(e) =>
+                              onChange={(e) => {
+                                const nextWorkspaceId = e.target.value || null;
+                                const fixedSession = rule.defaultSessionId
+                                  ? activeSessions.find(
+                                      (s) => s.id === rule.defaultSessionId,
+                                    )
+                                  : undefined;
+                                // 切换项目目录时解除不属于新目录的固定会话，避免触发后跳回旧项目的会话
+                                const keepFixedSession =
+                                  Boolean(fixedSession) &&
+                                  (!nextWorkspaceId ||
+                                    fixedSession!.workspace === nextWorkspaceId);
                                 void upsertRule({
                                   ...rule,
-                                  defaultWorkspaceId: e.target.value || null,
-                                })
-                              }
+                                  defaultWorkspaceId: nextWorkspaceId,
+                                  defaultSessionId: keepFixedSession
+                                    ? rule.defaultSessionId
+                                    : null,
+                                });
+                              }}
                             >
                               <option value="">{t("默认项目（自动）")}</option>
                               {state.workspaces.map((w) => (
